@@ -16,6 +16,8 @@
 
 #include <QString>
 
+#include <functional>
+
 using deskflow::filetransfer::decode;
 using deskflow::filetransfer::DigestBytes;
 using deskflow::filetransfer::encode;
@@ -95,6 +97,23 @@ std::string word(uint32_t value)
     bytes.push_back(static_cast<char>((value >> shift) & 0xffU));
   }
   return bytes;
+}
+
+/**
+ * @brief expectThrows runs what and fails the test unless it throws Ex.
+ * The exception assertion macro of Qt Test is deprecated by Qt 6.12 and this
+ * build treats warnings as errors, so the check is written out here instead.
+ */
+template <typename Ex> void expectThrows(const std::function<void()> &what, const char *expression)
+{
+  try {
+    what();
+  } catch (const Ex &) {
+    return;
+  } catch (...) {
+    QFAIL(qPrintable(QString("exception of another type thrown by %1").arg(expression)));
+  }
+  QFAIL(qPrintable(QString("no exception thrown by %1").arg(expression)));
 }
 
 } // namespace
@@ -243,7 +262,7 @@ void FileMessagesTests::fileList_countOverLimit_throwsBadClient()
   stream.push(word(65).substr(2) + std::string(1, '\0'));
 
   FileListMsg list;
-  QVERIFY_EXCEPTION_THROWN(decode(stream, list), BadClientException);
+  expectThrows<BadClientException>([&] { decode(stream, list); }, "decode(stream, list)");
   QVERIFY(list.names.empty());
 }
 
@@ -254,7 +273,7 @@ void FileMessagesTests::fileList_nameOverLimit_throwsBadClient()
   stream.push(word(1).substr(2) + std::string(1, '\0') + word(256));
 
   FileListMsg list;
-  QVERIFY_EXCEPTION_THROWN(decode(stream, list), BadClientException);
+  expectThrows<BadClientException>([&] { decode(stream, list); }, "decode(stream, list)");
   QVERIFY(list.names.empty());
 }
 
@@ -370,7 +389,7 @@ void FileMessagesTests::truncated_throwsEndOfStream()
     stream.consume(4);
     stream.dropLast(2);
     FileOfferMsg offer;
-    QVERIFY_EXCEPTION_THROWN(decode(stream, offer), IOEndOfStreamException);
+    expectThrows<IOEndOfStreamException>([&] { decode(stream, offer); }, "decode(stream, offer)");
     QCOMPARE(offer.transferId, 0U);
   }
   {
@@ -383,7 +402,7 @@ void FileMessagesTests::truncated_throwsEndOfStream()
     // The third name loses all but two of its bytes.
     stream.dropLast(3);
     FileListMsg received;
-    QVERIFY_EXCEPTION_THROWN(decode(stream, received), IOEndOfStreamException);
+    expectThrows<IOEndOfStreamException>([&] { decode(stream, received); }, "decode(stream, received)");
     QCOMPARE(received.count, uint16_t{3});
     QCOMPARE(received.names.size(), size_t{2});
     QCOMPARE(received.names[1], std::string("two"));
@@ -394,12 +413,12 @@ void FileMessagesTests::truncated_throwsEndOfStream()
     stream.consume(4);
     stream.dropLast(1);
     FileCancelMsg close;
-    QVERIFY_EXCEPTION_THROWN(decode(stream, close), IOEndOfStreamException);
+    expectThrows<IOEndOfStreamException>([&] { decode(stream, close); }, "decode(stream, close)");
   }
   {
     LoopStream stream;
     WindowUpdateMsg authorize;
-    QVERIFY_EXCEPTION_THROWN(decode(stream, authorize), IOEndOfStreamException);
+    expectThrows<IOEndOfStreamException>([&] { decode(stream, authorize); }, "decode(stream, authorize)");
   }
   {
     LoopStream stream;
@@ -410,7 +429,7 @@ void FileMessagesTests::truncated_throwsEndOfStream()
     // The body loses its last ten bytes.
     stream.dropLast(10);
     FileChunkMsg chunk;
-    QVERIFY_EXCEPTION_THROWN(decode(stream, chunk), IOEndOfStreamException);
+    expectThrows<IOEndOfStreamException>([&] { decode(stream, chunk); }, "decode(stream, chunk)");
   }
   {
     LoopStream stream;
@@ -420,7 +439,7 @@ void FileMessagesTests::truncated_throwsEndOfStream()
     stream.consume(4);
     stream.dropLast(1);
     FileDataEndMsg end;
-    QVERIFY_EXCEPTION_THROWN(decode(stream, end), IOEndOfStreamException);
+    expectThrows<IOEndOfStreamException>([&] { decode(stream, end); }, "decode(stream, end)");
   }
   {
     LoopStream stream;
@@ -428,7 +447,7 @@ void FileMessagesTests::truncated_throwsEndOfStream()
     stream.consume(4);
     stream.dropLast(1);
     FileResultMsg result;
-    QVERIFY_EXCEPTION_THROWN(decode(stream, result), IOEndOfStreamException);
+    expectThrows<IOEndOfStreamException>([&] { decode(stream, result); }, "decode(stream, result)");
   }
 }
 
@@ -456,7 +475,7 @@ void FileMessagesTests::fileOffer_nameOverLimit_throwsBadClient()
   stream.push(std::string(12, '\0') + word(MaxFileNameBytes + 1));
 
   FileOfferMsg offer;
-  QVERIFY_EXCEPTION_THROWN(decode(stream, offer), BadClientException);
+  expectThrows<BadClientException>([&] { decode(stream, offer); }, "decode(stream, offer)");
   QVERIFY(offer.fileName.empty());
 }
 
@@ -517,7 +536,7 @@ void FileMessagesTests::fileChunk_bodyOverLimit_throwsBadClient()
   stream.push(std::string(8, '\0') + word(MaxChunkBytes + 1).substr(2));
 
   FileChunkMsg chunk;
-  QVERIFY_EXCEPTION_THROWN(decode(stream, chunk), BadClientException);
+  expectThrows<BadClientException>([&] { decode(stream, chunk); }, "decode(stream, chunk)");
   QVERIFY(chunk.data.empty());
 }
 
@@ -573,7 +592,7 @@ void FileMessagesTests::fileDataEnd_digestWrongLength_throwsBadClient()
     stream.consume(4); // the caller reads the code before the payload
 
     FileDataEndMsg received;
-    QVERIFY_EXCEPTION_THROWN(decode(stream, received), BadClientException);
+    expectThrows<BadClientException>([&] { decode(stream, received); }, "decode(stream, received)");
   }
 }
 
@@ -604,7 +623,7 @@ void FileMessagesTests::fileResult_nameOverLimit_throwsBadClient()
   stream.push(std::string(5, '\0') + word(MaxFileNameBytes + 1));
 
   FileResultMsg result;
-  QVERIFY_EXCEPTION_THROWN(decode(stream, result), BadClientException);
+  expectThrows<BadClientException>([&] { decode(stream, result); }, "decode(stream, result)");
   QVERIFY(result.fileName.empty());
 }
 
