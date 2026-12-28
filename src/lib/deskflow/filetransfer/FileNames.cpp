@@ -15,9 +15,8 @@ namespace {
 const QString DefaultName = QStringLiteral("unnamed");
 const QString IllegalChars = QStringLiteral("/\\:*?\"<>|>");
 const QString Underscore = QStringLiteral("_");
-const QStringList ReservedNames = {
-    QStringLiteral("con"), QStringLiteral("prn"), QStringLiteral("aux"), QStringLiteral("nul")
-};
+const QStringList ReservedNames = {QStringLiteral("con"), QStringLiteral("prn"),    QStringLiteral("aux"),
+                                   QStringLiteral("nul"), QStringLiteral("conin$"), QStringLiteral("conout$")};
 const int DeviceNameLength = 4;
 
 constexpr unsigned char Utf8ContinuationMask = 0xC0;
@@ -27,7 +26,7 @@ constexpr ushort DigitLast = '9';
 
 bool isIllegalChar(const QChar &ch)
 {
-  return ch.category() == QChar::Other_Control || IllegalChars.contains(ch);
+  return ch.category() == QChar::Other_Control || ch.category() == QChar::Other_Format || IllegalChars.contains(ch);
 }
 
 QString replaceIllegalChars(const QString &name)
@@ -70,7 +69,8 @@ bool isReservedName(const QString &stem)
 
 QString prefixReservedName(const QString &name)
 {
-  if (!isReservedName(name.section('.', 0, 0))) {
+  // Windows treats `COM1 .txt` as the device, so spaces before the dot are ignored.
+  if (!isReservedName(name.section('.', 0, 0).trimmed())) {
     return name;
   }
   return Underscore + name;
@@ -109,6 +109,7 @@ QString sanitize(const QString &name)
   trimTrailingDotsAndSpaces(cleaned);
   cleaned = prefixReservedName(cleaned);
   cleaned = truncateBytes(cleaned);
+  trimTrailingDotsAndSpaces(cleaned);
   if (cleaned.isEmpty() || isOnlyUnderscores(cleaned)) {
     return DefaultName;
   }
