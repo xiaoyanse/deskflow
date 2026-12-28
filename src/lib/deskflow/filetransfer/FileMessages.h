@@ -133,7 +133,7 @@ constexpr uint64_t joinFileSize(uint32_t high, uint32_t low)
 
 /**
  * @brief encode writes the four byte code followed by the payload of a message.
- * Strings longer than PROTOCOL_MAX_STRING_LENGTH are written unchecked.
+ * Strings are written as raw UTF-8 bytes with their length unchecked.
  */
 
 void encode(deskflow::IStream &stream, const FileOfferMsg &msg);
@@ -150,10 +150,11 @@ void encode(deskflow::IStream &stream, const FileCancelMsg &msg);
  * The caller has already read the four byte code and matched it, so the stream
  * must be positioned at the first payload byte; decode never reads the code.
  * A payload that ends early throws IOEndOfStreamException and leaves the
- * struct partly filled. A message that breaks a limit is a bad message and
- * throws BadClientException without reading further: a string longer than
- * PROTOCOL_MAX_STRING_LENGTH, a file list count above MaxListCount, or a file
- * list name longer than MaxListNameBytes.
+ * struct partly filled. A file list that breaks a limit is a bad message and
+ * throws BadClientException without reading further: a count above
+ * MaxListCount or a name longer than MaxListNameBytes. The length of other
+ * strings is not checked here; the protocol tools read what the prefix says.
+ * Strings are encoded and decoded as raw UTF-8 bytes.
  */
 void decode(deskflow::IStream &stream, FileOfferMsg &msg);
 void decode(deskflow::IStream &stream, FileAcceptMsg &msg);

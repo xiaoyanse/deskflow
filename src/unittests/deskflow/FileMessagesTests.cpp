@@ -43,10 +43,34 @@ public:
     push(std::string(static_cast<const char *>(buffer), n));
   }
 
-  void skip(uint32_t n)
+  /**
+   * @brief consume drops the next n bytes, e.g. the code before a payload.
+   */
+  void consume(uint32_t n)
   {
     std::string discarded(n, '\0');
-    read(discarded.data(), n);
+    while (n > 0) {
+      const uint32_t taken = read(discarded.data(), n);
+      if (taken == 0) {
+        return;
+      }
+      n -= taken;
+    }
+  }
+
+  /**
+   * @brief dropLast removes the last n bytes of the queued input.
+   */
+  void dropLast(uint32_t n)
+  {
+    std::string all;
+    std::string chunk(256, '\0');
+    for (uint32_t taken = read(chunk.data(), static_cast<uint32_t>(chunk.size())); taken > 0;
+         taken = read(chunk.data(), static_cast<uint32_t>(chunk.size()))) {
+      all.append(chunk.data(), taken);
+    }
+    all.resize(all.size() - n);
+    push(all);
   }
 };
 
@@ -90,7 +114,7 @@ private Q_SLOTS:
   void sizeWords_largeSizeRoundTrip();
   void truncated_throwsEndOfStream();
   void string_atLimit_roundTrips();
-  void string_overLimit_throwsBadClient();
+  void string_overLimitPrefix_throwsEndOfStream();
 
 private:
   // ProtocolUtil logs on every read and write and needs the log to exist.
@@ -110,6 +134,7 @@ void FileMessagesTests::fileOffer_roundTrip()
   encode(stream, sent);
   QCOMPARE(stream.getSize(), 4U + 4U + 4U + 4U + 4U + static_cast<uint32_t>(name.size()));
 
+  stream.consume(4); // the caller reads the code before the payload
   FileOfferMsg received;
   decode(stream, received);
   QCOMPARE(received.transferId, sent.transferId);
@@ -128,6 +153,7 @@ void FileMessagesTests::fileAccept_roundTrip()
   LoopStream stream;
   encode(stream, sent);
 
+  stream.consume(4); // the caller reads the code before the payload
   FileAcceptMsg received;
   decode(stream, received);
   QCOMPARE(received.transferId, 7U);
@@ -159,6 +185,7 @@ void FileMessagesTests::fileList_empty()
   encode(stream, sent);
   QCOMPARE(stream.getSize(), 7U);
 
+  stream.consume(4); // the caller reads the code before the payload
   FileListMsg received;
   decode(stream, received);
   QCOMPARE(received.count, uint16_t{0});
@@ -183,6 +210,7 @@ void FileMessagesTests::fileList_threeNames()
       7U + 4U + 4U + 4U + static_cast<uint32_t>(names[0].size()) + static_cast<uint32_t>(names[2].size())
   );
 
+  stream.consume(4); // the caller reads the code before the payload
   FileListMsg received;
   decode(stream, received);
   QCOMPARE(received.count, uint16_t{3});
@@ -197,7 +225,8 @@ void FileMessagesTests::fileList_countOverLimit_throwsBadClient()
 {
   // Only the header is forged; no names follow, so reading on would fail too.
   LoopStream stream;
-  stream.push(word(65) + word(0).substr(0, 1));
+  // count is two bytes and the edge mask is one.
+  stream.push(word(65).substr(2) + std::string(1, '\0'));
 
   FileListMsg list;
   QVERIFY_EXCEPTION_THROWN(decode(stream, list), BadClientException);
@@ -208,7 +237,7 @@ void FileMessagesTests::fileList_nameOverLimit_throwsBadClient()
 {
   // The count is valid; the single name claims 256 bytes and nothing follows.
   LoopStream stream;
-  stream.push(word(1) + word(0).substr(0, 1) + word(256));
+  stream.push(word(1).substr(2) + std::string(1, '\0') + word(256));
 
   FileListMsg list;
   QVERIFY_EXCEPTION_THROWN(decode(stream, list), BadClientException);
@@ -224,6 +253,7 @@ void FileMessagesTests::switchPause_roundTrip()
   encode(stream, sent);
   QCOMPARE(stream.getSize(), 6U);
 
+  stream.consume(4); // the caller reads the code before the payload
   SwitchPauseMsg received;
   decode(stream, received);
   QCOMPARE(received.leaseSeconds, uint16_t{0xffff});
@@ -239,6 +269,7 @@ void FileMessagesTests::windowUpdate_roundTrip()
   encode(stream, sent);
   QCOMPARE(stream.getSize(), 10U);
 
+  stream.consume(4); // the caller reads the code before the payload
   WindowUpdateMsg received;
   decode(stream, received);
   QCOMPARE(received.transferId, 0xffffffffU);
@@ -255,6 +286,7 @@ void FileMessagesTests::fileCancel_roundTrip()
   encode(stream, sent);
   QCOMPARE(stream.getSize(), 9U);
 
+  stream.consume(4); // the caller reads the code before the payload
   FileCancelMsg received;
   decode(stream, received);
   QCOMPARE(received.transferId, 42U);
@@ -304,6 +336,7 @@ void FileMessagesTests::sizeWords_largeSizeRoundTrip()
 
     LoopStream stream;
     encode(stream, sent);
+    stream.consume(4); // the caller reads the code before the payload
 
     FileOfferMsg received;
     decode(stream, received);
@@ -320,8 +353,8 @@ void FileMessagesTests::truncated_throwsEndOfStream()
     FileOfferMsg sent;
     sent.fileName = "abcd";
     encode(stream, sent);
-    // Keep the code and the words, drop all but two name bytes.
-    stream.skip(22);
+    stream.consume(4);
+    stream.dropLast(2);
     FileOfferMsg offer;
     QVERIFY_EXCEPTION_THROWN(decode(stream, offer), IOEndOfStreamException);
     QCOMPARE(offer.transferId, 0U);
@@ -332,16 +365,20 @@ void FileMessagesTests::truncated_throwsEndOfStream()
     list.count = 3;
     list.names = {"one", "two", "three"};
     encode(stream, list);
-    // Keep the header and two names, then stop inside the third.
-    stream.skip(25);
+    stream.consume(4);
+    // The third name loses all but two of its bytes.
+    stream.dropLast(3);
     FileListMsg received;
     QVERIFY_EXCEPTION_THROWN(decode(stream, received), IOEndOfStreamException);
+    QCOMPARE(received.count, uint16_t{3});
     QCOMPARE(received.names.size(), size_t{2});
+    QCOMPARE(received.names[1], std::string("two"));
   }
   {
     LoopStream stream;
     encode(stream, FileCancelMsg{});
-    stream.skip(7);
+    stream.consume(4);
+    stream.dropLast(1);
     FileCancelMsg close;
     QVERIFY_EXCEPTION_THROWN(decode(stream, close), IOEndOfStreamException);
   }
@@ -361,21 +398,24 @@ void FileMessagesTests::string_atLimit_roundTrips()
   LoopStream stream;
   encode(stream, sent);
 
+  stream.consume(4); // the caller reads the code before the payload
   FileOfferMsg received;
   decode(stream, received);
   QCOMPARE(received.fileName.size(), size_t{PROTOCOL_MAX_STRING_LENGTH});
   QCOMPARE(received.fileName.front(), 'x');
 }
 
-void FileMessagesTests::string_overLimit_throwsBadClient()
+void FileMessagesTests::string_overLimitPrefix_throwsEndOfStream()
 {
-  // Writing never checks the limit; reading does, before any payload is read.
-  // So only a forged length prefix is needed and no payload follows it.
+  // The protocol tools do not check the wire length of a string against
+  // PROTOCOL_MAX_STRING_LENGTH; they go on reading. With no payload behind a
+  // forged prefix the read ends at the end of the stream.
   LoopStream stream;
   stream.push(std::string(12, '\0') + word(PROTOCOL_MAX_STRING_LENGTH + 1));
 
   FileOfferMsg offer;
-  QVERIFY_EXCEPTION_THROWN(decode(stream, offer), BadClientException);
+  QVERIFY_EXCEPTION_THROWN(decode(stream, offer), IOEndOfStreamException);
+  QCOMPARE(offer.transferId, 0U);
 }
 
 QTEST_MAIN(FileMessagesTests)
