@@ -8,9 +8,13 @@
 
 #include "IpcClient.h"
 
+#include "common/IpcPayload.h"
+
 #include <QObject>
 
 namespace deskflow::gui::ipc {
+
+namespace payload = ::deskflow::ipc;
 
 class CoreIpcClient : public IpcClient
 {
@@ -20,12 +24,23 @@ public:
   explicit CoreIpcClient(QObject *parent = nullptr);
 
   void sendStop();
+  void sendFileSettings(const payload::FileSettings &settings);
+  void sendFile(const payload::FileSend &file);
+  void sendFileCancel(quint32 id);
+  void requestFileTargets();
+  void sendFileReceiveReply(quint32 id, bool accept);
+  void sendSwitchPause(int seconds);
 
 Q_SIGNALS:
   void commandReceived(const QString &command, const QString &args);
 
 protected:
   void processCommand(const QString &command, const QStringList &parts) override;
+
+  /**
+   * @brief sendCommand sends a command with a base64url payload argument.
+   */
+  virtual void sendCommand(const QString &command, const QString &argument);
 };
 
 } // namespace deskflow::gui::ipc

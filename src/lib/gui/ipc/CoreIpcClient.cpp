@@ -22,6 +22,41 @@ void CoreIpcClient::sendStop()
   sendMessage(QStringLiteral("stop"));
 }
 
+void CoreIpcClient::sendFileSettings(const payload::FileSettings &settings)
+{
+  sendCommand(payload::Commands::FileSettings, payload::encodePayload(settings));
+}
+
+void CoreIpcClient::sendFile(const payload::FileSend &file)
+{
+  sendCommand(payload::Commands::FileSend, payload::encodePayload(file));
+}
+
+void CoreIpcClient::sendFileCancel(quint32 id)
+{
+  sendCommand(payload::Commands::FileCancel, payload::encodePayload(payload::FileCancel{id}));
+}
+
+void CoreIpcClient::requestFileTargets()
+{
+  sendCommand(payload::Commands::FileTargetsRequest, QString());
+}
+
+void CoreIpcClient::sendFileReceiveReply(quint32 id, bool accept)
+{
+  sendCommand(payload::Commands::FileReceiveReply, payload::encodePayload(payload::FileReceiveReply{id, accept}));
+}
+
+void CoreIpcClient::sendSwitchPause(int seconds)
+{
+  sendCommand(payload::Commands::SwitchPause, payload::encodePayload(payload::SwitchPause{seconds}));
+}
+
+void CoreIpcClient::sendCommand(const QString &command, const QString &argument)
+{
+  sendMessage(command + QLatin1Char('=') + argument);
+}
+
 void CoreIpcClient::processCommand(const QString &command, const QStringList &parts)
 {
   const auto args = parts.size() >= 2 ? parts.at(1) : QString();
