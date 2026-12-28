@@ -14,6 +14,9 @@
 
 namespace deskflow::core::ipc {
 
+// Matches the protocol limit for a single string; no ipc message should be larger.
+constexpr qsizetype kMaxPartialMessageSize = 1024 * 1024;
+
 IpcServer::IpcServer(QObject *parent, const QString &serverName, const QString &typeName)
     : QObject(parent),
       m_server{new QLocalServer(this)}, // NOSONAR - Qt memory
@@ -63,15 +66,18 @@ void IpcServer::handleReadyRead()
   const auto clientSocket = qobject_cast<QLocalSocket *>(sender());
   LOG_VERBOSE("%s ipc server ready to read data", m_typeName.constData());
 
-  QByteArray data = clientSocket->readAll();
+  QByteArray data = m_partialMessages.take(clientSocket) + clientSocket->readAll();
   if (data.isEmpty()) {
     LOG_WARN("%s ipc server got empty message", m_typeName.constData());
     return;
   }
 
-  // we don't handle incomplete messages yet; each socket read must have delimiters.
-  if (!data.contains('\n')) {
-    LOG_WARN("%s ipc server got incomplete message: %s", m_typeName.constData(), data.constData());
+  // A message can arrive across several reads; the tail is buffered per client until its
+  // newline arrives. A peer that never sends one must not grow the buffer without bound.
+  if (data.size() > kMaxPartialMessageSize) {
+    LOG_ERR("%s ipc server message too large, disconnecting client", m_typeName.constData());
+    m_partialMessages.remove(clientSocket);
+    clientSocket->disconnectFromServer();
     return;
   }
 
@@ -83,6 +89,10 @@ void IpcServer::handleReadyRead()
     QString message = QString::fromUtf8(messageData);
     processMessage(clientSocket, message);
   }
+
+  if (!data.isEmpty()) {
+    m_partialMessages.insert(clientSocket, data);
+  }
 }
 
 void IpcServer::handleDisconnected()
@@ -90,6 +100,7 @@ void IpcServer::handleDisconnected()
   const auto clientSocket = qobject_cast<QLocalSocket *>(sender());
   LOG_DEBUG("%s ipc server client disconnected", m_typeName.constData());
   m_clients.remove(clientSocket);
+  m_partialMessages.remove(clientSocket);
   clientSocket->deleteLater();
 }
 
@@ -103,6 +114,7 @@ void IpcServer::handleErrorOccurred()
   }
 
   m_clients.remove(clientSocket);
+  m_partialMessages.remove(clientSocket);
   clientSocket->deleteLater();
 }
 
