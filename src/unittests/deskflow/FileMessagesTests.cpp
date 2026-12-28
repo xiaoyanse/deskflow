@@ -8,6 +8,7 @@
 
 #include "../shared/MemoryStream.h"
 
+#include "base/Log.h"
 #include "deskflow/DeskflowException.h"
 #include "deskflow/ProtocolTypes.h"
 #include "io/IOException.h"
@@ -90,6 +91,10 @@ private Q_SLOTS:
   void truncated_throwsEndOfStream();
   void string_atLimit_roundTrips();
   void string_overLimit_throwsBadClient();
+
+private:
+  // ProtocolUtil logs on every read and write and needs the log to exist.
+  Log m_log;
 };
 
 void FileMessagesTests::fileOffer_roundTrip()
