@@ -30,6 +30,14 @@ create_test(
 )
 
 create_test(
+  NAME FileNamesTests
+  DEPENDS app
+  LIBS arch base ${extra_libs}
+  SOURCE FileNamesTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
   NAME IKeyStateTests
   DEPENDS app
   LIBS arch base ${extra_libs}
