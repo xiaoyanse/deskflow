@@ -17,13 +17,19 @@
 #include <QString>
 
 using deskflow::filetransfer::decode;
+using deskflow::filetransfer::DigestBytes;
 using deskflow::filetransfer::encode;
 using deskflow::filetransfer::FileAcceptMsg;
+using deskflow::filetransfer::FileAckMsg;
 using deskflow::filetransfer::FileCancelMsg;
+using deskflow::filetransfer::FileChunkMsg;
+using deskflow::filetransfer::FileDataEndMsg;
 using deskflow::filetransfer::FileListMsg;
 using deskflow::filetransfer::FileOfferMsg;
 using deskflow::filetransfer::FileQueryMsg;
+using deskflow::filetransfer::FileResultMsg;
 using deskflow::filetransfer::joinFileSize;
+using deskflow::filetransfer::MaxChunkBytes;
 using deskflow::filetransfer::MaxFileNameBytes;
 using deskflow::filetransfer::splitFileSize;
 using deskflow::filetransfer::SwitchPauseMsg;
@@ -115,6 +121,14 @@ private Q_SLOTS:
   void truncated_throwsEndOfStream();
   void fileOffer_nameAtLimit_roundTrips();
   void fileOffer_nameOverLimit_throwsBadClient();
+  void fileChunk_roundTrip();
+  void fileChunk_bodySizes_roundTrip();
+  void fileChunk_bodyOverLimit_throwsBadClient();
+  void fileAck_roundTrip();
+  void fileDataEnd_roundTrip();
+  void fileDataEnd_digestWrongLength_throwsBadClient();
+  void fileResult_roundTrip();
+  void fileResult_nameOverLimit_throwsBadClient();
 
 private:
   // ProtocolUtil logs on every read and write and needs the log to exist.
@@ -387,6 +401,35 @@ void FileMessagesTests::truncated_throwsEndOfStream()
     WindowUpdateMsg authorize;
     QVERIFY_EXCEPTION_THROWN(decode(stream, authorize), IOEndOfStreamException);
   }
+  {
+    LoopStream stream;
+    FileChunkMsg sent;
+    sent.data.assign(100, 'b');
+    encode(stream, sent);
+    stream.consume(4);
+    // The body loses its last ten bytes.
+    stream.dropLast(10);
+    FileChunkMsg chunk;
+    QVERIFY_EXCEPTION_THROWN(decode(stream, chunk), IOEndOfStreamException);
+  }
+  {
+    LoopStream stream;
+    FileDataEndMsg sent;
+    sent.digest.assign(DigestBytes, static_cast<uint8_t>(1));
+    encode(stream, sent);
+    stream.consume(4);
+    stream.dropLast(1);
+    FileDataEndMsg end;
+    QVERIFY_EXCEPTION_THROWN(decode(stream, end), IOEndOfStreamException);
+  }
+  {
+    LoopStream stream;
+    encode(stream, FileResultMsg{});
+    stream.consume(4);
+    stream.dropLast(1);
+    FileResultMsg result;
+    QVERIFY_EXCEPTION_THROWN(decode(stream, result), IOEndOfStreamException);
+  }
 }
 
 void FileMessagesTests::fileOffer_nameAtLimit_roundTrips()
@@ -415,6 +458,154 @@ void FileMessagesTests::fileOffer_nameOverLimit_throwsBadClient()
   FileOfferMsg offer;
   QVERIFY_EXCEPTION_THROWN(decode(stream, offer), BadClientException);
   QVERIFY(offer.fileName.empty());
+}
+
+void FileMessagesTests::fileChunk_roundTrip()
+{
+  // The body is raw bytes: commas, NUL and high bytes have no meaning here.
+  std::string body;
+  for (uint32_t i = 0; i < 300; ++i) {
+    body.push_back(static_cast<char>((i * 31 + 7) & 0xffU));
+  }
+  body[5] = ',';
+  body[6] = '\0';
+
+  FileChunkMsg sent;
+  sent.transferId = 0xdeadbeefU;
+  sent.chunkIndex = 123;
+  sent.data = body;
+
+  LoopStream stream;
+  encode(stream, sent);
+  QCOMPARE(stream.getSize(), 4U + 4U + 4U + 2U + static_cast<uint32_t>(body.size()));
+
+  stream.consume(4); // the caller reads the code before the payload
+  FileChunkMsg received;
+  decode(stream, received);
+  QCOMPARE(received.transferId, 0xdeadbeefU);
+  QCOMPARE(received.chunkIndex, 123U);
+  QCOMPARE(received.data.size(), size_t{300});
+  QCOMPARE(received.data, body);
+}
+
+void FileMessagesTests::fileChunk_bodySizes_roundTrip()
+{
+  const std::vector<uint32_t> sizes = {0U, 1U, MaxChunkBytes};
+  for (const auto size : sizes) {
+    FileChunkMsg sent;
+    sent.transferId = 1;
+    sent.chunkIndex = size;
+    sent.data.assign(size, 'x');
+
+    LoopStream stream;
+    encode(stream, sent);
+    QCOMPARE(stream.getSize(), 14U + size);
+
+    stream.consume(4); // the caller reads the code before the payload
+    FileChunkMsg received;
+    decode(stream, received);
+    QCOMPARE(received.chunkIndex, size);
+    QCOMPARE(received.data.size(), size_t{size});
+    QCOMPARE(received.data, sent.data);
+  }
+}
+
+void FileMessagesTests::fileChunk_bodyOverLimit_throwsBadClient()
+{
+  // The header is forged: a two byte length of 8193 and no body bytes follow.
+  LoopStream stream;
+  stream.push(std::string(8, '\0') + word(MaxChunkBytes + 1).substr(2));
+
+  FileChunkMsg chunk;
+  QVERIFY_EXCEPTION_THROWN(decode(stream, chunk), BadClientException);
+  QVERIFY(chunk.data.empty());
+}
+
+void FileMessagesTests::fileAck_roundTrip()
+{
+  FileAckMsg sent;
+  sent.transferId = 0x10203040U;
+  sent.chunkIndex = 0xffffffffU;
+
+  LoopStream stream;
+  encode(stream, sent);
+  QCOMPARE(stream.getSize(), 12U);
+
+  stream.consume(4); // the caller reads the code before the payload
+  FileAckMsg received;
+  decode(stream, received);
+  QCOMPARE(received.transferId, 0x10203040U);
+  QCOMPARE(received.chunkIndex, 0xffffffffU);
+}
+
+void FileMessagesTests::fileDataEnd_roundTrip()
+{
+  FileDataEndMsg sent;
+  sent.transferId = 99;
+  sent.chunkCount = 17;
+  for (uint32_t i = 0; i < DigestBytes; ++i) {
+    sent.digest.push_back(static_cast<uint8_t>(i * 7 + 1));
+  }
+
+  LoopStream stream;
+  encode(stream, sent);
+  QCOMPARE(stream.getSize(), 4U + 4U + 4U + 4U + DigestBytes);
+
+  stream.consume(4); // the caller reads the code before the payload
+  FileDataEndMsg received;
+  decode(stream, received);
+  QCOMPARE(received.transferId, 99U);
+  QCOMPARE(received.chunkCount, 17U);
+  QCOMPARE(received.digest.size(), size_t{DigestBytes});
+  QCOMPARE(received.digest, sent.digest);
+}
+
+void FileMessagesTests::fileDataEnd_digestWrongLength_throwsBadClient()
+{
+  // A digest of 31 or 33 bytes is never accepted.
+  for (const auto length : {31U, 33U}) {
+    FileDataEndMsg sent;
+    sent.chunkCount = 3;
+    sent.digest.assign(length, static_cast<uint8_t>(0xa5));
+
+    LoopStream stream;
+    encode(stream, sent);
+    stream.consume(4); // the caller reads the code before the payload
+
+    FileDataEndMsg received;
+    QVERIFY_EXCEPTION_THROWN(decode(stream, received), BadClientException);
+  }
+}
+
+void FileMessagesTests::fileResult_roundTrip()
+{
+  const std::string name = utf8(QStringLiteral("报告, 最终.txt"));
+  FileResultMsg sent;
+  sent.transferId = 0x55667788U;
+  sent.status = 0;
+  sent.fileName = name;
+
+  LoopStream stream;
+  encode(stream, sent);
+  QCOMPARE(stream.getSize(), 4U + 4U + 1U + 4U + static_cast<uint32_t>(name.size()));
+
+  stream.consume(4); // the caller reads the code before the payload
+  FileResultMsg received;
+  decode(stream, received);
+  QCOMPARE(received.transferId, 0x55667788U);
+  QCOMPARE(received.status, uint8_t{0});
+  QCOMPARE(received.fileName, name);
+}
+
+void FileMessagesTests::fileResult_nameOverLimit_throwsBadClient()
+{
+  // The length prefix is forged; no name follows, so reading on would fail too.
+  LoopStream stream;
+  stream.push(std::string(5, '\0') + word(MaxFileNameBytes + 1));
+
+  FileResultMsg result;
+  QVERIFY_EXCEPTION_THROWN(decode(stream, result), BadClientException);
+  QVERIFY(result.fileName.empty());
 }
 
 QTEST_MAIN(FileMessagesTests)

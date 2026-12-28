@@ -22,6 +22,10 @@ const char *const kMsgFFileList = "FTLI%2i%1i";
 const char *const kMsgFSwitchPause = "FSWP%2i";
 const char *const kMsgFWindowUpdate = "FTAU%4i%2i";
 const char *const kMsgFFileCancel = "FTCL%4i%1i";
+const char *const kMsgFFileChunk = "FTCH%4i%4i%2i";
+const char *const kMsgFFileAck = "FTAK%4i%4i";
+const char *const kMsgFFileDataEnd = "FTEN%4i%4i%1I";
+const char *const kMsgFFileResult = "FTDN%4i%1i%s";
 
 namespace {
 
@@ -174,6 +178,68 @@ void decode(deskflow::IStream &stream, FileCancelMsg &msg)
 {
   const bool ok = ProtocolUtil::readf(&stream, payload(kMsgFFileCancel), &msg.transferId, &msg.reason);
   requireRead(ok);
+}
+
+void encode(deskflow::IStream &stream, const FileChunkMsg &msg)
+{
+  // The chunk body has no format of its own; the header carries its length.
+  ProtocolUtil::writef(&stream, kMsgFFileChunk, msg.transferId, msg.chunkIndex, static_cast<uint32_t>(msg.data.size()));
+  stream.write(msg.data.data(), static_cast<uint32_t>(msg.data.size()));
+}
+
+void decode(deskflow::IStream &stream, FileChunkMsg &msg)
+{
+  uint16_t bodyLength = 0;
+  const bool ok = ProtocolUtil::readf(&stream, "%4i%4i%2i", &msg.transferId, &msg.chunkIndex, &bodyLength);
+  requireRead(ok);
+
+  if (bodyLength > MaxChunkBytes) {
+    throw BadClientException("Chunk body exceeds limit");
+  }
+
+  readExact(stream, msg.data, bodyLength);
+}
+
+void encode(deskflow::IStream &stream, const FileAckMsg &msg)
+{
+  ProtocolUtil::writef(&stream, kMsgFFileAck, msg.transferId, msg.chunkIndex);
+}
+
+void decode(deskflow::IStream &stream, FileAckMsg &msg)
+{
+  const bool ok = ProtocolUtil::readf(&stream, payload(kMsgFFileAck), &msg.transferId, &msg.chunkIndex);
+  requireRead(ok);
+}
+
+void encode(deskflow::IStream &stream, const FileDataEndMsg &msg)
+{
+  auto digest = msg.digest;
+  ProtocolUtil::writef(&stream, kMsgFFileDataEnd, msg.transferId, msg.chunkCount, &digest);
+}
+
+void decode(deskflow::IStream &stream, FileDataEndMsg &msg)
+{
+  const bool ok =
+      ProtocolUtil::readf(&stream, payload(kMsgFFileDataEnd), &msg.transferId, &msg.chunkCount, &msg.digest);
+  requireRead(ok);
+
+  if (msg.digest.size() != DigestBytes) {
+    throw BadClientException("Digest length is wrong");
+  }
+}
+
+void encode(deskflow::IStream &stream, const FileResultMsg &msg)
+{
+  auto fileName = msg.fileName;
+  ProtocolUtil::writef(&stream, kMsgFFileResult, msg.transferId, static_cast<uint32_t>(msg.status), &fileName);
+}
+
+void decode(deskflow::IStream &stream, FileResultMsg &msg)
+{
+  // The name is read apart so that its length is checked before any byte.
+  const bool ok = ProtocolUtil::readf(&stream, "%4i%1i", &msg.transferId, &msg.status);
+  requireRead(ok);
+  readShortString(stream, msg.fileName, MaxFileNameBytes, "Final name exceeds limit");
 }
 
 } // namespace deskflow::filetransfer
