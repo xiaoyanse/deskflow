@@ -7,6 +7,8 @@
 #include "FakeKeyState.h"
 
 #include "MockEventQueue.h"
+#include "arch/Arch.h"
+#include "base/Log.h"
 #include "deskflow/Computer.h"
 
 #include "../server/FakePlatformComputer.h"
@@ -65,6 +67,7 @@ class KeyStateHoldTests : public QObject
 
 private Q_SLOTS:
   // Tests are run in order top to bottom
+  void initTestCase();
   void refresh_whileHeld_keepsFourTables();
   void keyUp_afterHeldRefresh_releasesAndLeavesNothing();
   void refresh_whileHeld_physicalCountNotBelowSynthetic();
@@ -74,7 +77,17 @@ private Q_SLOTS:
   void refresh_whenNotHeld_clearsInjectedKey();
   void releaseAllInput_releasesKeysAndButtons();
   void holdInjectedKeys_forwardsToPlatformComputer();
+
+private:
+  Arch m_arch;
+  Log m_log;
 };
+
+void KeyStateHoldTests::initTestCase()
+{
+  // the key state logs, and the log needs the architecture layer
+  m_arch.init();
+}
 
 void KeyStateHoldTests::refresh_whileHeld_keepsFourTables()
 {
