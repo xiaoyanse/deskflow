@@ -7,6 +7,7 @@
 #include "deskflow/filetransfer/FileSender.h"
 
 #include <QByteArray>
+#include <QByteArrayView>
 
 #include <utility>
 
@@ -299,7 +300,7 @@ bool FileSender::readAhead()
 
 void FileSender::sendChunk(std::string data)
 {
-  m_hash.addData(data.data(), static_cast<qsizetype>(data.size()));
+  m_hash.addData(QByteArrayView(data.data(), static_cast<qsizetype>(data.size())));
 
   FileChunkMsg chunk;
   chunk.transferId = m_transferId;

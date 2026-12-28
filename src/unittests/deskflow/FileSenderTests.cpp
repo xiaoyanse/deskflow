@@ -10,6 +10,7 @@
 
 #include "base/Log.h"
 
+#include <QByteArrayView>
 #include <QCryptographicHash>
 #include <QTest>
 
@@ -201,7 +202,7 @@ std::string hex(const std::vector<uint8_t> &bytes)
 std::string digestOf(const std::string &bytes)
 {
   QCryptographicHash hash(QCryptographicHash::Sha256);
-  hash.addData(bytes.data(), static_cast<qsizetype>(bytes.size()));
+  hash.addData(QByteArrayView(bytes.data(), static_cast<qsizetype>(bytes.size())));
   return hash.result().toHex().toStdString();
 }
 
