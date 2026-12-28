@@ -45,3 +45,12 @@ create_test(
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
 )
 target_sources(FakePlatformComputerTests PRIVATE FakePlatformComputer.cpp)
+
+create_test(
+  NAME FakeStreamsTests
+  DEPENDS server
+  LIBS app arch base io ${extra_libs}
+  SOURCE FakeStreamsTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(FakeStreamsTests PRIVATE FakeStreams.cpp)
