@@ -28,6 +28,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -546,7 +547,7 @@ struct TestHarness
   TestHarness()
       : platform(&events),
         computer(&platform, &events),
-        client(&events, "stub", NetworkAddress(), &factory, &computer)
+        client(&events, "stub", NetworkAddress(), &*factory, &computer)
   {
   }
 
@@ -554,7 +555,8 @@ struct TestHarness
   FakeStream stream;
   StubComputer platform;
   deskflow::Computer computer;
-  StubSocketFactory factory;
+  // heap allocated: ~Client deletes the factory it was given
+  std::unique_ptr<StubSocketFactory> factory = std::make_unique<StubSocketFactory>();
   Client client;
 };
 
