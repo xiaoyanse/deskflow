@@ -12,6 +12,8 @@
 
 #include <QProcess>
 
+#include <set>
+
 #ifdef Q_OS_WIN
 #include "arch/win32/ArchMiscWindows.h"
 #include "platform/MSWindowsProcess.h"
@@ -462,6 +464,27 @@ void Computer::enterPrimary() const
 void Computer::enterSecondary(KeyModifierMask) const
 {
   // do nothing
+}
+
+void Computer::releaseAllInput()
+{
+  m_computer->fakeAllKeysUp();
+
+  // fakeAllKeysUp() does not know about mouse buttons. a button that
+  // stays down after its release is held locally, so stop at it.
+  std::set<ButtonID> released;
+  uint32_t buttonID = 0;
+  while (m_computer->isAnyMouseButtonDown(buttonID)) {
+    if (!released.insert(buttonID).second) {
+      break;
+    }
+    m_computer->fakeMouseButton(buttonID, false);
+  }
+}
+
+void Computer::holdInjectedKeys(bool hold)
+{
+  m_computer->holdInjectedKeys(hold);
 }
 
 void Computer::leavePrimary()

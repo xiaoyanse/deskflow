@@ -53,6 +53,11 @@ void PlatformComputer::fakeAllKeysUp()
   getKeyState()->fakeAllKeysUp();
 }
 
+void PlatformComputer::holdInjectedKeys(bool hold)
+{
+  getKeyState()->holdInjectedKeys(hold);
+}
+
 bool PlatformComputer::fakeCtrlAltDel()
 {
   return getKeyState()->fakeCtrlAltDel();
