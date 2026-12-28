@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "deskflow/IPlatformComputer.h"
 #include "server/ClientProxy1_8.h"
 
 //! Proxy for client implementing protocol version 1.9
@@ -14,6 +15,9 @@ class ClientProxy1_9 : public ClientProxy1_8
 public:
   ClientProxy1_9(const std::string &name, deskflow::IStream *adoptedStream, Server *server, IEventQueue *events);
   ~ClientProxy1_9() override = default;
+
+  //! Tell the client which local input mode to use
+  void sendLocalMode(LocalMode mode);
 
 protected:
   // ClientProxy overrides
