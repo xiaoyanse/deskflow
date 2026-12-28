@@ -225,7 +225,10 @@ void FileNamesTests::sanitizeAndPick()
     return true;
   };
 
-  QVERIFY(!sanitizeAvailableName(QStringLiteral("C:\\dir\\a:b.txt"), exists).has_value());
+  // The caller takes the base name first; sanitizing never strips a path.
+  const QString rawName = baseName(QStringLiteral("C:\\dir\\a:b.txt"));
+
+  QVERIFY(!sanitizeAvailableName(rawName, exists).has_value());
   QCOMPARE(checked.first(), QStringLiteral("a_b.txt"));
 
   const auto free = sanitizeAvailableName(QStringLiteral("a:b.txt"), [](const QString &) { return false; });
