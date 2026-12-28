@@ -63,6 +63,9 @@ public:
     inline static const auto ComputerEnterCommand = QStringLiteral("core/enterCommand");
     inline static const auto EnableExitCommand = QStringLiteral("core/enableExitCommand");
     inline static const auto ComputerExitCommand = QStringLiteral("core/exitCommand");
+
+    // lets secondary computers control the others with their own keyboard and mouse; off by default
+    inline static const auto BidirectionalControl = QStringLiteral("core/bidirectionalControl");
   };
   struct Daemon
   {
@@ -296,6 +299,7 @@ private:
     , Core::Display
     , Core::UseHooks
     , Core::Language
+    , Core::BidirectionalControl
     , Daemon::ConfigFile
     , Daemon::Elevate
     , Daemon::LogFile
@@ -350,6 +354,7 @@ private:
     , Core::PreventSleep
     , Core::EnableEnterCommand
     , Core::EnableExitCommand
+    , Core::BidirectionalControl
     , Client::DynamicConnectionRetry
     , Client::InvertYScroll
     , Client::InvertXScroll

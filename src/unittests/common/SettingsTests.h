@@ -22,6 +22,8 @@ private Q_SLOTS:
   void tlsTrustedServersDb();
   void tlsTrustedClientsDb();
   void checkValidSettings();
+  void checkBidirectionalControlDefault();
+  void checkBidirectionalControl();
   void checkCleanComputerName();
   void checkCleanComputerName_LongName();
   void checkClearState();

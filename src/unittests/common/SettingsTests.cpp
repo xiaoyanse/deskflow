@@ -77,6 +77,21 @@ void SettingsTests::checkValidSettings()
   }
 }
 
+void SettingsTests::checkBidirectionalControlDefault()
+{
+  QCOMPARE(Settings::defaultValue(Settings::Core::BidirectionalControl).toBool(), false);
+  QCOMPARE(Settings::value(Settings::Core::BidirectionalControl).toBool(), false);
+}
+
+void SettingsTests::checkBidirectionalControl()
+{
+  Settings::setValue(Settings::Core::BidirectionalControl, true);
+  QCOMPARE(Settings::value(Settings::Core::BidirectionalControl).toBool(), true);
+
+  Settings::setValue(Settings::Core::BidirectionalControl);
+  QCOMPARE(Settings::value(Settings::Core::BidirectionalControl).toBool(), false);
+}
+
 void SettingsTests::checkCleanComputerName()
 {
   const auto input = QStringLiteral("--!_ _-C@o#mpu$t%e^&*(r)= +Name\n[1]2|3?4--5>6<,7`~/8*90\\.lan--..    ..");
