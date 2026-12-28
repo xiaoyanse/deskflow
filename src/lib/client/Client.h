@@ -17,6 +17,7 @@
 #include "net/NetworkAddress.h"
 
 #include <climits>
+#include <cstdint>
 #include <string>
 
 class Event;
@@ -25,6 +26,9 @@ namespace deskflow {
 class Computer;
 }
 class ServerProxy;
+
+// full definition in deskflow/IPlatformComputer.h
+enum class LocalMode : std::uint8_t;
 class IDataSocket;
 class ISocketFactory;
 namespace deskflow {
@@ -171,6 +175,14 @@ public:
   void getShape(int32_t &x, int32_t &y, int32_t &width, int32_t &height) const override;
   void getCursorPos(int32_t &x, int32_t &y) const override;
 
+  //! Notify of local mode change
+  /*!
+  Delivers the mode the server assigned to this computer.  When the mode
+  becomes Watch the local key state is released, since the hooks may have
+  left keys counted as pressed while relaying.
+  */
+  void setLocalMode(LocalMode mode);
+
   // IClient overrides
   void enter(int32_t xAbs, int32_t yAbs, uint32_t seqNum, KeyModifierMask mask, bool forScreensaver) override;
   bool leave() override;
@@ -220,6 +232,8 @@ private:
   void bindNetworkInterface(IDataSocket *socket) const;
 
 private:
+  friend class ServerProxyTests;
+
   std::string m_name;
   NetworkAddress m_serverAddress;
   ISocketFactory *m_socketFactory = nullptr;

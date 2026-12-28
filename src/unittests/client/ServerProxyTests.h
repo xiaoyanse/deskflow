@@ -19,6 +19,12 @@ private Q_SLOTS:
   void handleKeepAliveAlarm_timeout_queuesDisconnectRequest();
   void handleData_incompleteMessage_queuesDisconnectRequest();
   void parseHandshakeMessage_protocolError_queuesRefusalRequest();
+  void setupComputer_selectsProxyByMinorVersion();
+  void localMode_offAfterHandshake();
+  void localMode_uctlDeliversMode();
+  void localMode_returnToWatchReleasesKeys();
+  void senders_wireFormats();
+  void senders_nothingSentWhileOff();
 
 private:
   Log m_log;

@@ -36,6 +36,14 @@ extern const char *const kMsgFSwitchPause;
 extern const char *const kMsgFWindowUpdate;
 /** FTCL: cancel a transfer with a reason. */
 extern const char *const kMsgFFileCancel;
+/** FTCH: one data chunk of a transfer. */
+extern const char *const kMsgFFileChunk;
+/** FTAK: confirm a chunk was received and written. */
+extern const char *const kMsgFFileAck;
+/** FTEN: end of the data with a digest. */
+extern const char *const kMsgFFileDataEnd;
+/** FTDN: the result of a transfer with the final name. */
+extern const char *const kMsgFFileResult;
 
 /**
  * @brief FileOfferMsg offers a file to the peer; the size is split in two
@@ -122,6 +130,59 @@ struct FileCancelMsg
 };
 
 /**
+ * @brief MaxChunkBytes is the highest byte length of a chunk body.
+ */
+constexpr uint32_t MaxChunkBytes = 8192;
+
+/**
+ * @brief DigestBytes is the exact byte length of the digest that ends the
+ * data of a transfer.
+ */
+constexpr uint32_t DigestBytes = 32;
+
+/**
+ * @brief FileChunkMsg carries one chunk of raw file bytes; the body holds at
+ * most MaxChunkBytes bytes.
+ */
+struct FileChunkMsg
+{
+  uint32_t transferId = 0;
+  uint32_t chunkIndex = 0;
+  std::string data;
+};
+
+/**
+ * @brief FileAckMsg confirms that a chunk was received and written.
+ */
+struct FileAckMsg
+{
+  uint32_t transferId = 0;
+  uint32_t chunkIndex = 0;
+};
+
+/**
+ * @brief FileDataEndMsg ends the data; the digest holds exactly DigestBytes
+ * bytes.
+ */
+struct FileDataEndMsg
+{
+  uint32_t transferId = 0;
+  uint32_t chunkCount = 0;
+  std::vector<uint8_t> digest;
+};
+
+/**
+ * @brief FileResultMsg reports that the transfer landed with the final name,
+ * or that it failed with a status code.
+ */
+struct FileResultMsg
+{
+  uint32_t transferId = 0;
+  uint8_t status = 0;
+  std::string fileName;
+};
+
+/**
  * @brief splitFileSize splits a size into its high and low 32 bit words.
  */
 constexpr std::pair<uint32_t, uint32_t> splitFileSize(uint64_t size)
@@ -149,6 +210,10 @@ void encode(deskflow::IStream &stream, const FileListMsg &msg);
 void encode(deskflow::IStream &stream, const SwitchPauseMsg &msg);
 void encode(deskflow::IStream &stream, const WindowUpdateMsg &msg);
 void encode(deskflow::IStream &stream, const FileCancelMsg &msg);
+void encode(deskflow::IStream &stream, const FileChunkMsg &msg);
+void encode(deskflow::IStream &stream, const FileAckMsg &msg);
+void encode(deskflow::IStream &stream, const FileDataEndMsg &msg);
+void encode(deskflow::IStream &stream, const FileResultMsg &msg);
 
 /**
  * @brief decode reads the payload of a message into a struct.
@@ -159,12 +224,15 @@ void encode(deskflow::IStream &stream, const FileCancelMsg &msg);
  * struct partly filled. A file list that breaks a limit is a bad message and
  * throws BadClientException without reading further: a count above
  * MaxListCount, a list name longer than MaxListNameBytes, or an offered file
- * name longer than MaxFileNameBytes. Other strings are read as the protocol
- * tools do, without a length check. Strings are raw UTF-8 bytes.
+ * name longer than MaxFileNameBytes. A chunk body longer than MaxChunkBytes,
+ * a digest that is not DigestBytes bytes, or a final name longer than
+ * MaxFileNameBytes is a bad message too. Other strings are read as the
+ * protocol tools do, without a length check. Strings are raw UTF-8 bytes.
  */
 /**
  * decode(FileOfferMsg) reads the file name itself so that its length is checked
  * against MaxFileNameBytes; encode writes the name unchecked.
+ * decode(FileResultMsg) reads the final name the same way.
  */
 void decode(deskflow::IStream &stream, FileOfferMsg &msg);
 void decode(deskflow::IStream &stream, FileAcceptMsg &msg);
@@ -173,5 +241,9 @@ void decode(deskflow::IStream &stream, FileListMsg &msg);
 void decode(deskflow::IStream &stream, SwitchPauseMsg &msg);
 void decode(deskflow::IStream &stream, WindowUpdateMsg &msg);
 void decode(deskflow::IStream &stream, FileCancelMsg &msg);
+void decode(deskflow::IStream &stream, FileChunkMsg &msg);
+void decode(deskflow::IStream &stream, FileAckMsg &msg);
+void decode(deskflow::IStream &stream, FileDataEndMsg &msg);
+void decode(deskflow::IStream &stream, FileResultMsg &msg);
 
 } // namespace deskflow::filetransfer
