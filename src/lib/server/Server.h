@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "base/DirectionTypes.h"
 #include "base/Event.h"
 #include "base/Stopwatch.h"
 #include "common/NetworkProtocol.h"
@@ -200,6 +201,31 @@ public:
   void getClients(std::vector<std::string> &list) const;
   void sendConnectedClientsIpc() const;
   size_t getMaximumClipboardSizeBytes() const;
+
+  //@}
+
+  //! @name upstream input
+  //@{
+
+  //! Local cursor of \p source entered a jump zone
+  void onUpstreamEdgeHit(BaseClientProxy *source, Direction direction, int32_t x, int32_t y);
+  //! Key down on \p source
+  void
+  onUpstreamKeyDown(BaseClientProxy *source, KeyID id, KeyModifierMask mask, KeyButton button, const std::string &lang);
+  //! Key up on \p source
+  void onUpstreamKeyUp(BaseClientProxy *source, KeyID id, KeyModifierMask mask, KeyButton button);
+  //! Key repeat on \p source
+  void onUpstreamKeyRepeat(
+      BaseClientProxy *source, KeyID id, KeyModifierMask mask, int32_t count, KeyButton button, const std::string &lang
+  );
+  //! Mouse button down on \p source
+  void onUpstreamMouseDown(BaseClientProxy *source, ButtonID id);
+  //! Mouse button up on \p source
+  void onUpstreamMouseUp(BaseClientProxy *source, ButtonID id);
+  //! Mouse wheel on \p source
+  void onUpstreamMouseWheel(BaseClientProxy *source, int32_t xDelta, int32_t yDelta);
+  //! Relative mouse move on \p source
+  void onUpstreamMouseMove(BaseClientProxy *source, int32_t dx, int32_t dy);
 
   //@}
 

@@ -2068,3 +2068,76 @@ void Server::forceLeaveClient(const BaseClientProxy *client)
   // tell primary client about the active sides
   m_primaryClient->reconfigure(getActivePrimarySides());
 }
+
+void Server::onUpstreamEdgeHit(BaseClientProxy *source, Direction direction, int32_t x, int32_t y)
+{
+  // TODO: implement the jump zone reaction in the reverse control state machine.
+  (void)source;
+  (void)direction;
+  (void)x;
+  (void)y;
+}
+
+void Server::onUpstreamKeyDown(
+    BaseClientProxy *source, KeyID id, KeyModifierMask mask, KeyButton button, const std::string &lang
+)
+{
+  // TODO: implement upstream key down in the reverse control state machine.
+  (void)source;
+  (void)id;
+  (void)mask;
+  (void)button;
+  (void)lang;
+}
+
+void Server::onUpstreamKeyUp(BaseClientProxy *source, KeyID id, KeyModifierMask mask, KeyButton button)
+{
+  // TODO: implement upstream key up in the reverse control state machine.
+  (void)source;
+  (void)id;
+  (void)mask;
+  (void)button;
+}
+
+void Server::onUpstreamKeyRepeat(
+    BaseClientProxy *source, KeyID id, KeyModifierMask mask, int32_t count, KeyButton button, const std::string &lang
+)
+{
+  // TODO: implement upstream key repeat in the reverse control state machine.
+  (void)source;
+  (void)id;
+  (void)mask;
+  (void)count;
+  (void)button;
+  (void)lang;
+}
+
+void Server::onUpstreamMouseDown(BaseClientProxy *source, ButtonID id)
+{
+  // TODO: implement upstream mouse down in the reverse control state machine.
+  (void)source;
+  (void)id;
+}
+
+void Server::onUpstreamMouseUp(BaseClientProxy *source, ButtonID id)
+{
+  // TODO: implement upstream mouse up in the reverse control state machine.
+  (void)source;
+  (void)id;
+}
+
+void Server::onUpstreamMouseWheel(BaseClientProxy *source, int32_t xDelta, int32_t yDelta)
+{
+  // TODO: implement upstream mouse wheel in the reverse control state machine.
+  (void)source;
+  (void)xDelta;
+  (void)yDelta;
+}
+
+void Server::onUpstreamMouseMove(BaseClientProxy *source, int32_t dx, int32_t dy)
+{
+  // TODO: implement upstream relative mouse move in the reverse control state machine.
+  (void)source;
+  (void)dx;
+  (void)dy;
+}

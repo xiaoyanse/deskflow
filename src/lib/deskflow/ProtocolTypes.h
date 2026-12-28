@@ -45,7 +45,7 @@ static const int16_t kProtocolMajorVersion = 1;
  * @note When incrementing the minor version, the Deskflow application version should also increment
  * @since Protocol version 1.0
  */
-static const int16_t kProtocolMinorVersion = 8;
+static const int16_t kProtocolMinorVersion = 9;
 
 /**
  * @brief Default TCP port for Deskflow connections
@@ -1165,6 +1165,151 @@ extern const char *const kMsgDLanguageSynchronisation;
 /** @} */ // end of protocol_system group
 
 /** @} */ // end of protocol_data group
+
+/**
+ * @defgroup protocol_upstream Upstream Messages
+ * @brief Reverse control messages (secondary to primary) and local mode control
+ * @{
+ */
+
+/**
+ * @brief Set the secondary computer's local input mode
+ *
+ * **Message Code**: `"UCTL"`
+ * **Direction**: Secondary → Primary
+ * **Format**: `"UCTL%1i"`
+ * **Parameters**:
+ * - `$1`: Mode (1 byte) - 0 = Watch, 1 = Relay, 2 = Off
+ *
+ * A 1.9 secondary starts in Off mode after the handshake.
+ * Sent before the `COUT` or `CINN` message it qualifies.
+ *
+ * @since Protocol version 1.9
+ */
+extern const char *const kMsgULocalMode;
+
+/**
+ * @brief The secondary computer's local cursor entered a jump zone
+ *
+ * **Message Code**: `"UEDG"`
+ * **Direction**: Secondary → Primary
+ * **Format**: `"UEDG%2i%2i%2i"`
+ * **Parameters**:
+ * - `$1`: Edge direction (2 bytes) - Value of the Direction enum
+ * - `$2`: x (2 bytes) - Cursor x position on the secondary
+ * - `$3`: y (2 bytes) - Cursor y position on the secondary
+ *
+ * @since Protocol version 1.9
+ */
+extern const char *const kMsgUEdgeHit;
+
+/**
+ * @brief Relative mouse movement from the secondary computer
+ *
+ * **Message Code**: `"UMVR"`
+ * **Direction**: Secondary → Primary
+ * **Format**: `"UMVR%2i%2i"`
+ * **Parameters**:
+ * - `$1`: dx (2 bytes) - Horizontal delta
+ * - `$2`: dy (2 bytes) - Vertical delta
+ *
+ * Sent in Relay mode.
+ *
+ * @since Protocol version 1.9
+ */
+extern const char *const kMsgUMouseMove;
+
+/**
+ * @brief Key down on the secondary computer
+ *
+ * **Message Code**: `"UKEY"`
+ * **Direction**: Secondary → Primary
+ * **Format**: `"UKEY%2i%2i%2i%s"`
+ * **Parameters**:
+ * - `$1`: Key (2 bytes) - KeyID
+ * - `$2`: Mask (2 bytes) - Modifier mask
+ * - `$3`: Button (2 bytes) - KeyButton
+ * - `$4`: Language (string) - Language code
+ *
+ * Fields match the key down message sent to a secondary.
+ *
+ * @since Protocol version 1.9
+ */
+extern const char *const kMsgUKeyDown;
+
+/**
+ * @brief Key up on the secondary computer
+ *
+ * **Message Code**: `"UKUP"`
+ * **Direction**: Secondary → Primary
+ * **Format**: `"UKUP%2i%2i%2i"`
+ * **Parameters**:
+ * - `$1`: Key (2 bytes) - KeyID
+ * - `$2`: Mask (2 bytes) - Modifier mask
+ * - `$3`: Button (2 bytes) - KeyButton
+ *
+ * @since Protocol version 1.9
+ */
+extern const char *const kMsgUKeyUp;
+
+/**
+ * @brief Key repeat on the secondary computer
+ *
+ * **Message Code**: `"UKRP"`
+ * **Direction**: Secondary → Primary
+ * **Format**: `"UKRP%2i%2i%2i%2i%s"`
+ * **Parameters**:
+ * - `$1`: Key (2 bytes) - KeyID
+ * - `$2`: Mask (2 bytes) - Modifier mask
+ * - `$3`: Count (2 bytes) - Repeat count
+ * - `$4`: Button (2 bytes) - KeyButton
+ * - `$5`: Language (string) - Language code
+ *
+ * @since Protocol version 1.9
+ */
+extern const char *const kMsgUKeyRepeat;
+
+/**
+ * @brief Mouse button down on the secondary computer
+ *
+ * **Message Code**: `"UMBD"`
+ * **Direction**: Secondary → Primary
+ * **Format**: `"UMBD%1i"`
+ * **Parameters**:
+ * - `$1`: Button (1 byte) - ButtonID
+ *
+ * @since Protocol version 1.9
+ */
+extern const char *const kMsgUMouseDown;
+
+/**
+ * @brief Mouse button up on the secondary computer
+ *
+ * **Message Code**: `"UMBU"`
+ * **Direction**: Secondary → Primary
+ * **Format**: `"UMBU%1i"`
+ * **Parameters**:
+ * - `$1`: Button (1 byte) - ButtonID
+ *
+ * @since Protocol version 1.9
+ */
+extern const char *const kMsgUMouseUp;
+
+/**
+ * @brief Mouse wheel on the secondary computer
+ *
+ * **Message Code**: `"UMWL"`
+ * **Direction**: Secondary → Primary
+ * **Format**: `"UMWL%2i%2i"`
+ * **Parameters**:
+ * - `$1`: dx (2 bytes) - Horizontal wheel delta
+ * - `$2`: dy (2 bytes) - Vertical wheel delta
+ *
+ * @since Protocol version 1.9
+ */
+extern const char *const kMsgUMouseWheel;
+
+/** @} */ // end of protocol_upstream group
 
 /**
  * @defgroup protocol_queries Query Messages
