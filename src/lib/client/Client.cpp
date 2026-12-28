@@ -14,6 +14,7 @@
 #include "client/ServerProxy.h"
 #include "client/ServerProxy1_7.h"
 #include "client/ServerProxy1_8.h"
+#include "client/ServerProxy1_9.h"
 #include "common/NetworkProtocol.h"
 #include "common/Settings.h"
 #include "deskflow/Clipboard.h"
@@ -169,6 +170,11 @@ void Client::refuseConnection(deskflow::core::ConnectionRefusal reason, const ch
 void Client::handshakeComplete()
 {
   m_ready = true;
+
+  // every connection starts with the local input off, which also clears a mode
+  // left over from a previous connection on the same computer
+  m_computer->setLocalMode(LocalMode::Off);
+
   m_computer->enable();
   if (m_relativeMouseMoves && !m_hasRelativeRestorePosition) {
     saveRelativeRestorePosition();
@@ -247,6 +253,19 @@ bool Client::leave()
   }
 
   return true;
+}
+
+void Client::setLocalMode(LocalMode mode)
+{
+  const bool backToWatch = (mode == LocalMode::Watch && m_computer->localMode() != LocalMode::Watch);
+
+  m_computer->setLocalMode(mode);
+
+  if (backToWatch) {
+    // same release Computer::leaveSecondary() does for keys the local hooks
+    // may still count as pressed after relaying
+    m_computer->getPlatformComputer()->fakeAllKeysUp();
+  }
 }
 
 void Client::setClipboard(ClipboardID id, const IClipboard *clipboard)
@@ -482,6 +501,9 @@ bool Client::setupComputer(int16_t protocolMinor)
     break;
   case 8:
     m_server = new ServerProxy1_8(this, m_stream, m_events);
+    break;
+  case 9:
+    m_server = new ServerProxy1_9(this, m_stream, m_events);
     break;
   default:
     break;
