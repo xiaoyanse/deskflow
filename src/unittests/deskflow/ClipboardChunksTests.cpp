@@ -12,86 +12,11 @@
 #include "deskflow/ProtocolUtil.h"
 #include "io/IStream.h"
 
-#include <algorithm>
+#include "../shared/MemoryStream.h"
+
 #include <cstring>
-#include <deque>
 
 namespace {
-
-class MemoryStream : public deskflow::IStream
-{
-public:
-  void push(const std::string &bytes)
-  {
-    m_queue.push_back(bytes);
-  }
-
-  void close() override
-  {
-    m_queue.clear();
-    m_inputShutdown = true;
-  }
-
-  uint32_t read(void *buffer, uint32_t n) override
-  {
-    if (m_inputShutdown || m_queue.empty() || n == 0) {
-      return 0;
-    }
-
-    auto &front = m_queue.front();
-    const size_t take = std::min(static_cast<size_t>(n), front.size());
-    if (buffer != nullptr) {
-      std::memcpy(buffer, front.data(), take);
-    }
-
-    front.erase(0, take);
-    if (front.empty()) {
-      m_queue.pop_front();
-    }
-
-    return static_cast<uint32_t>(take);
-  }
-
-  void write(const void *, uint32_t) override
-  {
-  }
-
-  void flush() override
-  {
-  }
-
-  void shutdownInput() override
-  {
-    close();
-  }
-
-  void shutdownOutput() override
-  {
-  }
-
-  void *getEventTarget() const override
-  {
-    return const_cast<MemoryStream *>(this);
-  }
-
-  bool isReady() const override
-  {
-    return !m_inputShutdown && !m_queue.empty();
-  }
-
-  uint32_t getSize() const override
-  {
-    size_t total = 0;
-    for (const auto &chunk : m_queue) {
-      total += chunk.size();
-    }
-    return static_cast<uint32_t>(std::min<size_t>(total, UINT32_MAX));
-  }
-
-private:
-  std::deque<std::string> m_queue;
-  bool m_inputShutdown = false;
-};
 
 class BufferWriteStream : public deskflow::IStream
 {
@@ -228,7 +153,7 @@ void ClipboardChunksTests::endFormatData()
 
 void ClipboardChunksTests::assembleAllowsDataAtExpectedSizeAndLimit()
 {
-  MemoryStream stream;
+  deskflow::test::MemoryStream stream;
   stream.push(encodeClipboardMsg(0, 7, ChunkType::DataStart, "4"));
   stream.push(encodeClipboardMsg(0, 7, ChunkType::DataChunk, "AB"));
   stream.push(encodeClipboardMsg(0, 7, ChunkType::DataChunk, "CD"));
@@ -253,7 +178,7 @@ void ClipboardChunksTests::assembleAllowsDataAtExpectedSizeAndLimit()
 
 void ClipboardChunksTests::assembleRejectsDataBeyondExpectedSize()
 {
-  MemoryStream stream;
+  deskflow::test::MemoryStream stream;
   stream.push(encodeClipboardMsg(0, 7, ChunkType::DataStart, "1"));
   stream.push(encodeClipboardMsg(0, 7, ChunkType::DataChunk, "AA"));
 
@@ -271,7 +196,7 @@ void ClipboardChunksTests::assembleRejectsDataBeyondExpectedSize()
 
 void ClipboardChunksTests::assembleRefusesExpectedSizeBeyondLimit()
 {
-  MemoryStream stream;
+  deskflow::test::MemoryStream stream;
   stream.push(encodeClipboardMsg(0, 7, ChunkType::DataStart, "8"));
 
   std::string cached;
@@ -285,7 +210,7 @@ void ClipboardChunksTests::assembleRefusesExpectedSizeBeyondLimit()
 
 void ClipboardChunksTests::assembleDiscardsOversizeTransferThenAcceptsNext()
 {
-  MemoryStream stream;
+  deskflow::test::MemoryStream stream;
   stream.push(encodeClipboardMsg(0, 7, ChunkType::DataStart, "8"));
   stream.push(encodeClipboardMsg(0, 7, ChunkType::DataChunk, "ABCD"));
   stream.push(encodeClipboardMsg(0, 7, ChunkType::DataChunk, "EFGH"));
@@ -316,7 +241,7 @@ void ClipboardChunksTests::assembleDiscardsOversizeTransferThenAcceptsNext()
 
 void ClipboardChunksTests::assembleAcceptsStartDuringOversizeTransfer()
 {
-  MemoryStream stream;
+  deskflow::test::MemoryStream stream;
   stream.push(encodeClipboardMsg(0, 7, ChunkType::DataStart, "8"));
   stream.push(encodeClipboardMsg(0, 7, ChunkType::DataChunk, "ABCD"));
   stream.push(encodeClipboardMsg(0, 8, ChunkType::DataStart, "4"));
