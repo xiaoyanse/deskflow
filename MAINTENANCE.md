@@ -63,8 +63,8 @@ git switch dev
 git merge -m "[杂务] sync upstream <upstream-sha-or-date>" master
 ```
 
-Conflicts are resolved here, on `dev`, in one pass. Then build and test;
-push `dev` only after they pass:
+Conflicts are resolved here, on `dev`, in one pass. Verification happens on
+GitHub Actions after push (see [Continuous integration](#continuous-integration)):
 
 ```sh
 git push origin dev
@@ -83,20 +83,48 @@ git push origin dev
 
 ### Releases
 
-Tag from `dev`, using the fork's own tag prefix `<prefix>` so fork tags stay
-distinguishable from official ones:
+Release tags must start with `v` (that is what triggers the release
+pipeline) and carry the suffix `-fork.<n>` to stay distinguishable from
+official tags:
 
 ```sh
-git tag <prefix><version> dev
+git tag v<official-version>-fork.<n> dev     # example: v1.27.0-fork.1
 ```
+
+Pushing such a tag runs the upstream `Continuous Integration` pipeline,
+which builds all platform installers and automatically creates a formal
+Release (auto-generated notes, marked as latest, with all packages and
+checksums). Installers are named `deskflow-<version>-fork.<n>-...`, so they
+never collide with official ones.
+
+### Continuous integration
+
+Building, testing, and packaging run on GitHub Actions; no local build
+environment is required.
+
+- Daily verification: the fork's `Fork CI` workflow (license check, format
+  check, build, unit tests, and packages on Windows x64 and Debian x86_64)
+  runs automatically on pushes to `dev` and `feature/**` branches, and can
+  be started manually; packages are downloadable from the Actions page.
+  macOS is not covered by Fork CI.
+- Full builds: release tags (see Releases) produce installers and a
+  Release; a manual run of the upstream `Continuous Integration` workflow
+  from `dev` builds all platforms without creating a Release.
+- Skipped on this fork: macOS signing and notarization, and Homebrew tap
+  publishing (these steps are guarded to the official repository).
 
 ### Fork-specific files
 
-`MAINTENANCE.md` and the fork-specific section appended to `AGENTS.md` exist
-only on `dev` and on feature branches cut from it; they are never part of a
-sync into `master`. `CLAUDE.md` is a local entry file and is not committed:
-the upstream `.gitignore` excludes it, so every freshly cloned working copy
-must create it manually, containing the single line `@AGENTS.md`.
+`MAINTENANCE.md`, `CONTRIBUTING.md`, `.github/project-workflow.md`, and the
+fork-specific section appended to `AGENTS.md` exist only on `dev` and on
+feature branches cut from it; they are never part of a sync into `master`.
+`CLAUDE.md` is a local entry file and is not committed: the upstream
+`.gitignore` excludes it, so every freshly cloned working copy must create
+it manually, containing the single line `@AGENTS.md`.
+
+The CI changes are fork-specific too: the trigger and guard edits in
+`.github/workflows/continuous-integration.yml`, and `fork-ci.yml` itself.
+When syncing upstream, conflicts are expected only in these places.
 
 ## 3. This Repository's Own Rules
 
@@ -132,7 +160,11 @@ must create it manually, containing the single line `@AGENTS.md`.
 
 ## 4. Open Items
 
-- Local build and test commands have **not been verified** in this working
-  copy yet. Until the first successful local build, refer to the official
-  wiki [Building](https://github.com/deskflow/deskflow/wiki/Building) page;
-  replace this section with verified commands afterwards.
+- The CI adjustment (`.github/workflows/fork-ci.yml`, plus the trigger and
+  guard changes in `.github/workflows/continuous-integration.yml`) has been
+  prepared but is **not yet enabled or verified**. To enable it: commit and
+  push these files, then enable both workflows on the repository's Actions
+  page; verification completes only after the first runs pass. Entry
+  points: `Fork CI` for daily verification, and the upstream
+  `Continuous Integration` workflow for full multi-platform builds
+  (release tags or manual runs).
