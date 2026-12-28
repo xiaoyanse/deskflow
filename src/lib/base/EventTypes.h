@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "base/DirectionTypes.h"
+
 #include <stdint.h>
 namespace deskflow {
 enum class EventTypes : uint32_t
@@ -233,10 +235,27 @@ enum class EventTypes : uint32_t
   /// This event is sent whenever a clipboard chunk is transferred.
   ClipboardSending,
 
+  /** This event is sent when the local cursor enters the jump zone of an edge.
+      The event data is a pointer to EdgeHitInfo.
+  */
+  PrimaryComputerEdgeHit,
+
+  /// This event is sent when local user input is detected. There is no event data.
+  LocalInputDetected,
+
   /// Start libei
   EIConnected,
 
   /// Stop libei
   EISessionClosed,
 };
+
+//! Local cursor entering the jump zone of an edge
+struct EdgeHitInfo
+{
+  Direction direction = Direction::NoDirection;
+  int32_t x = 0;
+  int32_t y = 0;
+};
+
 } // namespace deskflow
