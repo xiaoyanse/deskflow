@@ -413,6 +413,11 @@ bool MSWindowsComputer::isPrimary() const
   return m_isPrimary;
 }
 
+void MSWindowsComputer::setLocalMode(LocalMode)
+{
+  // Reverse control behaviour is added by a later change.
+}
+
 void *MSWindowsComputer::getEventTarget() const
 {
   return const_cast<MSWindowsComputer *>(this);

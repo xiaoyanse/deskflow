@@ -557,6 +557,11 @@ bool EiComputer::isPrimary() const
   return m_isPrimary;
 }
 
+void EiComputer::setLocalMode(LocalMode)
+{
+  // Reverse control is not supported on this platform, so this is always a no-op.
+}
+
 void EiComputer::updateShape()
 {
   std::uint32_t newW = 1;

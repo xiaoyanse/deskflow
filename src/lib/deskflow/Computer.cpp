@@ -367,11 +367,27 @@ bool Computer::isLockedToComputer() const
 
 int32_t Computer::getJumpZoneSize() const
 {
-  if (!m_isPrimary) {
-    return 0;
-  } else {
+  if (usesJumpZone(m_isPrimary, m_localMode)) {
     return m_computer->getJumpZoneSize();
+  } else {
+    return 0;
   }
+}
+
+bool Computer::usesJumpZone(bool isPrimary, LocalMode mode)
+{
+  return isPrimary || mode != LocalMode::Off;
+}
+
+void Computer::setLocalMode(LocalMode mode)
+{
+  m_localMode = mode;
+  m_computer->setLocalMode(mode);
+}
+
+LocalMode Computer::localMode() const
+{
+  return m_localMode;
 }
 
 void Computer::getCursorCenter(int32_t &x, int32_t &y) const

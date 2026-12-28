@@ -15,7 +15,18 @@
 #include "deskflow/ISecondaryComputer.h"
 #include "deskflow/OptionTypes.h"
 
+#include <stdint.h>
+
 class IClipboard;
+
+//! Role of the local keyboard and mouse of a computer
+enum class LocalMode : uint8_t
+{
+  Off,     ///< Not taking part: behaves exactly as a computer without reverse control
+  Watch,   ///< Local input works as usual, and the screen edges are watched
+  Relay,   ///< Local input is captured and sent to the server
+  Suppress ///< Local input is dropped, and only the fact that it happened is reported
+};
 
 //! Computer interface
 /*!
@@ -134,6 +145,13 @@ public:
   alternative on other platforms
   */
   virtual std::string getSecureInputApp() const = 0;
+
+  //! Set the local mode
+  /*!
+  Called by the event handler to deliver the mode assigned by the server.
+  Implementations must not dispatch events.
+  */
+  virtual void setLocalMode(LocalMode mode) = 0;
 
   //@}
   //! @name accessors

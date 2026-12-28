@@ -896,6 +896,11 @@ bool OSXComputer::isPrimary() const
   return m_isPrimary;
 }
 
+void OSXComputer::setLocalMode(LocalMode)
+{
+  // Reverse control behaviour is added by a later change.
+}
+
 void OSXComputer::sendEvent(EventTypes type, void *data) const
 {
   m_events->addEvent(Event(type, getEventTarget(), data));
