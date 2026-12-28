@@ -34,6 +34,8 @@ add_library(server STATIC
   ClientProxyUnknown.h
   Config.cpp
   Config.h
+  EdgeSwitchArbiter.cpp
+  EdgeSwitchArbiter.h
   InputFilter.cpp
   InputFilter.h
   PrimaryClient.cpp
