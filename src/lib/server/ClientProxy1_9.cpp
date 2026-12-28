@@ -45,7 +45,7 @@ bool ClientProxy1_9::parseMessage(const uint8_t *code)
   return true;
 }
 
-void ClientProxy1_9::edgeHitReceived() const
+void ClientProxy1_9::edgeHitReceived()
 {
   int16_t direction = 0;
   int16_t x = 0;
@@ -56,7 +56,7 @@ void ClientProxy1_9::edgeHitReceived() const
   m_server->onUpstreamEdgeHit(this, static_cast<Direction>(direction), x, y);
 }
 
-void ClientProxy1_9::mouseMoveReceived() const
+void ClientProxy1_9::mouseMoveReceived()
 {
   int16_t dx = 0;
   int16_t dy = 0;
@@ -65,7 +65,7 @@ void ClientProxy1_9::mouseMoveReceived() const
   m_server->onUpstreamMouseMove(this, dx, dy);
 }
 
-void ClientProxy1_9::keyDownReceived() const
+void ClientProxy1_9::keyDownReceived()
 {
   uint16_t id = 0;
   uint16_t mask = 0;
@@ -77,7 +77,7 @@ void ClientProxy1_9::keyDownReceived() const
   m_server->onUpstreamKeyDown(this, id, mask, button, lang);
 }
 
-void ClientProxy1_9::keyUpReceived() const
+void ClientProxy1_9::keyUpReceived()
 {
   uint16_t id = 0;
   uint16_t mask = 0;
@@ -87,7 +87,7 @@ void ClientProxy1_9::keyUpReceived() const
   m_server->onUpstreamKeyUp(this, id, mask, button);
 }
 
-void ClientProxy1_9::keyRepeatReceived() const
+void ClientProxy1_9::keyRepeatReceived()
 {
   uint16_t id = 0;
   uint16_t mask = 0;
@@ -99,7 +99,7 @@ void ClientProxy1_9::keyRepeatReceived() const
   m_server->onUpstreamKeyRepeat(this, id, mask, count, button, lang);
 }
 
-void ClientProxy1_9::mouseDownReceived() const
+void ClientProxy1_9::mouseDownReceived()
 {
   int8_t id = 0;
   ProtocolUtil::readf(getStream(), kMsgUMouseDown + 4, &id);
@@ -107,7 +107,7 @@ void ClientProxy1_9::mouseDownReceived() const
   m_server->onUpstreamMouseDown(this, id);
 }
 
-void ClientProxy1_9::mouseUpReceived() const
+void ClientProxy1_9::mouseUpReceived()
 {
   int8_t id = 0;
   ProtocolUtil::readf(getStream(), kMsgUMouseUp + 4, &id);
@@ -115,7 +115,7 @@ void ClientProxy1_9::mouseUpReceived() const
   m_server->onUpstreamMouseUp(this, id);
 }
 
-void ClientProxy1_9::mouseWheelReceived() const
+void ClientProxy1_9::mouseWheelReceived()
 {
   int16_t xDelta = 0;
   int16_t yDelta = 0;

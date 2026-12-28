@@ -20,12 +20,12 @@ protected:
   bool parseMessage(const uint8_t *code) override;
 
 private:
-  void edgeHitReceived() const;
-  void mouseMoveReceived() const;
-  void keyDownReceived() const;
-  void keyUpReceived() const;
-  void keyRepeatReceived() const;
-  void mouseDownReceived() const;
-  void mouseUpReceived() const;
-  void mouseWheelReceived() const;
+  void edgeHitReceived();
+  void mouseMoveReceived();
+  void keyDownReceived();
+  void keyUpReceived();
+  void keyRepeatReceived();
+  void mouseDownReceived();
+  void mouseUpReceived();
+  void mouseWheelReceived();
 };
