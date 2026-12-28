@@ -72,21 +72,22 @@ void IpcServer::handleReadyRead()
     return;
   }
 
-  // A message can arrive across several reads; the tail is buffered per client until its
-  // newline arrives. A peer that never sends one must not grow the buffer without bound.
-  if (data.size() > kMaxPartialMessageSize) {
-    LOG_ERR("%s ipc server message too large, disconnecting client", m_typeName.constData());
-    m_partialMessages.remove(clientSocket);
-    clientSocket->disconnectFromServer();
-    return;
-  }
-
-  // each message is delimited by a newline to keep the protocol super simple.
-  while (data.contains('\n')) {
+  // A message can arrive across several reads; an unterminated tail is buffered per client.
+  // Each message may be at most kMaxPartialMessageSize bytes, newline not counted.
+  while (true) {
     const auto index = data.indexOf('\n');
-    QByteArray messageData = data.left(index);
+    const auto messageSize = index < 0 ? data.size() : index;
+    if (messageSize > kMaxPartialMessageSize) {
+      LOG_ERR("%s ipc server message too large, disconnecting client", m_typeName.constData());
+      clientSocket->disconnectFromServer();
+      return;
+    }
+    if (index < 0) {
+      break;
+    }
+
+    QString message = QString::fromUtf8(data.left(index));
     data.remove(0, index + 1);
-    QString message = QString::fromUtf8(messageData);
     processMessage(clientSocket, message);
   }
 

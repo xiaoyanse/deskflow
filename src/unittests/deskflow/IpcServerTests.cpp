@@ -89,6 +89,8 @@ private Q_SLOTS:
   void splitMessagesFromTwoClients_areKeptSeparate();
   void oversizedMessage_disconnectsClient();
   void messageAtSizeLimit_isProcessed();
+  void sizeLimit_appliesPerMessage();
+  void oversizedCompleteMessage_disconnectsClient();
 
 private:
   std::unique_ptr<QLocalSocket> connectClient() const;
@@ -201,6 +203,31 @@ void IpcServerTests::messageAtSizeLimit_isProcessed()
   QTRY_COMPARE(m_server->m_commands, QStringList{QString::fromUtf8(message)});
 
   QCOMPARE(socket->state(), QLocalSocket::ConnectedState);
+}
+
+void IpcServerTests::sizeLimit_appliesPerMessage()
+{
+  auto socket = connectClient();
+  QVERIFY(socket->state() == QLocalSocket::ConnectedState);
+
+  // Together they exceed the limit, but each message is within it.
+  const QByteArray message = "test=" + QByteArray(kMaxPartialMessageSize - 5, 'c');
+  writeWithoutWaiting(*socket, "test=first\n" + message + '\n');
+  QTRY_COMPARE(m_server->m_commands, QStringList({"test=first", QString::fromUtf8(message)}));
+
+  QCOMPARE(socket->state(), QLocalSocket::ConnectedState);
+}
+
+void IpcServerTests::oversizedCompleteMessage_disconnectsClient()
+{
+  auto socket = connectClient();
+  QVERIFY(socket->state() == QLocalSocket::ConnectedState);
+
+  const QByteArray oversized(kMaxPartialMessageSize + 1, 'd');
+  writeWithoutWaiting(*socket, oversized + '\n');
+  QTRY_VERIFY_WITH_TIMEOUT(socket->state() == QLocalSocket::UnconnectedState, kTimeoutMs);
+
+  QCOMPARE(m_server->m_commands, QStringList{});
 }
 
 QTEST_GUILESS_MAIN(IpcServerTests)
