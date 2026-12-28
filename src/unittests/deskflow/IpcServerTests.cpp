@@ -8,8 +8,13 @@
 
 #include "base/Log.h"
 
+#include <QCoreApplication>
+#include <QDebug>
+#include <QLocalServer>
 #include <QLocalSocket>
 #include <QRandomGenerator>
+#include <QString>
+#include <QStringList>
 #include <QTest>
 
 #include <memory>
