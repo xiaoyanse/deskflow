@@ -6,6 +6,7 @@
 
 #include "FakeStreams.h"
 
+#include "arch/Arch.h"
 #include "base/Log.h"
 #include "deskflow/ProtocolTypes.h"
 #include "deskflow/ProtocolUtil.h"
@@ -199,7 +200,7 @@ void FakeStreamsTests::round_stopsAtEventLimit()
 {
   int calls = 0;
   FakeEventQueue events;
-  events.addHandler(EventTypes::ClientDisconnected, this, [&calls, &events](const auto &) {
+  events.addHandler(EventTypes::ClientDisconnected, this, [this, &calls, &events](const auto &) {
     ++calls;
     events.addEvent(Event(EventTypes::ClientDisconnected, this));
   });
@@ -217,7 +218,7 @@ void FakeStreamsTests::pump_stopsWhenQuiet()
 {
   int calls = 0;
   FakeEventQueue events;
-  events.addHandler(EventTypes::ClientDisconnected, this, [&calls, &events](const auto &) {
+  events.addHandler(EventTypes::ClientDisconnected, this, [this, &calls, &events](const auto &) {
     if (++calls < 5) {
       events.addEvent(Event(EventTypes::ClientDisconnected, this));
     }
@@ -235,7 +236,7 @@ void FakeStreamsTests::pump_stopsAtRoundLimit()
   // each round is cut short and leaves one event for the next
   int calls = 0;
   FakeEventQueue events;
-  events.addHandler(EventTypes::ClientDisconnected, this, [&calls, &events](const auto &) {
+  events.addHandler(EventTypes::ClientDisconnected, this, [this, &calls, &events](const auto &) {
     ++calls;
     events.addEvent(Event(EventTypes::ClientDisconnected, this));
   });
