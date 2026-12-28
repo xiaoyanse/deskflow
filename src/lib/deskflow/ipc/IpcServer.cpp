@@ -14,6 +14,9 @@
 
 namespace deskflow::core::ipc {
 
+// Matches the protocol limit for a single string; no ipc message should be larger.
+constexpr qsizetype kMaxPartialMessageSize = 1024 * 1024;
+
 IpcServer::IpcServer(QObject *parent, const QString &serverName, const QString &typeName)
     : QObject(parent),
       m_server{new QLocalServer(this)}, // NOSONAR - Qt memory
@@ -63,25 +66,33 @@ void IpcServer::handleReadyRead()
   const auto clientSocket = qobject_cast<QLocalSocket *>(sender());
   LOG_VERBOSE("%s ipc server ready to read data", m_typeName.constData());
 
-  QByteArray data = clientSocket->readAll();
+  QByteArray data = m_partialMessages.take(clientSocket) + clientSocket->readAll();
   if (data.isEmpty()) {
     LOG_WARN("%s ipc server got empty message", m_typeName.constData());
     return;
   }
 
-  // we don't handle incomplete messages yet; each socket read must have delimiters.
-  if (!data.contains('\n')) {
-    LOG_WARN("%s ipc server got incomplete message: %s", m_typeName.constData(), data.constData());
-    return;
+  // A message can arrive across several reads; an unterminated tail is buffered per client.
+  // Each message may be at most kMaxPartialMessageSize bytes, newline not counted.
+  while (true) {
+    const auto index = data.indexOf('\n');
+    const auto messageSize = index < 0 ? data.size() : index;
+    if (messageSize > kMaxPartialMessageSize) {
+      LOG_ERR("%s ipc server message too large, disconnecting client", m_typeName.constData());
+      clientSocket->disconnectFromServer();
+      return;
+    }
+    if (index < 0) {
+      break;
+    }
+
+    QString message = QString::fromUtf8(data.left(index));
+    data.remove(0, index + 1);
+    processMessage(clientSocket, message);
   }
 
-  // each message is delimited by a newline to keep the protocol super simple.
-  while (data.contains('\n')) {
-    const auto index = data.indexOf('\n');
-    QByteArray messageData = data.left(index);
-    data.remove(0, index + 1);
-    QString message = QString::fromUtf8(messageData);
-    processMessage(clientSocket, message);
+  if (!data.isEmpty()) {
+    m_partialMessages.insert(clientSocket, data);
   }
 }
 
@@ -90,6 +101,7 @@ void IpcServer::handleDisconnected()
   const auto clientSocket = qobject_cast<QLocalSocket *>(sender());
   LOG_DEBUG("%s ipc server client disconnected", m_typeName.constData());
   m_clients.remove(clientSocket);
+  m_partialMessages.remove(clientSocket);
   clientSocket->deleteLater();
 }
 
@@ -103,6 +115,7 @@ void IpcServer::handleErrorOccurred()
   }
 
   m_clients.remove(clientSocket);
+  m_partialMessages.remove(clientSocket);
   clientSocket->deleteLater();
 }
 
