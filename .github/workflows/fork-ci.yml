@@ -1,0 +1,130 @@
+# Fork CI: license check, format check, build, unit tests and packages on
+# two targets; artifacts are uploaded for download from the Actions page.
+
+name: Fork CI
+
+on:
+  push:
+    branches: [dev, "feature/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: fork-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CMAKE_CONFIGURE: "cmake -Bbuild -DCMAKE_BUILD_TYPE=Release -DSKIP_BUILD_TESTS=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON"
+
+jobs:
+  lint-reuse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: REUSE Compliance Check
+        uses: fsfe/reuse-action@v5
+
+  lint-clang:
+    needs: lint-reuse
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Lint Checker
+        uses: ./.github/actions/lint-clang
+
+  build-test:
+    needs: lint-clang
+    name: ${{ matrix.target.name }}
+    runs-on: ${{ matrix.target.runs-on }}
+    permissions:
+      contents: write
+    container: ${{ matrix.target.container }}
+    timeout-minutes: ${{ matrix.target.timeout }}
+    strategy:
+      fail-fast: false
+
+      matrix:
+        target:
+          - name: "windows-2022-x64"
+            runs-on: "windows-2022"
+            timeout: 30
+            config-args: "-G Ninja"
+            vcpkg-triplet: x64-windows-release
+            arch: "amd64"
+            qt-version: 6.12
+
+          - name: "debian-x86_64"
+            runs-on: ubuntu-latest
+            container: debian:stable-slim
+            like: "debian"
+            timeout: 20
+            config-args: "-G Ninja -DCMAKE_INSTALL_PREFIX=/usr"
+
+    steps:
+      # The container needs git before anything else can run
+      - name: Install Git on Container
+        if: ${{ matrix.target.container }}
+        shell: bash
+        run: apt update -qqq > /dev/null && apt install -qqq git > /dev/null
+
+      # Fancy checkout gets all the tags so git describe works
+      - name: Fancy Checkout
+        uses: sithlord48/fancy-checkout@v2
+
+      # Runs vcvarsall.bat; VC++ is pre-installed on the Windows runner
+      - name: Setup VC++ environment
+        if: ${{ runner.os == 'Windows' }}
+        uses: TheMrMilchmann/setup-msvc-dev@v4
+        with:
+          arch: ${{ matrix.target.arch }}
+          spectre: true
+
+      - name: Install dependencies
+        id: get-deps
+        uses: ./.github/actions/install-dependencies
+        with:
+          qt-version: ${{ matrix.target.qt-version }}
+          vcpkg-triplet: ${{ matrix.target.vcpkg-triplet }}
+          like: ${{ matrix.target.like }}
+
+      - name: Get version
+        uses: ./.github/actions/get-version
+
+      - name: Configure
+        run: ${{ env.CMAKE_CONFIGURE }} ${{ matrix.target.config-args }} ${{ steps.get-deps.outputs.vcpkg-cmake-config }} -DPACKAGE_VERSION_LABEL="${{ env.DESKFLOW_PACKAGE_VERSION }}"
+        shell: bash
+
+      - name: Build
+        shell: bash
+        run: cmake --build build --config Release -j8 --target package
+
+      - name: Check for unexpected repo changes
+        shell: bash
+        run: |
+          if [[ `git status --porcelain` ]]; then
+            echo "Unexpected files changed in the repo, Often caused by forgetting to commit the updated translation files"
+            git status --porcelain=v1
+            exit 1
+          fi
+
+      - name: Tests
+        uses: ./.github/actions/run-tests
+        timeout-minutes: 2
+        with:
+          job: ${{ matrix.target.name }}
+
+      - name: Test package
+        uses: ./.github/actions/test-package
+        with:
+          like: ${{ matrix.target.like }}
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: fork-${{ matrix.target.name }}
+          path: ${{ github.workspace }}/build/deskflow[-_]*.*

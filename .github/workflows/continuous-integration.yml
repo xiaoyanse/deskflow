@@ -6,10 +6,9 @@ name: Continuous Integration
 
 on:
   push:
-    branches: [master]
     tags:
       - "v*"
-  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -276,7 +275,7 @@ jobs:
         run: ${{env.CMAKE_CONFIGURE}} ${{ matrix.target.config-args }} ${{ steps.get-deps.outputs.vcpkg-cmake-config }} -DPACKAGE_VERSION_LABEL="${{env.DESKFLOW_PACKAGE_VERSION}}"
 
       - name: Import code-signing certificate
-        if: runner.os == 'macOS' && ((github.ref == 'refs/heads/master') || (contains(github.ref, '/tags/v')))
+        if: runner.os == 'macOS' && ((github.ref == 'refs/heads/master') || (contains(github.ref, '/tags/v'))) && github.repository == 'deskflow/deskflow' # fork: no official signing certificate
         uses: ./.github/actions/codesign-keychain
         with:
           action: import
@@ -320,7 +319,7 @@ jobs:
           fi
 
       - name: Notarize (macOS)
-        if: runner.os == 'macOS' && ((github.ref == 'refs/heads/master') || (contains(github.ref, '/tags/v')))
+        if: runner.os == 'macOS' && ((github.ref == 'refs/heads/master') || (contains(github.ref, '/tags/v'))) && github.repository == 'deskflow/deskflow' # fork: no official signing certificate
         shell: bash
         env:
           APPLE_NOTARIZE_ID: ${{ secrets.APPLE_NOTARIZE_ID }}
@@ -342,7 +341,7 @@ jobs:
           xcrun stapler staple build/deskflow[-_]*.dmg
 
       - name: Clean up keychain
-        if: always() && runner.os == 'macOS' && ((github.ref == 'refs/heads/master') || (contains(github.ref, '/tags/v')))
+        if: always() && runner.os == 'macOS' && ((github.ref == 'refs/heads/master') || (contains(github.ref, '/tags/v'))) && github.repository == 'deskflow/deskflow' # fork: no official signing certificate
         uses: ./.github/actions/codesign-keychain
         with:
           action: cleanup
@@ -524,6 +523,7 @@ jobs:
             sums.txt
 
       - name: Update Homebrewtap
+        if: github.repository == 'deskflow/deskflow' # fork: no official tap token
         shell: bash
         run: |
           curl -L -X POST \
