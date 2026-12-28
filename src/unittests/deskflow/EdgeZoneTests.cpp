@@ -48,6 +48,7 @@ private Q_SLOTS:
   void getEdgeZoneHit_zeroZone_notOnEdge();
   void getEdgeZoneHit_negativeZone_notOnEdge();
   void getEdgeZoneHit_negativeOrigin_isOnEdge();
+  void getEdgeZoneHit_negativeOriginLastPixelInsideZone_isOnEdge();
   void getEdgeZoneHit_negativeOriginInside_notOnEdge();
   void getEdgeZoneHit_offsetShape_isOnEdge();
 };
@@ -192,14 +193,35 @@ void EdgeZoneTests::getEdgeZoneHit_negativeOrigin_isOnEdge()
   QCOMPARE(side(hit.vertical), side(Direction::Top));
 }
 
+void EdgeZoneTests::getEdgeZoneHit_negativeOriginLastPixelInsideZone_isOnEdge()
+{
+  const EdgeZoneShape shape = {-1920, -200, 1920, 1080};
+
+  QCOMPARE(side(getEdgeZoneHit(-1917, 300, shape, kZoneSize).horizontal), side(Direction::Left));
+  QCOMPARE(side(getEdgeZoneHit(-4, 300, shape, kZoneSize).horizontal), side(Direction::Right));
+  QCOMPARE(side(getEdgeZoneHit(-900, -197, shape, kZoneSize).vertical), side(Direction::Top));
+  QCOMPARE(side(getEdgeZoneHit(-900, 876, shape, kZoneSize).vertical), side(Direction::Bottom));
+}
+
 void EdgeZoneTests::getEdgeZoneHit_negativeOriginInside_notOnEdge()
 {
   const EdgeZoneShape shape = {-1920, -200, 1920, 1080};
 
-  QVERIFY(!getEdgeZoneHit(-1916, 300, shape, kZoneSize).isOnEdge());
-  QVERIFY(!getEdgeZoneHit(-4, 300, shape, kZoneSize).isOnEdge());
-  QVERIFY(!getEdgeZoneHit(-900, -196, shape, kZoneSize).isOnEdge());
-  QVERIFY(!getEdgeZoneHit(-900, 876, shape, kZoneSize).isOnEdge());
+  const auto left = getEdgeZoneHit(-1916, 300, shape, kZoneSize);
+  QVERIFY(!left.isOnEdge());
+  QCOMPARE(side(left.horizontal), noSide());
+
+  const auto right = getEdgeZoneHit(-5, 300, shape, kZoneSize);
+  QVERIFY(!right.isOnEdge());
+  QCOMPARE(side(right.horizontal), noSide());
+
+  const auto top = getEdgeZoneHit(-900, -196, shape, kZoneSize);
+  QVERIFY(!top.isOnEdge());
+  QCOMPARE(side(top.vertical), noSide());
+
+  const auto bottom = getEdgeZoneHit(-900, 875, shape, kZoneSize);
+  QVERIFY(!bottom.isOnEdge());
+  QCOMPARE(side(bottom.vertical), noSide());
 }
 
 void EdgeZoneTests::getEdgeZoneHit_offsetShape_isOnEdge()
