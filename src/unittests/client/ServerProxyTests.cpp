@@ -544,15 +544,16 @@ public:
 struct TestHarness
 {
   TestHarness()
-      : platform(&events),
-        computer(&platform, &events),
+      : platform(new StubComputer(&events)),
+        computer(platform, &events),
         client(&events, "stub", NetworkAddress(), factory, &computer)
   {
   }
 
   RecordingEventQueue events;
   FakeStream stream;
-  StubComputer platform;
+  // heap allocated and owned by the computer: ~Computer deletes the platform it was given
+  StubComputer *platform;
   deskflow::Computer computer;
   // heap allocated and owned by the client: ~Client deletes the factory it was given
   StubSocketFactory *factory = new StubSocketFactory;
@@ -661,36 +662,36 @@ void ServerProxyTests::setupComputer_selectsProxyByMinorVersion()
 void ServerProxyTests::localMode_offAfterHandshake()
 {
   TestHarness harness;
-  QVERIFY(harness.platform.localMode() == LocalMode::Off);
+  QVERIFY(harness.platform->localMode() == LocalMode::Off);
 
   harness.client.setLocalMode(LocalMode::Relay);
-  QVERIFY(harness.platform.localMode() == LocalMode::Relay);
+  QVERIFY(harness.platform->localMode() == LocalMode::Relay);
 
   harness.client.handshakeComplete();
-  QVERIFY(harness.platform.localMode() == LocalMode::Off);
+  QVERIFY(harness.platform->localMode() == LocalMode::Off);
 }
 
 void ServerProxyTests::localMode_uctlDeliversMode()
 {
   TestHarness harness;
   TestServerProxy1_9 proxy(&harness.client, &harness.stream, &harness.events);
-  QVERIFY(harness.platform.localMode() == LocalMode::Off);
+  QVERIFY(harness.platform->localMode() == LocalMode::Off);
 
   harness.stream.push(std::string(1, '\x00')); // watch
   QVERIFY(proxy.parse(reinterpret_cast<const uint8_t *>("UCTL")));
-  QVERIFY(harness.platform.localMode() == LocalMode::Watch);
+  QVERIFY(harness.platform->localMode() == LocalMode::Watch);
 
   harness.stream.push(std::string(1, '\x01')); // relay
   QVERIFY(proxy.parse(reinterpret_cast<const uint8_t *>("UCTL")));
-  QVERIFY(harness.platform.localMode() == LocalMode::Relay);
+  QVERIFY(harness.platform->localMode() == LocalMode::Relay);
 
   harness.stream.push(std::string(1, '\x02')); // off
   QVERIFY(proxy.parse(reinterpret_cast<const uint8_t *>("UCTL")));
-  QVERIFY(harness.platform.localMode() == LocalMode::Off);
+  QVERIFY(harness.platform->localMode() == LocalMode::Off);
 
   harness.stream.push(std::string(1, '\x07')); // unknown modes are dropped
   QVERIFY(proxy.parse(reinterpret_cast<const uint8_t *>("UCTL")));
-  QVERIFY(harness.platform.localMode() == LocalMode::Off);
+  QVERIFY(harness.platform->localMode() == LocalMode::Off);
 }
 
 void ServerProxyTests::localMode_returnToWatchReleasesKeys()
@@ -700,16 +701,16 @@ void ServerProxyTests::localMode_returnToWatchReleasesKeys()
 
   harness.stream.push(std::string(1, '\x01')); // relay
   QVERIFY(proxy.parse(reinterpret_cast<const uint8_t *>("UCTL")));
-  QVERIFY(harness.platform.allKeysUpCount() == 0);
+  QVERIFY(harness.platform->allKeysUpCount() == 0);
 
   harness.stream.push(std::string(1, '\x00')); // back to watch
   QVERIFY(proxy.parse(reinterpret_cast<const uint8_t *>("UCTL")));
-  QVERIFY(harness.platform.localMode() == LocalMode::Watch);
-  QVERIFY(harness.platform.allKeysUpCount() == 1);
+  QVERIFY(harness.platform->localMode() == LocalMode::Watch);
+  QVERIFY(harness.platform->allKeysUpCount() == 1);
 
   harness.stream.push(std::string(1, '\x00')); // no reset while already watching
   QVERIFY(proxy.parse(reinterpret_cast<const uint8_t *>("UCTL")));
-  QVERIFY(harness.platform.allKeysUpCount() == 1);
+  QVERIFY(harness.platform->allKeysUpCount() == 1);
 }
 
 void ServerProxyTests::senders_nothingSentWhileOff()
