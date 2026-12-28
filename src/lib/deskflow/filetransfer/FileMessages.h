@@ -67,6 +67,12 @@ struct FileQueryMsg
 };
 
 /**
+ * @brief MaxFileNameBytes is the highest byte length of a file name in an
+ * offer.
+ */
+constexpr uint32_t MaxFileNameBytes = 255;
+
+/**
  * @brief MaxListCount is the highest number of screen names in a file list.
  */
 constexpr uint16_t MaxListCount = 64;
@@ -152,9 +158,13 @@ void encode(deskflow::IStream &stream, const FileCancelMsg &msg);
  * A payload that ends early throws IOEndOfStreamException and leaves the
  * struct partly filled. A file list that breaks a limit is a bad message and
  * throws BadClientException without reading further: a count above
- * MaxListCount or a name longer than MaxListNameBytes. The length of other
- * strings is not checked here; the protocol tools read what the prefix says.
- * Strings are encoded and decoded as raw UTF-8 bytes.
+ * MaxListCount, a list name longer than MaxListNameBytes, or an offered file
+ * name longer than MaxFileNameBytes. Other strings are read as the protocol
+ * tools do, without a length check. Strings are raw UTF-8 bytes.
+ */
+/**
+ * decode(FileOfferMsg) reads the file name itself so that its length is checked
+ * against MaxFileNameBytes; encode writes the name unchecked.
  */
 void decode(deskflow::IStream &stream, FileOfferMsg &msg);
 void decode(deskflow::IStream &stream, FileAcceptMsg &msg);

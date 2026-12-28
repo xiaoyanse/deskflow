@@ -60,10 +60,11 @@ void readExact(deskflow::IStream &stream, std::string &buffer, uint32_t size)
 }
 
 /**
- * @brief readListName reads the length and then the bytes of one screen name,
- * refusing an overlong name before any of its bytes are read.
+ * @brief readShortString reads the length prefix and then the bytes of a string
+ * whose length has a limit, refusing an overlong one before any byte is read.
+ * The protocol tools have no such check, so the length is read directly.
  */
-void readListName(deskflow::IStream &stream, std::string &name)
+void readShortString(deskflow::IStream &stream, std::string &text, uint32_t limit, const char *what)
 {
   std::string prefix;
   readExact(stream, prefix, 4);
@@ -71,11 +72,11 @@ void readListName(deskflow::IStream &stream, std::string &name)
                       static_cast<uint32_t>(static_cast<uint8_t>(prefix[1])) << 16 |
                       static_cast<uint32_t>(static_cast<uint8_t>(prefix[2])) << 8 |
                       static_cast<uint32_t>(static_cast<uint8_t>(prefix[3]));
-  if (length > MaxListNameBytes) {
-    throw BadClientException("File list name exceeds limit");
+  if (length > limit) {
+    throw BadClientException(what);
   }
 
-  readExact(stream, name, length);
+  readExact(stream, text, length);
 }
 
 } // namespace
@@ -88,10 +89,9 @@ void encode(deskflow::IStream &stream, const FileOfferMsg &msg)
 
 void decode(deskflow::IStream &stream, FileOfferMsg &msg)
 {
-  const bool ok = ProtocolUtil::readf(
-      &stream, payload(kMsgFFileOffer), &msg.transferId, &msg.sizeHigh, &msg.sizeLow, &msg.fileName
-  );
+  const bool ok = ProtocolUtil::readf(&stream, "%4i%4i%4i", &msg.transferId, &msg.sizeHigh, &msg.sizeLow);
   requireRead(ok);
+  readShortString(stream, msg.fileName, MaxFileNameBytes, "File name exceeds limit");
 }
 
 void encode(deskflow::IStream &stream, const FileAcceptMsg &msg)
@@ -138,7 +138,7 @@ void decode(deskflow::IStream &stream, FileListMsg &msg)
   msg.names.reserve(msg.count);
   for (uint32_t i = 0; i < msg.count; ++i) {
     std::string name;
-    readListName(stream, name);
+    readShortString(stream, name, MaxListNameBytes, "File list name exceeds limit");
     msg.names.push_back(std::move(name));
   }
 }

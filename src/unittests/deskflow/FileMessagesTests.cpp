@@ -10,7 +10,6 @@
 
 #include "base/Log.h"
 #include "deskflow/DeskflowException.h"
-#include "deskflow/ProtocolTypes.h"
 #include "io/IOException.h"
 
 #include <QTest>
@@ -25,6 +24,7 @@ using deskflow::filetransfer::FileListMsg;
 using deskflow::filetransfer::FileOfferMsg;
 using deskflow::filetransfer::FileQueryMsg;
 using deskflow::filetransfer::joinFileSize;
+using deskflow::filetransfer::MaxFileNameBytes;
 using deskflow::filetransfer::splitFileSize;
 using deskflow::filetransfer::SwitchPauseMsg;
 using deskflow::filetransfer::WindowUpdateMsg;
@@ -113,8 +113,8 @@ private Q_SLOTS:
   void sizeWords_splitAndJoin();
   void sizeWords_largeSizeRoundTrip();
   void truncated_throwsEndOfStream();
-  void string_atLimit_roundTrips();
-  void string_overLimitPrefix_throwsEndOfStream();
+  void fileOffer_nameAtLimit_roundTrips();
+  void fileOffer_nameOverLimit_throwsBadClient();
 
 private:
   // ProtocolUtil logs on every read and write and needs the log to exist.
@@ -389,33 +389,32 @@ void FileMessagesTests::truncated_throwsEndOfStream()
   }
 }
 
-void FileMessagesTests::string_atLimit_roundTrips()
+void FileMessagesTests::fileOffer_nameAtLimit_roundTrips()
 {
-  // One mebibyte is cheap to build, so the boundary itself is covered.
   FileOfferMsg sent;
-  sent.fileName.assign(PROTOCOL_MAX_STRING_LENGTH, 'x');
+  sent.transferId = 9;
+  sent.fileName.assign(MaxFileNameBytes, 'n');
 
   LoopStream stream;
   encode(stream, sent);
-
   stream.consume(4); // the caller reads the code before the payload
+
   FileOfferMsg received;
   decode(stream, received);
-  QCOMPARE(received.fileName.size(), size_t{PROTOCOL_MAX_STRING_LENGTH});
-  QCOMPARE(received.fileName.front(), 'x');
+  QCOMPARE(received.transferId, 9U);
+  QCOMPARE(received.fileName.size(), size_t{MaxFileNameBytes});
+  QCOMPARE(received.fileName, sent.fileName);
 }
 
-void FileMessagesTests::string_overLimitPrefix_throwsEndOfStream()
+void FileMessagesTests::fileOffer_nameOverLimit_throwsBadClient()
 {
-  // The protocol tools do not check the wire length of a string against
-  // PROTOCOL_MAX_STRING_LENGTH; they go on reading. With no payload behind a
-  // forged prefix the read ends at the end of the stream.
+  // The length prefix is forged; no name follows, so reading on would fail too.
   LoopStream stream;
-  stream.push(std::string(12, '\0') + word(PROTOCOL_MAX_STRING_LENGTH + 1));
+  stream.push(std::string(12, '\0') + word(MaxFileNameBytes + 1));
 
   FileOfferMsg offer;
-  QVERIFY_EXCEPTION_THROWN(decode(stream, offer), IOEndOfStreamException);
-  QCOMPARE(offer.transferId, 0U);
+  QVERIFY_EXCEPTION_THROWN(decode(stream, offer), BadClientException);
+  QVERIFY(offer.fileName.empty());
 }
 
 QTEST_MAIN(FileMessagesTests)
