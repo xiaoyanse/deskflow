@@ -24,6 +24,8 @@ private Q_SLOTS:
   void checkValidSettings();
   void checkBidirectionalControlDefault();
   void checkBidirectionalControl();
+  void checkFileTransferDefault();
+  void checkFileTransfer();
   void checkCleanComputerName();
   void checkCleanComputerName_LongName();
   void checkClearState();

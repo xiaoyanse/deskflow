@@ -74,6 +74,19 @@ public:
     inline static const auto LogFile = QStringLiteral("daemon/logFile");
     inline static const auto LogLevel = QStringLiteral("daemon/logLevel");
   };
+  struct FileTransfer
+  {
+    // master switch for transferring files between computers; off by default
+    inline static const auto Enabled = QStringLiteral("fileTransfer/enabled");
+    // folder where received files are saved; empty means the default download sub-folder is used
+    inline static const auto ReceiveDir = QStringLiteral("fileTransfer/receiveDir");
+    // ask before saving an incoming file; off by default
+    inline static const auto AskBeforeReceive = QStringLiteral("fileTransfer/askBeforeReceive");
+    // maximum size of a single transferred file in MiB
+    inline static const auto MaxSizeMb = QStringLiteral("fileTransfer/maxSizeMb");
+    // seconds of inactivity before the drop window hides itself
+    inline static const auto WindowAutoHideSeconds = QStringLiteral("fileTransfer/windowAutoHideSeconds");
+  };
   struct Gui
   {
     inline static const auto Autohide = QStringLiteral("gui/autoHide");
@@ -269,6 +282,7 @@ private:
       QStringLiteral("client")
     , QStringLiteral("core")
     , QStringLiteral("daemon")
+    , QStringLiteral("fileTransfer")
     , QStringLiteral("gui")
     , QStringLiteral("log")
     , QStringLiteral("security")
@@ -304,6 +318,11 @@ private:
     , Daemon::Elevate
     , Daemon::LogFile
     , Daemon::LogLevel
+    , FileTransfer::Enabled
+    , FileTransfer::ReceiveDir
+    , FileTransfer::AskBeforeReceive
+    , FileTransfer::MaxSizeMb
+    , FileTransfer::WindowAutoHideSeconds
     , Log::File
     , Log::Level
     , Log::ToFile
@@ -360,6 +379,8 @@ private:
     , Client::InvertXScroll
     , Client::LanguageSync
     , Client::XdpClipboardRetried
+    , FileTransfer::Enabled
+    , FileTransfer::AskBeforeReceive
     , Log::ToFile
     , Log::GuiDebug
     , Server::DefaultLockToComputerState

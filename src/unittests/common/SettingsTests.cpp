@@ -92,6 +92,51 @@ void SettingsTests::checkBidirectionalControl()
   QCOMPARE(Settings::value(Settings::Core::BidirectionalControl).toBool(), false);
 }
 
+void SettingsTests::checkFileTransferDefault()
+{
+  QCOMPARE(Settings::defaultValue(Settings::FileTransfer::Enabled).toBool(), false);
+  QCOMPARE(Settings::value(Settings::FileTransfer::Enabled).toBool(), false);
+
+  QCOMPARE(Settings::defaultValue(Settings::FileTransfer::ReceiveDir).toString(), QString());
+  QCOMPARE(Settings::value(Settings::FileTransfer::ReceiveDir).toString(), QString());
+
+  QCOMPARE(Settings::defaultValue(Settings::FileTransfer::AskBeforeReceive).toBool(), false);
+  QCOMPARE(Settings::value(Settings::FileTransfer::AskBeforeReceive).toBool(), false);
+
+  QCOMPARE(Settings::defaultValue(Settings::FileTransfer::MaxSizeMb).toInt(), 2048);
+  QCOMPARE(Settings::value(Settings::FileTransfer::MaxSizeMb).toInt(), 2048);
+
+  QCOMPARE(Settings::defaultValue(Settings::FileTransfer::WindowAutoHideSeconds).toInt(), 10);
+  QCOMPARE(Settings::value(Settings::FileTransfer::WindowAutoHideSeconds).toInt(), 10);
+}
+
+void SettingsTests::checkFileTransfer()
+{
+  Settings::setValue(Settings::FileTransfer::Enabled, true);
+  Settings::setValue(Settings::FileTransfer::ReceiveDir, QStringLiteral("C:/temp/received"));
+  Settings::setValue(Settings::FileTransfer::AskBeforeReceive, true);
+  Settings::setValue(Settings::FileTransfer::MaxSizeMb, 100);
+  Settings::setValue(Settings::FileTransfer::WindowAutoHideSeconds, 30);
+
+  QCOMPARE(Settings::value(Settings::FileTransfer::Enabled).toBool(), true);
+  QCOMPARE(Settings::value(Settings::FileTransfer::ReceiveDir).toString(), QStringLiteral("C:/temp/received"));
+  QCOMPARE(Settings::value(Settings::FileTransfer::AskBeforeReceive).toBool(), true);
+  QCOMPARE(Settings::value(Settings::FileTransfer::MaxSizeMb).toInt(), 100);
+  QCOMPARE(Settings::value(Settings::FileTransfer::WindowAutoHideSeconds).toInt(), 30);
+
+  Settings::setValue(Settings::FileTransfer::Enabled);
+  Settings::setValue(Settings::FileTransfer::ReceiveDir);
+  Settings::setValue(Settings::FileTransfer::AskBeforeReceive);
+  Settings::setValue(Settings::FileTransfer::MaxSizeMb);
+  Settings::setValue(Settings::FileTransfer::WindowAutoHideSeconds);
+
+  QCOMPARE(Settings::value(Settings::FileTransfer::Enabled).toBool(), false);
+  QCOMPARE(Settings::value(Settings::FileTransfer::ReceiveDir).toString(), QString());
+  QCOMPARE(Settings::value(Settings::FileTransfer::AskBeforeReceive).toBool(), false);
+  QCOMPARE(Settings::value(Settings::FileTransfer::MaxSizeMb).toInt(), 2048);
+  QCOMPARE(Settings::value(Settings::FileTransfer::WindowAutoHideSeconds).toInt(), 10);
+}
+
 void SettingsTests::checkCleanComputerName()
 {
   const auto input = QStringLiteral("--!_ _-C@o#mpu$t%e^&*(r)= +Name\n[1]2|3?4--5>6<,7`~/8*90\\.lan--..    ..");
