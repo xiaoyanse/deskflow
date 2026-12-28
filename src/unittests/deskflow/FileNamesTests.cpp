@@ -30,11 +30,18 @@ private Q_SLOTS:
   void baseName_noSeparator_keepsName();
   void sanitize_illegalChars_replaced();
   void sanitize_controlChars_replaced();
+  void sanitize_formatChars_replaced();
+  void sanitize_formatCharBeforeExtension_replaced();
   void sanitize_nfc_keepsContent();
   void sanitize_nfd_becomesNfc();
   void sanitize_trailingDotsAndSpaces_removed();
   void sanitize_reservedNames_prefixed();
+  void sanitize_consoleDeviceNames_prefixed();
+  void sanitize_deviceNameWithSpaces_prefixed();
   void sanitize_notReserved_notPrefixed();
+  void sanitize_leadingDotOrUnderscore_kept();
+  void sanitize_truncatedThenTrimmed();
+  void sanitize_truncatedToEmpty_becomesUnnamed();
   void sanitize_atByteLimit_kept();
   void sanitize_multibyteCharNotSplit();
   void sanitize_emptyNames_becomeUnnamed();
@@ -83,6 +90,22 @@ void FileNamesTests::sanitize_controlChars_replaced()
   QCOMPARE(sanitize(QStringLiteral("a") + QChar(0x9F) + QStringLiteral("b")), QStringLiteral("a_b"));
 }
 
+void FileNamesTests::sanitize_formatChars_replaced()
+{
+  QCOMPARE(sanitize(QStringLiteral("a") + QChar(0x202E) + QStringLiteral("b")), QStringLiteral("a_b"));
+  QCOMPARE(sanitize(QStringLiteral("a") + QChar(0x200E) + QStringLiteral("b")), QStringLiteral("a_b"));
+  QCOMPARE(sanitize(QStringLiteral("a") + QChar(0x00AD) + QStringLiteral("b")), QStringLiteral("a_b"));
+}
+
+void FileNamesTests::sanitize_formatCharBeforeExtension_replaced()
+{
+  // A right-to-left override would otherwise display "fdp.exe" as "exe.pdf".
+  const QString spoofed = QStringLiteral("photo") + QChar(0x202E) + QStringLiteral("fdp.exe");
+
+  QCOMPARE(sanitize(spoofed), QStringLiteral("photo_fdp.exe"));
+  QCOMPARE(sanitize(QStringLiteral("report") + QChar(0x202E) + QStringLiteral(".pdf")), QStringLiteral("report_.pdf"));
+}
+
 void FileNamesTests::sanitize_nfc_keepsContent()
 {
   const QStringList names = {
@@ -116,12 +139,54 @@ void FileNamesTests::sanitize_reservedNames_prefixed()
   }
 }
 
+void FileNamesTests::sanitize_consoleDeviceNames_prefixed()
+{
+  QCOMPARE(sanitize(QStringLiteral("CONIN$")), QStringLiteral("_CONIN$"));
+  QCOMPARE(sanitize(QStringLiteral("conout$.txt")), QStringLiteral("_conout$.txt"));
+}
+
+void FileNamesTests::sanitize_deviceNameWithSpaces_prefixed()
+{
+  QCOMPARE(sanitize(QStringLiteral("COM1 .txt")), QStringLiteral("_COM1 .txt"));
+  QCOMPARE(sanitize(QStringLiteral("COM1  .txt")), QStringLiteral("_COM1  .txt"));
+  QCOMPARE(sanitize(QStringLiteral("COM1.txt")), QStringLiteral("_COM1.txt"));
+  QCOMPARE(sanitize(QStringLiteral("com10")), QStringLiteral("com10"));
+  QCOMPARE(sanitize(QStringLiteral("con .txt")), QStringLiteral("_con .txt"));
+}
+
 void FileNamesTests::sanitize_notReserved_notPrefixed()
 {
   const QStringList names = {"console", "com10", "com0", "com", "lpt", "aux1", "nulx"};
   for (const auto &name : names) {
     QCOMPARE(sanitize(name), name);
   }
+}
+
+void FileNamesTests::sanitize_leadingDotOrUnderscore_kept()
+{
+  const QStringList names = {".hidden", "_notes.txt", ".config.json"};
+  for (const auto &name : names) {
+    QCOMPARE(sanitize(name), name);
+  }
+}
+
+void FileNamesTests::sanitize_truncatedThenTrimmed()
+{
+  const QString dotsAndSpaces(QStringLiteral("a").repeated(MaxNameBytes - 1) + QStringLiteral(".b"));
+  QCOMPARE(sanitize(dotsAndSpaces), QStringLiteral("a").repeated(MaxNameBytes - 1));
+
+  const QString trailingSpace(QStringLiteral("a").repeated(MaxNameBytes - 1) + QStringLiteral(" b"));
+  QCOMPARE(sanitize(trailingSpace), QStringLiteral("a").repeated(MaxNameBytes - 1));
+
+  // The straddling four-byte character is dropped; the name is re-trimmed.
+  const QString multibyte(QStringLiteral("a ").repeated(MaxNameBytes / 2) + QChar(0x4E2D));
+  QCOMPARE(sanitize(multibyte), QStringLiteral("a ").repeated(MaxNameBytes / 2 - 1) + QStringLiteral("a"));
+}
+
+void FileNamesTests::sanitize_truncatedToEmpty_becomesUnnamed()
+{
+  const QString spaces(MaxNameBytes + 1, QChar(' '));
+  QCOMPARE(sanitize(spaces + QStringLiteral("a")), QStringLiteral("unnamed"));
 }
 
 void FileNamesTests::sanitize_atByteLimit_kept()
