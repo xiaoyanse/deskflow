@@ -8,9 +8,9 @@
 
 #pragma once
 
+#include "base/DirectionTypes.h"
 #include "base/Event.h"
 #include "base/Stopwatch.h"
-#include "base/DirectionTypes.h"
 #include "common/NetworkProtocol.h"
 #include "deskflow/Clipboard.h"
 #include "deskflow/ClipboardTypes.h"
