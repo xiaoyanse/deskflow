@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <utility>
 #include <vector>
 
 //! Test support code; not part of any shipped library.
@@ -116,6 +117,7 @@ private:
 };
 
 //! Event buffer of FakeEventQueue: never blocks and ends a round with Quit.
+//! Timer events are handed out as system events because addEvent() drops them.
 class FakeEventQueueBuffer : public IEventQueueBuffer
 {
 public:
@@ -131,7 +133,17 @@ public:
 
   Type getEvent(Event &event, uint32_t &dataID) override
   {
-    if (m_eventIDs.empty() || m_dispatched >= kMaxEventsPerRound) {
+    if (m_dispatched >= kMaxEventsPerRound) {
+      event = Event(EventTypes::Quit);
+      return Type::System;
+    }
+    if (!m_timerEvents.empty()) {
+      event = std::move(m_timerEvents.front());
+      m_timerEvents.pop_front();
+      ++m_dispatched;
+      return Type::System;
+    }
+    if (m_eventIDs.empty()) {
       event = Event(EventTypes::Quit);
       return Type::System;
     }
@@ -157,12 +169,18 @@ public:
     m_dispatched = 0;
   }
 
+  void addTimerEvent(Event &&event)
+  {
+    m_timerEvents.push_back(std::move(event));
+  }
+
   int dispatched() const
   {
     return m_dispatched;
   }
 
 private:
+  std::deque<Event> m_timerEvents;
   std::deque<uint32_t> m_eventIDs;
   int m_dispatched = 0;
 };
@@ -201,6 +219,7 @@ public:
   int pump();
 
   //! Moves the clock forward and queues one event per expired timer.
+  //! The events are dispatched by the next round.
   void advanceTime(double seconds);
 
   int timerCount() const

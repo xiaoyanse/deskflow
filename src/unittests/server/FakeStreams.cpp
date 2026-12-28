@@ -202,7 +202,7 @@ void FakeEventQueue::advanceTime(double seconds)
     }
     m_timerEvent.m_timer = it->timer;
     m_timerEvent.m_count = static_cast<uint32_t>((it->timeout - it->remaining) / it->timeout);
-    addEvent(Event(EventTypes::Timer, it->target, &m_timerEvent));
+    m_fakeBuffer->addTimerEvent(Event(EventTypes::Timer, it->target, &m_timerEvent));
 
     if (it->isOneShot) {
       delete it->timer;

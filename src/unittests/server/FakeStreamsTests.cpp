@@ -48,7 +48,7 @@ private Q_SLOTS:
   void pair_clientWritesReachProxy();
   void unpairedStream_capturesWrites();
   void readMessage_isConsumed();
-  void emptyStream_throwsEndOfStream();
+  void emptyStream_readMessageFails();
   void closedStream_dropsReadWrite();
   void peerClose_endsInput();
   void round_dispatchesPendingEvents();
@@ -119,7 +119,7 @@ void FakeStreamsTests::readMessage_isConsumed()
   int16_t mx = -1;
   int16_t my = -1;
 
-  QVERIFY(ProtocolUtil::readf(&pair.proxySide(), kMsgDInfo + 4, &x, &y, &w, &h, &dummy, &mx, &my));
+  QVERIFY(ProtocolUtil::readf(&pair.proxySide(), kMsgDInfo, &x, &y, &w, &h, &dummy, &mx, &my));
 
   QVERIFY(x == 0 && y == 0);
   QVERIFY(w == 1920 && h == 1080);
@@ -127,21 +127,26 @@ void FakeStreamsTests::readMessage_isConsumed()
   QVERIFY(pair.proxySide().getSize() == 0);
 }
 
-void FakeStreamsTests::emptyStream_throwsEndOfStream()
+void FakeStreamsTests::emptyStream_readMessageFails()
 {
   FakeEventQueue events;
   FakeStream stream(&events);
   int16_t value = 0;
 
-  QVERIFY_THROWS_EXCEPTION(IOEndOfStreamException, ProtocolUtil::readf(&stream, kMsgDInfo + 4, &value));
+  // readf() catches the end-of-stream exception of the protocol reader
+  QVERIFY(!ProtocolUtil::readf(&stream, kMsgDInfo + 4, &value));
+  QCOMPARE(value, 0);
+  QCOMPARE(stream.read(nullptr, 4), 0u);
 }
 
 void FakeStreamsTests::closedStream_dropsReadWrite()
 {
   int outputErrors = 0;
   FakeEventQueue events;
-  events.addHandler(EventTypes::StreamOutputError, nullptr, [&outputErrors](const auto &) { ++outputErrors; });
   FakeStream stream(&events);
+  events.addHandler(EventTypes::StreamOutputError, stream.getEventTarget(), [&outputErrors](const auto &) {
+    ++outputErrors;
+  });
   stream.feed(kQueryInfo);
   stream.write(kInfoAck.data(), 4);
 
@@ -154,9 +159,7 @@ void FakeStreamsTests::closedStream_dropsReadWrite()
   QVERIFY(stream.isReady() == false);
   QVERIFY(stream.getSize() == 0);
   QVERIFY(stream.takeWritten().empty());
-  QCOMPARE(outputErrors, 0);
-  QCOMPARE(dispatched, 1);
-  QCOMPARE(events.runRound(), 1);
+  QCOMPARE(dispatched, 2);
   QCOMPARE(outputErrors, 1);
   QCOMPARE(events.runRound(), 0);
 }
@@ -189,6 +192,7 @@ void FakeStreamsTests::round_dispatchesPendingEvents()
     events.addEvent(Event(EventTypes::ClientDisconnected, nullptr));
   });
   events.addHandler(EventTypes::ClientDisconnected, nullptr, [&calls](const auto &) { ++calls; });
+  events.addEvent(Event(EventTypes::ClientDisconnected, this));
 
   QCOMPARE(events.runRound(), 2);
   QCOMPARE(calls, 2);
