@@ -9,6 +9,7 @@
 
 #include "deskflow/ClipboardTypes.h"
 #include "deskflow/IComputer.h"
+#include "deskflow/IPlatformComputer.h"
 #include "deskflow/KeyTypes.h"
 #include "deskflow/MouseTypes.h"
 #include "deskflow/OptionTypes.h"
@@ -228,6 +229,13 @@ public:
   */
   bool isOnComputer() const;
 
+  //! Set the local mode
+  /*!
+  Stores \c mode and forwards it to the platform computer; no events are
+  dispatched.
+  */
+  void setLocalMode(LocalMode mode);
+
   //! Get computer lock state
   /*!
   Returns true if there's any reason that the user should not be
@@ -243,6 +251,19 @@ public:
   the computer that cause the cursor to jump to another computer.
   */
   int32_t getJumpZoneSize() const;
+
+  //! Test if the jump zone is in use
+  /*!
+  Return true iff getJumpZoneSize() reports the platform value: always for a
+  primary computer, and for a secondary computer in any local mode but Off.
+  */
+  static bool usesJumpZone(bool isPrimary, LocalMode mode);
+
+  //! Get the local mode
+  /*!
+  Return the mode set by the last setLocalMode(), Off if none was set.
+  */
+  LocalMode localMode() const;
 
   //! Get cursor center position
   /*!
@@ -296,6 +317,8 @@ private:
 
   // true if computer is being used as a primary computer, false otherwise
   bool m_isPrimary = false;
+
+  LocalMode m_localMode = LocalMode::Off;
 
   // true if computer is enabled
   bool m_enabled = false;

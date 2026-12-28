@@ -425,6 +425,11 @@ bool XWindowsComputer::isPrimary() const
   return m_isPrimary;
 }
 
+void XWindowsComputer::setLocalMode(LocalMode)
+{
+  // Reverse control is not supported on this platform, so this is always a no-op.
+}
+
 std::string XWindowsComputer::getSecureInputApp() const
 {
   // ignore on Linux

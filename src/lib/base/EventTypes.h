@@ -236,12 +236,16 @@ enum class EventTypes : uint32_t
   ClipboardSending,
 
   /** This event is sent when the local cursor enters the jump zone of an edge.
-      The event data is a pointer to EdgeHitInfo.
+      Sent by the primary computer, and by a secondary computer in a local mode
+      that watches the edges. The event data is a pointer to EdgeHitInfo.
   */
-  PrimaryComputerEdgeHit,
+  LocalEdgeHit,
 
-  /// This event is sent when local user input is detected. There is no event data.
-  LocalInputDetected,
+  /** This event is sent when local user input is detected. Sent by a secondary
+      computer in a local mode that suppresses or relays local input. There is
+      no event data.
+  */
+  LocalInputActivity,
 
   /// Start libei
   EIConnected,
