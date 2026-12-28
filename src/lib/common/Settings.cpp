@@ -387,6 +387,12 @@ QVariant Settings::defaultValue(const QString &key)
   if (key == Server::ClipboardSize)
     return 3; // 3 MiB
 
+  if (key == FileTransfer::MaxSizeMb)
+    return 2048; // 2 GiB
+
+  if (key == FileTransfer::WindowAutoHideSeconds)
+    return 10;
+
   return QVariant();
 }
 
