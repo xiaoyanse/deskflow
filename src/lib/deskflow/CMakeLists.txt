@@ -40,6 +40,8 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   ClipboardChunk.h
   filetransfer/FileNames.cpp
   filetransfer/FileNames.h
+  filetransfer/FileMessages.cpp
+  filetransfer/FileMessages.h
   Computer.cpp
   Computer.h
   DeskflowException.cpp
