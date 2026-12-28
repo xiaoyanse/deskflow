@@ -136,6 +136,7 @@ The protocol organizes messages into logical categories:
 | **[Data](@ref protocol_data)** | `D` | Input events | @ref kMsgDKeyDown, @ref kMsgDMouseMove, @ref kMsgCClipboard, @ref kMsgDClipboard |
 | **[Queries](@ref protocol_queries)** | `Q` | Information requests | @ref kMsgQInfo |
 | **[Errors](@ref protocol_errors)** | `E` | Error notifications | @ref kMsgEIncompatible, @ref kMsgEBusy |
+| **[Upstream](@ref protocol_upstream)** | `U` | Reverse control | @ref kMsgUEdgeHit, @ref kMsgUKeyDown, @ref kMsgULocalMode |
 
 ## Message Reference Table
 
@@ -182,6 +183,32 @@ This table lists all protocol messages in alphabetical order. For a typical sequ
 | [**LSYN**](@ref kMsgDLanguageSynchronisation) | @ref kMsgDLanguageSynchronisation | Data | Server→Client | Language synchronization | [MsgSize](#constraint-protocol-max-message-length) | 1.8+ |
 | [**QINF**](@ref kMsgQInfo) | @ref kMsgQInfo | Query | Server→Client | Request computer info | [MsgSize](#constraint-protocol-max-message-length) | 1.0+ |
 | [**SECN**](@ref kMsgDSecureInputNotification) | @ref kMsgDSecureInputNotification | Data | Server→Client | Secure input notification | [MsgSize](#constraint-protocol-max-message-length) | 1.7+ |
+| [**UEDG**](@ref kMsgUEdgeHit) | @ref kMsgUEdgeHit | Upstream | Upstream jump zone hit | [MsgSize](#constraint-protocol-max-message-length) | Client→Server | 1.9+ |
+| [**UKEY**](@ref kMsgUKeyDown) | @ref kMsgUKeyDown | Upstream | Upstream key down with language | [MsgSize](#constraint-protocol-max-message-length), [KeyMap](#constraint-keymap) | Client→Server | 1.9+ |
+| [**UKRP**](@ref kMsgUKeyRepeat) | @ref kMsgUKeyRepeat | Upstream | Upstream key repeat with language | [MsgSize](#constraint-protocol-max-message-length), [KeyMap](#constraint-keymap) | Client→Server | 1.9+ |
+| [**UKUP**](@ref kMsgUKeyUp) | @ref kMsgUKeyUp | Upstream | Upstream key up | [MsgSize](#constraint-protocol-max-message-length), [KeyMap](#constraint-keymap) | Client→Server | 1.9+ |
+| [**UMBD**](@ref kMsgUMouseDown) | @ref kMsgUMouseDown | Upstream | Upstream mouse down | [MsgSize](#constraint-protocol-max-message-length) | Client→Server | 1.9+ |
+| [**UMBU**](@ref kMsgUMouseUp) | @ref kMsgUMouseUp | Upstream | Upstream mouse up | [MsgSize](#constraint-protocol-max-message-length) | Client→Server | 1.9+ |
+| [**UMVR**](@ref kMsgUMouseMove) | @ref kMsgUMouseMove | Upstream | Upstream mouse move (relative) | [MsgSize](#constraint-protocol-max-message-length) | Client→Server | 1.9+ |
+| [**UMWL**](@ref kMsgUMouseWheel) | @ref kMsgUMouseWheel | Upstream | Upstream mouse wheel | [MsgSize](#constraint-protocol-max-message-length) | Client→Server | 1.9+ |
+| [**UCTL**](@ref kMsgULocalMode) | @ref kMsgULocalMode | Upstream | Set local input mode | [MsgSize](#constraint-protocol-max-message-length) | Server→Client | 1.9+ |
+
+### Reverse Control Messages (v1.9+)
+
+The current protocol version is 1.9. It lets a secondary computer send its own keyboard and mouse
+input back to the primary.
+
+| Message | Direction | Payload | Description |
+|---|---|---|---|
+| [**UCTL**](@ref kMsgULocalMode) | Server→Client | `%1i` mode | Sets the secondary's local input mode: 0 = Watch, 1 = Relay, 2 = Off. A 1.9 secondary is in Off mode after the handshake. Sent before the `COUT` or `CINN` message it qualifies. |
+| [**UEDG**](@ref kMsgUEdgeHit) | Client→Server | `%2i%2i%2i` direction, x, y | The secondary's local cursor entered the jump zone on the given edge (`Direction` value). |
+| [**UMVR**](@ref kMsgUMouseMove) | Client→Server | `%2i%2i` dx, dy | Relative mouse movement, sent in Relay mode. |
+| [**UKEY**](@ref kMsgUKeyDown) | Client→Server | `%2i%2i%2i%s` key, mask, button, language | Key down. The fields are the same as `DKDL`. |
+| [**UKUP**](@ref kMsgUKeyUp) | Client→Server | `%2i%2i%2i` key, mask, button | Key up. |
+| [**UKRP**](@ref kMsgUKeyRepeat) | Client→Server | `%2i%2i%2i%2i%s` key, mask, count, button, language | Key repeat. The fields are the same as `DKRP`. |
+| [**UMBD**](@ref kMsgUMouseDown) | Client→Server | `%1i` button | Mouse button down. |
+| [**UMBU**](@ref kMsgUMouseUp) | Client→Server | `%1i` button | Mouse button up. |
+| [**UMWL**](@ref kMsgUMouseWheel) | Client→Server | `%2i%2i` dx, dy | Mouse wheel. |
 
 ## Typical Control Flow
 <a id="typical-control-flow"></a>
@@ -292,6 +319,7 @@ A modifier (modifier mask) represents the state of modifier keys (like Shift, Co
 | **1.6** | Jan 2014 | Synergy | Clipboard streaming | 1.6+ |
 | **1.7** | Sep 2021 | Synergy | Secure input notifications | 1.7+ |
 | **1.8** | Nov 2021 | Synergy | Language synchronization | 1.8+ |
+| **1.9** | Dec 2026 | Deskflow | Reverse control (@ref protocol_upstream) | 1.9+ |
 
 ### Version Migration Guide
 
@@ -317,7 +345,7 @@ std::string server_version, server_name;
 parse_hello(hello, &server_version, &server_name);
 
 // 3. Send HelloBack to server
-std::string client_version = "1.8";
+std::string client_version = "1.9";
 std::string client_name = "MyClient";
 send_hello_back(client_version, client_name);
 
@@ -370,7 +398,7 @@ Client                                 Server
   |                                      | TCP connection established
   |                                      |
   | ◄─────────────────────────────────── |
-  | "Deskflow" + version (1.8)           | Hello message
+  | "Deskflow" + version (1.9)           | Hello message
   |                                      |
   | "Deskflow" + version + name          |
   | ───────────────────────────────────► | HelloBack message

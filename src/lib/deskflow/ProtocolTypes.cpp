@@ -48,6 +48,16 @@ const char *const kMsgDFileTransfer = "DFTR%1i%s";
 const char *const kMsgDDragInfo = "DDRG%2i%s";
 const char *const kMsgDSecureInputNotification = "SECN%s";
 const char *const kMsgDLanguageSynchronisation = "LSYN%s";
+
+const char *const kMsgULocalMode = "UCTL%1i";
+const char *const kMsgUEdgeHit = "UEDG%2i%2i%2i";
+const char *const kMsgUMouseMove = "UMVR%2i%2i";
+const char *const kMsgUKeyDown = "UKEY%2i%2i%2i%s";
+const char *const kMsgUKeyUp = "UKUP%2i%2i%2i";
+const char *const kMsgUKeyRepeat = "UKRP%2i%2i%2i%2i%s";
+const char *const kMsgUMouseDown = "UMBD%1i";
+const char *const kMsgUMouseUp = "UMBU%1i";
+const char *const kMsgUMouseWheel = "UMWL%2i%2i";
 const char *const kMsgQInfo = "QINF";
 const char *const kMsgEIncompatible = "EICV%2i%2i";
 const char *const kMsgEBusy = "EBSY";
