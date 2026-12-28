@@ -70,7 +70,7 @@ jobs:
       - name: Install Git on Container
         if: ${{ matrix.target.container }}
         shell: bash
-        run: apt update -qqq > /dev/null && apt install -qqq git > /dev/null
+        run: apt update -qqq > /dev/null && apt install -qqq git devscripts > /dev/null
 
       # Fancy checkout gets all the tags so git describe works
       - name: Fancy Checkout
@@ -97,7 +97,6 @@ jobs:
 
       - name: Configure
         run: ${{ env.CMAKE_CONFIGURE }} ${{ matrix.target.config-args }} ${{ steps.get-deps.outputs.vcpkg-cmake-config }} -DPACKAGE_VERSION_LABEL="${{ env.DESKFLOW_PACKAGE_VERSION }}"
-        shell: bash
 
       - name: Build
         shell: bash
