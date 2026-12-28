@@ -122,6 +122,9 @@ const EdgeSwitchArbiter::Slot *EdgeSwitchArbiter::findSlot(const std::string &so
 
 double EdgeSwitchArbiter::freshnessWindow(const Slot &slot) const
 {
+  if (!slot.hasPreviousHit) {
+    return kFreshHitWindow;
+  }
   const double lastInterval = slot.lastHitTime - slot.previousHitTime;
   const double window = kFreshHitIntervals * lastInterval;
   return window > kFreshHitWindow ? window : kFreshHitWindow;
@@ -151,6 +154,7 @@ void EdgeSwitchArbiter::recordHit(Slot &slot, double now)
 {
   if (slot.hasHit) {
     slot.previousHitTime = slot.lastHitTime;
+    slot.hasPreviousHit = true;
   }
   slot.hasHit = true;
   slot.lastHitTime = now;

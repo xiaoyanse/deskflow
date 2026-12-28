@@ -61,6 +61,7 @@ private:
 
     // Hit history, kept across cancel() and reset by clear()
     bool hasHit = false;
+    bool hasPreviousHit = false;
     double previousHitTime = 0.0;
     double lastHitTime = 0.0;
   };

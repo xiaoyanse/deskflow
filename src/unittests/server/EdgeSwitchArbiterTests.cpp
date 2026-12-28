@@ -86,14 +86,17 @@ void EdgeSwitchArbiterTests::hit_lockToComputer_refusesAndKeepsState()
   QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 2.0), Decision::SwitchNow));
 }
 
-void EdgeSwitchArbiterTests::hit_cornerLocked_refusesAndKeepsState() EdgeSwitchArbiter arbiter;
-arbiter.setSwitchTwoTapEnabled(true);
-arbiter.setSwitchTwoTapDelay(1.0);
+void EdgeSwitchArbiterTests::hit_cornerLocked_refusesAndKeepsState()
+{
+  EdgeSwitchArbiter arbiter;
+  arbiter.setSwitchTwoTapEnabled(true);
+  arbiter.setSwitchTwoTapDelay(1.0);
 
-QVERIFY(decided(arbiter.hit("alpha", Direction::Top, false, 1.0), Decision::Armed));
-QVERIFY(decided(arbiter.hit("alpha", Direction::Top, true, 1.5), Decision::Refuse));
-arbiter.cancel("alpha");
-QVERIFY(decided(arbiter.hit("alpha", Direction::Top, false, 1.6), Decision::SwitchNow));
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Top, false, 1.0), Decision::Armed));
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Top, true, 1.5), Decision::Refuse));
+  arbiter.cancel("alpha");
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Top, false, 1.6), Decision::SwitchNow));
+}
 
 void EdgeSwitchArbiterTests::hit_delayZero_switchesNow()
 {
@@ -214,112 +217,136 @@ void EdgeSwitchArbiterTests::timeout_clearsPending()
   QVERIFY(near(arbiter.remainingDelay("alpha", 12.0), 1.0));
 }
 
-void EdgeSwitchArbiterTests::hit_twoTap_firstHitArms() EdgeSwitchArbiter arbiter;
-arbiter.setSwitchTwoTapEnabled(true);
-arbiter.setSwitchTwoTapDelay(1.0);
+void EdgeSwitchArbiterTests::hit_twoTap_firstHitArms()
+{
+  EdgeSwitchArbiter arbiter;
+  arbiter.setSwitchTwoTapEnabled(true);
+  arbiter.setSwitchTwoTapDelay(1.0);
 
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 1.0), Decision::Armed));
-QVERIFY(!arbiter.isWaiting("alpha"));
-QVERIFY(decided(arbiter.timeout("alpha", true, 1.1), Decision::Refuse));
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 1.0), Decision::Armed));
+  QVERIFY(!arbiter.isWaiting("alpha"));
+  QVERIFY(decided(arbiter.timeout("alpha", true, 1.1), Decision::Refuse));
+}
 
-void EdgeSwitchArbiterTests::hit_twoTap_secondHitSwitchesAndDisarms() EdgeSwitchArbiter arbiter;
-arbiter.setSwitchTwoTapEnabled(true);
-arbiter.setSwitchTwoTapDelay(1.0);
+void EdgeSwitchArbiterTests::hit_twoTap_secondHitSwitchesAndDisarms()
+{
+  EdgeSwitchArbiter arbiter;
+  arbiter.setSwitchTwoTapEnabled(true);
+  arbiter.setSwitchTwoTapDelay(1.0);
 
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 1.0), Decision::Armed));
-arbiter.cancel("alpha");
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 1.5), Decision::SwitchNow));
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 1.0), Decision::Armed));
+  arbiter.cancel("alpha");
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 1.5), Decision::SwitchNow));
 
-// The switch consumed the armed tap.
-arbiter.cancel("alpha");
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 1.6), Decision::Armed));
-arbiter.cancel("alpha");
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 1.7), Decision::SwitchNow));
+  // The switch consumed the armed tap.
+  arbiter.cancel("alpha");
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 1.6), Decision::Armed));
+  arbiter.cancel("alpha");
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 1.7), Decision::SwitchNow));
+}
 
-void EdgeSwitchArbiterTests::hit_twoTap_outsideWindowRestarts() EdgeSwitchArbiter arbiter;
-arbiter.setSwitchTwoTapEnabled(true);
-arbiter.setSwitchTwoTapDelay(1.0);
+void EdgeSwitchArbiterTests::hit_twoTap_outsideWindowRestarts()
+{
+  EdgeSwitchArbiter arbiter;
+  arbiter.setSwitchTwoTapEnabled(true);
+  arbiter.setSwitchTwoTapDelay(1.0);
 
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 5.0), Decision::Armed));
-arbiter.cancel("alpha");
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 6.001), Decision::Armed));
-arbiter.cancel("alpha");
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 6.5), Decision::SwitchNow));
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 5.0), Decision::Armed));
+  arbiter.cancel("alpha");
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 6.001), Decision::Armed));
+  arbiter.cancel("alpha");
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 6.5), Decision::SwitchNow));
+}
 
-void EdgeSwitchArbiterTests::hit_twoTap_windowEdgeSwitches() EdgeSwitchArbiter arbiter;
-arbiter.setSwitchTwoTapEnabled(true);
-arbiter.setSwitchTwoTapDelay(1.0);
+void EdgeSwitchArbiterTests::hit_twoTap_windowEdgeSwitches()
+{
+  EdgeSwitchArbiter arbiter;
+  arbiter.setSwitchTwoTapEnabled(true);
+  arbiter.setSwitchTwoTapDelay(1.0);
 
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 7.0), Decision::Armed));
-arbiter.cancel("alpha");
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 8.0), Decision::SwitchNow));
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 7.0), Decision::Armed));
+  arbiter.cancel("alpha");
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 8.0), Decision::SwitchNow));
+}
 
-void EdgeSwitchArbiterTests::hit_twoTap_leaveThenSecondTapSwitches() EdgeSwitchArbiter arbiter;
-arbiter.setSwitchTwoTapEnabled(true);
-arbiter.setSwitchTwoTapDelay(1.0);
+void EdgeSwitchArbiterTests::hit_twoTap_leaveThenSecondTapSwitches()
+{
+  EdgeSwitchArbiter arbiter;
+  arbiter.setSwitchTwoTapEnabled(true);
+  arbiter.setSwitchTwoTapDelay(1.0);
 
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 9.0), Decision::Armed));
-arbiter.cancel("alpha");
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 9.2), Decision::SwitchNow));
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 9.0), Decision::Armed));
+  arbiter.cancel("alpha");
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 9.2), Decision::SwitchNow));
+}
 
-void EdgeSwitchArbiterTests::hit_twoTap_otherSideRestarts() EdgeSwitchArbiter arbiter;
-arbiter.setSwitchTwoTapEnabled(true);
-arbiter.setSwitchTwoTapDelay(1.0);
+void EdgeSwitchArbiterTests::hit_twoTap_otherSideRestarts()
+{
+  EdgeSwitchArbiter arbiter;
+  arbiter.setSwitchTwoTapEnabled(true);
+  arbiter.setSwitchTwoTapDelay(1.0);
 
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 10.0), Decision::Armed));
-QVERIFY(decided(arbiter.hit("alpha", Direction::Right, false, 10.1), Decision::Armed));
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 10.2), Decision::Armed));
-arbiter.cancel("alpha");
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 10.3), Decision::SwitchNow));
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 10.0), Decision::Armed));
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Right, false, 10.1), Decision::Armed));
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 10.2), Decision::Armed));
+  arbiter.cancel("alpha");
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 10.3), Decision::SwitchNow));
+}
 
-void EdgeSwitchArbiterTests::hit_twoTap_timeoutDisarms() EdgeSwitchArbiter arbiter;
-arbiter.setSwitchTwoTapEnabled(true);
-arbiter.setSwitchTwoTapDelay(1.0);
+void EdgeSwitchArbiterTests::hit_twoTap_timeoutDisarms()
+{
+  EdgeSwitchArbiter arbiter;
+  arbiter.setSwitchTwoTapEnabled(true);
+  arbiter.setSwitchTwoTapDelay(1.0);
 
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 11.0), Decision::Armed));
-QVERIFY(decided(arbiter.timeout("alpha", true, 11.1), Decision::Refuse));
-arbiter.cancel("alpha");
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 11.2), Decision::Armed));
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 11.0), Decision::Armed));
+  QVERIFY(decided(arbiter.timeout("alpha", true, 11.1), Decision::Refuse));
+  arbiter.cancel("alpha");
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 11.2), Decision::Armed));
+}
 
-void EdgeSwitchArbiterTests::sources_areIndependent() EdgeSwitchArbiter arbiter;
-arbiter.setSwitchTwoTapEnabled(true);
-arbiter.setSwitchTwoTapDelay(1.0);
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 1.0), Decision::Armed));
-arbiter.cancel("alpha");
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 1.1), Decision::SwitchNow));
+void EdgeSwitchArbiterTests::sources_areIndependent()
+{
+  EdgeSwitchArbiter arbiter;
+  arbiter.setSwitchTwoTapEnabled(true);
+  arbiter.setSwitchTwoTapDelay(1.0);
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 1.0), Decision::Armed));
+  arbiter.cancel("alpha");
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 1.1), Decision::SwitchNow));
 
-arbiter.setSwitchTwoTapEnabled(false);
-arbiter.setSwitchDelay(1.0);
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 2.0), Decision::Wait));
-QVERIFY(decided(arbiter.hit("beta", Direction::Right, true, 2.5), Decision::Refuse));
-QVERIFY(!arbiter.isWaiting("beta"));
-arbiter.cancel("beta");
-arbiter.clear("beta");
+  arbiter.setSwitchTwoTapEnabled(false);
+  arbiter.setSwitchDelay(1.0);
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 2.0), Decision::Wait));
+  QVERIFY(decided(arbiter.hit("beta", Direction::Right, true, 2.5), Decision::Refuse));
+  QVERIFY(!arbiter.isWaiting("beta"));
+  arbiter.cancel("beta");
+  arbiter.clear("beta");
 
-QVERIFY(arbiter.isWaiting("alpha"));
-QVERIFY(near(arbiter.remainingDelay("alpha", 2.5), 0.5));
-QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 2.8), Decision::Wait));
-QVERIFY(near(arbiter.remainingDelay("alpha", 2.8), 0.2));
-QVERIFY(decided(arbiter.timeout("alpha", true, 3.0), Decision::SwitchNow));
+  QVERIFY(arbiter.isWaiting("alpha"));
+  QVERIFY(near(arbiter.remainingDelay("alpha", 2.5), 0.5));
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 2.8), Decision::Wait));
+  QVERIFY(near(arbiter.remainingDelay("alpha", 2.8), 0.2));
+  QVERIFY(decided(arbiter.timeout("alpha", true, 3.0), Decision::SwitchNow));
 
-// An armed double tap survives anything done to another source.
-arbiter.setSwitchDelay(0.0);
-arbiter.setSwitchTwoTapEnabled(true);
-QVERIFY(decided(arbiter.hit("alpha", Direction::Top, false, 4.0), Decision::Armed));
-arbiter.cancel("alpha");
-QVERIFY(decided(arbiter.hit("beta", Direction::Right, true, 4.1), Decision::Refuse));
-arbiter.cancel("beta");
-arbiter.clear("beta");
-QVERIFY(decided(arbiter.hit("alpha", Direction::Top, false, 4.2), Decision::SwitchNow));
+  // An armed double tap survives anything done to another source.
+  arbiter.setSwitchDelay(0.0);
+  arbiter.setSwitchTwoTapEnabled(true);
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Top, false, 4.0), Decision::Armed));
+  arbiter.cancel("alpha");
+  QVERIFY(decided(arbiter.hit("beta", Direction::Right, true, 4.1), Decision::Refuse));
+  arbiter.cancel("beta");
+  arbiter.clear("beta");
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Top, false, 4.2), Decision::SwitchNow));
 
-// A waiting source is not touched by another source's timeout either.
-arbiter.setSwitchTwoTapEnabled(false);
-arbiter.setSwitchDelay(1.0);
-QVERIFY(decided(arbiter.hit("alpha", Direction::Top, false, 5.0), Decision::Wait));
-QVERIFY(decided(arbiter.hit("beta", Direction::Right, false, 5.0), Decision::Wait));
-QVERIFY(decided(arbiter.timeout("beta", false, 6.0), Decision::Refuse));
-QVERIFY(arbiter.isWaiting("alpha"));
-QVERIFY(near(arbiter.remainingDelay("alpha", 6.0), 0.0));
+  // A waiting source is not touched by another source's timeout either.
+  arbiter.setSwitchTwoTapEnabled(false);
+  arbiter.setSwitchDelay(1.0);
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Top, false, 5.0), Decision::Wait));
+  QVERIFY(decided(arbiter.hit("beta", Direction::Right, false, 5.0), Decision::Wait));
+  QVERIFY(decided(arbiter.timeout("beta", false, 6.0), Decision::Refuse));
+  QVERIFY(arbiter.isWaiting("alpha"));
+  QVERIFY(near(arbiter.remainingDelay("alpha", 6.0), 0.0));
+}
 
 void EdgeSwitchArbiterTests::sources_timeoutDoesNotTouchOther()
 {
