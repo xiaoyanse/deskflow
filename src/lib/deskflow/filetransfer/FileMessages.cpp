@@ -34,6 +34,16 @@ const char *payload(const char *msg)
 }
 
 /**
+ * @brief requireRead turns a failed ProtocolUtil::readf into an exception.
+ */
+void requireRead(bool ok)
+{
+  if (!ok) {
+    throw IOEndOfStreamException();
+  }
+}
+
+/**
  * @brief readExact reads size bytes into buffer, failing at the end of stream.
  */
 void readExact(deskflow::IStream &stream, std::string &buffer, uint32_t size)
@@ -131,7 +141,6 @@ void decode(deskflow::IStream &stream, FileListMsg &msg)
     readListName(stream, name);
     msg.names.push_back(std::move(name));
   }
-}
 }
 
 void encode(deskflow::IStream &stream, const SwitchPauseMsg &msg)
