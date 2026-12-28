@@ -111,7 +111,7 @@ void FileNamesTests::sanitize_reservedNames_prefixed()
   const QStringList reserved = {"con", "CON",  "Con.txt", "prn",      "PRN.log", "aux",  "Aux",     "nul",
                                 "NUL", "com1", "COM9",    "Com5.sys", "lpt1",    "LPT9", "lpt4.dat"};
   for (const auto &name : reserved) {
-    const QString expected = QLatin1Char('_') + name;
+    const QString expected = QStringLiteral("_") + name;
     QCOMPARE(sanitize(name), expected);
   }
 }
@@ -133,11 +133,11 @@ void FileNamesTests::sanitize_atByteLimit_kept()
 
 void FileNamesTests::sanitize_multibyteCharNotSplit()
 {
-  const QString prefix(MaxNameBytes - 4, QLatin1Char('a'));
+  const QString prefix(MaxNameBytes - 4, QChar('a'));
   const QString emoji = QString(QChar(0xD83D)) + QChar(0xDE00);
   QCOMPARE(sanitize(prefix + emoji).toUtf8().size(), MaxNameBytes);
 
-  const QString straddle(MaxNameBytes - 3, QLatin1Char('a'));
+  const QString straddle(MaxNameBytes - 3, QChar('a'));
   const QString result = sanitize(straddle + emoji);
   QCOMPARE(result.toUtf8().size(), MaxNameBytes - 3);
   QCOMPARE(result, straddle);

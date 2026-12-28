@@ -9,6 +9,7 @@
 #include <QByteArray>
 #include <QStringList>
 
+namespace deskflow::filetransfer {
 namespace {
 
 const QString DefaultName = QStringLiteral("unnamed");
@@ -95,8 +96,6 @@ bool isOnlyUnderscores(const QString &name)
 
 } // anonymous namespace
 
-namespace deskflow::filetransfer {
-
 QString baseName(const QString &path)
 {
   const qsizetype separator = qMax(path.lastIndexOf('/'), path.lastIndexOf('\\'));
@@ -106,7 +105,7 @@ QString baseName(const QString &path)
 QString sanitize(const QString &name)
 {
   QString cleaned = replaceIllegalChars(name);
-  cleaned = cleaned.normalized(QChar::NormalizationForm_C);
+  cleaned = cleaned.normalized(QString::NormalizationForm_C);
   trimTrailingDotsAndSpaces(cleaned);
   cleaned = prefixReservedName(cleaned);
   cleaned = truncateBytes(cleaned);
