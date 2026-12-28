@@ -103,10 +103,10 @@ Building, testing, and packaging run on GitHub Actions; no local build
 environment is required.
 
 - Daily verification: the fork's `Fork CI` workflow (license check, format
-  check, build, unit tests, and packages on Windows x64 and Debian x86_64)
-  runs automatically on pushes to `dev` and `feature/**` branches, and can
-  be started manually; packages are downloadable from the Actions page.
-  macOS is not covered by Fork CI.
+  check, build, unit tests, and packages on Windows x64, Debian x86_64, and
+  macOS arm64) runs automatically on pushes to `dev` and `feature/**`
+  branches, and can be started manually; packages are downloadable from the
+  Actions page.
 - Full builds: release tags (see Releases) produce installers and a
   Release; a manual run of the upstream `Continuous Integration` workflow
   from `dev` builds all platforms without creating a Release.
@@ -161,10 +161,11 @@ When syncing upstream, conflicts are expected only in these places.
 ## 4. Open Items
 
 - The CI adjustment (`.github/workflows/fork-ci.yml`, plus the trigger and
-  guard changes in `.github/workflows/continuous-integration.yml`) has been
-  prepared but is **not yet enabled or verified**. To enable it: commit and
-  push these files, then enable both workflows on the repository's Actions
-  page; verification completes only after the first runs pass. Entry
-  points: `Fork CI` for daily verification, and the upstream
+  guard changes in `.github/workflows/continuous-integration.yml`) was
+  enabled on 2026-12-29 and passed its first full verification on `dev`
+  (license check, format check, and build, unit tests, and packaging on
+  Windows x64 and Debian x86_64). The macOS target has been added and is
+  not yet verified; this bullet is updated once its first run passes.
+  Entry points: `Fork CI` for daily verification, and the upstream
   `Continuous Integration` workflow for full multi-platform builds
   (release tags or manual runs).
