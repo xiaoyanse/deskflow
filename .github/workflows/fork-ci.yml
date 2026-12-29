@@ -78,7 +78,7 @@ jobs:
         shell: bash
         run: apt update -qqq > /dev/null && apt install -qqq git devscripts > /dev/null
 
-      # Fancy checkout gets all the tags so git describe works
+      # Full-history checkout keeps the build commit hash resolvable
       - name: Fancy Checkout
         uses: sithlord48/fancy-checkout@v2
 
