@@ -22,6 +22,9 @@ class IpcClient : public QObject
     Unconnected,
     Connecting,
     Connected,
+    // The server answered the hello with a version mismatch: not connected, but the socket stays
+    // open so the server can be asked to stop until it closes or a timeout passes.
+    Rejected,
     Disconnecting,
   };
 
@@ -55,17 +58,24 @@ protected:
 
   void sendMessage(const QString &message);
 
+  // Sends when connected and also while the handshake is rejected.
+  void sendControlMessage(const QString &message);
+
 private:
   void attemptConnection();
   void handleHandshakeMessage(const QStringList &parts);
   void handleConnectionSuccess();
   void handleConnectionFailure();
+  void handleHandshakeRejection();
+  void handleRejectionTimeout(int rejection);
+  void writeMessage(const QString &message);
 
   QLocalSocket *m_socket;
   State m_state{State::Unconnected};
   QString m_socketName;
   QByteArray m_readBuffer;
   int m_retryCount{0};
+  int m_rejections{0};
   QString m_typeName;
 };
 

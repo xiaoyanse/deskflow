@@ -25,6 +25,8 @@ class CoreIpcServer : public IpcServer
 
 public:
   explicit CoreIpcServer(QObject *parent);
+  // Tests use a pipe name of their own so that a running core cannot interfere.
+  explicit CoreIpcServer(QObject *parent, const QString &socketName);
 
   static CoreIpcServer &instance();
 

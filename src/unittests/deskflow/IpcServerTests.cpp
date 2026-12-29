@@ -10,21 +10,22 @@
 #include "common/IpcPayload.h"
 #include "common/VersionInfo.h"
 
-#include <QCoreApplication>
 #include <QDebug>
 #include <QLocalServer>
 #include <QLocalSocket>
-#include <QRandomGenerator>
 #include <QString>
 #include <QStringList>
 #include <QTest>
 
 #include <memory>
 
+#include "../shared/IpcTestName.h"
+
 namespace {
 
 using deskflow::core::ipc::IpcServer;
 namespace payload = ::deskflow::ipc;
+using deskflow::unittest::uniqueIpcName;
 
 constexpr int kTimeoutMs = 5000;
 constexpr int kWriteGapMs = 100;
@@ -43,12 +44,6 @@ private:
     m_commands << parts.join('=');
   }
 };
-
-QString uniqueServerName()
-{
-  const auto random = QRandomGenerator::system()->bounded(1000000);
-  return QStringLiteral("deskflow-ipc-server-test-%1-%2").arg(QCoreApplication::applicationPid()).arg(random);
-}
 
 void writeAndFlush(QLocalSocket &socket, const QByteArray &data)
 {
@@ -116,6 +111,8 @@ private Q_SLOTS:
   void init();
   void cleanup();
 
+  void listen_onAFreeName_succeeds();
+  void listen_onANameInUse_fails();
   void splitMessage_isAssembled();
   void completeMessagesInOneRead_areProcessedInOrder();
   void splitMessagesFromTwoClients_areKeptSeparate();
@@ -140,9 +137,37 @@ private:
 
 void IpcServerTests::init()
 {
-  m_serverName = uniqueServerName();
+  m_serverName = uniqueIpcName(QStringLiteral("deskflow-ipc-server-test"));
   m_server = std::make_unique<RecordingIpcServer>(nullptr, m_serverName, QStringLiteral("test"));
+  // Checked by listen_onAFreeName_succeeds(); init() only sets the fixture up.
   m_server->listen();
+}
+
+void IpcServerTests::listen_onAFreeName_succeeds()
+{
+  QCOMPARE(m_server->errorString(), QString());
+  QVERIFY(m_server->isListening());
+
+  // A client is served by it.
+  auto socket = connectClient();
+  QVERIFY(socket->state() == QLocalSocket::ConnectedState);
+  writeAndFlush(*socket, "test=free\n");
+  QTRY_COMPARE(m_server->m_commands, QStringList{"test=free"});
+}
+
+void IpcServerTests::listen_onANameInUse_fails()
+{
+  // A second server on a name that is already being served must report the conflict.
+  RecordingIpcServer second(nullptr, m_serverName, QStringLiteral("second"));
+  QVERIFY2(!second.listen(), "a second ipc server must not listen on a name that is in use");
+  QVERIFY(!second.isListening());
+
+  // The first server keeps the name and keeps serving its clients.
+  QVERIFY(m_server->isListening());
+  auto socket = connectClient();
+  QVERIFY(socket->state() == QLocalSocket::ConnectedState);
+  writeAndFlush(*socket, "test=first\n");
+  QTRY_COMPARE(m_server->m_commands, QStringList{"test=first"});
 }
 
 void IpcServerTests::cleanup()

@@ -23,8 +23,12 @@ public:
   explicit IpcServer(QObject *parent, const QString &serverName, const QString &typeName);
   ~IpcServer() override;
 
-  void listen();
+  // Returns false when another process already owns the name or the platform refuses the listen.
+  bool listen();
   void broadcastCommand(const QString &command, const QString &args = "");
+
+  bool isListening() const;
+  QString errorString() const;
 
   // Test observability of the pending queue rules.
   int pendingMessageCount() const
@@ -68,6 +72,7 @@ protected:
 private:
   void processMessage(QLocalSocket *clientSocket, const QString &message);
   virtual void processCommand(QLocalSocket *clientSocket, const QString &command, const QStringList &parts) = 0;
+  bool isNameInUse() const;
   void handleNewConnection();
   void handleReadyRead();
   void handleDisconnected();

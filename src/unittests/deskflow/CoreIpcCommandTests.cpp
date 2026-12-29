@@ -8,7 +8,6 @@
 #include "gui/ipc/CoreIpcClient.h"
 
 #include "base/Log.h"
-#include "common/Constants.h"
 #include "common/IpcPayload.h"
 #include "common/VersionInfo.h"
 #include "deskflow/filetransfer/FileSettings.h"
@@ -22,9 +21,12 @@
 #include <memory>
 #include <optional>
 
+#include "../shared/IpcTestName.h"
+
 namespace {
 
 using deskflow::core::ipc::CoreIpcServer;
+using deskflow::unittest::uniqueIpcName;
 using deskflow::gui::ipc::CoreIpcClient;
 namespace payload = ::deskflow::ipc;
 
@@ -113,10 +115,10 @@ private:
 
 void CoreIpcCommandTests::initTestCase()
 {
-  // CoreIpcServer listens on the fixed core pipe name; raw test clients use it too.
-  m_serverName = QString::fromUtf8(kCoreIpcName);
-  m_server = std::make_unique<CoreIpcServer>(nullptr);
-  m_server->listen();
+  // The server and every test client use the same run-unique pipe name.
+  m_serverName = uniqueIpcName(QStringLiteral("deskflow-core-ipc-command-test"));
+  m_server = std::make_unique<CoreIpcServer>(nullptr, m_serverName);
+  QVERIFY2(m_server->listen(), qPrintable(QStringLiteral("test ipc server could not listen on: %1").arg(m_serverName)));
 
   connect(
       m_server.get(), &CoreIpcServer::fileSettingsReceived,
@@ -165,6 +167,8 @@ void CoreIpcCommandTests::init()
   m_lastReply = {0, false};
   m_lastPauseSeconds = -1;
 
+  QVERIFY2(m_server, "the test ipc server is not listening");
+
   connectGuiClient();
 }
 
@@ -189,7 +193,7 @@ void CoreIpcCommandTests::fileSettings_beforePush_areAllOffDefaults()
 
 void CoreIpcCommandTests::connectGuiClient()
 {
-  m_client = std::make_unique<CoreIpcClient>();
+  m_client = std::make_unique<CoreIpcClient>(nullptr, m_serverName);
   m_client->connectToServer();
   QTRY_VERIFY_WITH_TIMEOUT(m_client->isConnected(), kTimeoutMs);
 }

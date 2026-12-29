@@ -6,7 +6,7 @@
 
 #include "gui/ipc/CoreIpcClient.h"
 
-#include "common/Constants.h"
+#include "common/VersionInfo.h"
 
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -15,12 +15,20 @@
 #include <QStringList>
 #include <QTest>
 
+#include <utility>
+
+#include "../shared/IpcTestName.h"
+
 namespace {
 
 using deskflow::gui::ipc::CoreIpcClient;
 using namespace deskflow::ipc;
+using deskflow::unittest::uniqueIpcName;
 
 constexpr int kTimeoutMs = 5000;
+constexpr int kSettleMs = 300;
+// The client's own bound for a mismatched server to shut down is private; this is a comfortable margin.
+constexpr int kRejectedWaitMs = 7000;
 
 /**
  * @brief isCleanLine tells whether a message is one `command=argument` line that the server splits in two.
@@ -68,7 +76,10 @@ protected:
 class HandshakeServer : public QLocalServer
 {
 public:
-  explicit HandshakeServer(QObject *parent) : QLocalServer(parent)
+  // The reply is what the server writes when it receives the client's hello.
+  explicit HandshakeServer(QObject *parent, QByteArray helloReply = "hello=test")
+      : QLocalServer(parent),
+        m_helloReply(std::move(helloReply))
   {
     connect(this, &QLocalServer::newConnection, this, [this]() {
       auto *socket = nextPendingConnection(); // a child of this server
@@ -79,6 +90,12 @@ public:
 
   QStringList m_lines;
 
+  // The socket that sent the latest line; it is a child of this server and stays valid.
+  QLocalSocket *lastClient() const
+  {
+    return m_lastSocket;
+  }
+
 private:
   void handleReadyRead(QLocalSocket *socket)
   {
@@ -88,13 +105,18 @@ private:
       const auto line = QString::fromUtf8(data.left(index));
       data.remove(0, index + 1);
       m_lines.append(line);
+      m_lastSocket = socket;
       if (line.startsWith(QLatin1String("hello="))) {
-        socket->write("hello=test\n");
+        socket->write(m_helloReply + '\n');
       }
     }
     m_partial.insert(socket, data);
   }
 
+  const QByteArray m_helloReply;
+  QLocalSocket *m_lastSocket = nullptr;
+
+private:
   QMap<QLocalSocket *, QByteArray> m_partial;
 };
 
@@ -113,6 +135,8 @@ private Q_SLOTS:
   void switchPause_isEncodedWithSeconds();
   void targetsRequest_isSentWithEmptyArgument();
   void sends_travelOverThePipeAfterHandshake();
+  void versionMismatch_serverStops_isReportedAsShutdown();
+  void versionMismatch_serverStaysOpen_isAFailedConnection();
 };
 
 void CoreIpcClientTests::fileSettings_isEncodedWithCleanArgument()
@@ -211,12 +235,11 @@ void CoreIpcClientTests::targetsRequest_isSentWithEmptyArgument()
 
 void CoreIpcClientTests::sends_travelOverThePipeAfterHandshake()
 {
+  const auto serverName = uniqueIpcName(QStringLiteral("deskflow-core-ipc-client-test"));
   HandshakeServer server(nullptr);
-  if (!server.listen(kCoreIpcName)) {
-    QSKIP("The core pipe name is already in use on this machine.");
-  }
+  QVERIFY2(server.listen(serverName), qPrintable(server.errorString()));
 
-  CoreIpcClient client;
+  CoreIpcClient client(nullptr, serverName);
   client.sendFileCancel(42); // not connected yet, so the base class refuses it
   client.requestFileTargets();
 
@@ -265,7 +288,81 @@ void CoreIpcClientTests::sends_travelOverThePipeAfterHandshake()
 
   client.disconnectFromServer();
   server.close();
-  QLocalServer::removeServer(kCoreIpcName);
+  QLocalServer::removeServer(serverName);
+}
+
+void CoreIpcClientTests::versionMismatch_serverStops_isReportedAsShutdown()
+{
+  const auto serverName = uniqueIpcName(QStringLiteral("deskflow-core-ipc-client-test"));
+  HandshakeServer server(nullptr, QByteArrayLiteral("versionMismatch=other"));
+  QVERIFY2(server.listen(serverName), qPrintable(server.errorString()));
+
+  CoreIpcClient client(nullptr, serverName);
+  QSignalSpy connected(&client, &CoreIpcClient::connected);
+  QSignalSpy connectionFailed(&client, &CoreIpcClient::connectionFailed);
+  QSignalSpy serverShutdown(&client, &CoreIpcClient::serverShutdown);
+  QSignalSpy versionMismatch(&client, &CoreIpcClient::versionMismatch);
+  client.connectToServer();
+
+  QTRY_COMPARE_WITH_TIMEOUT(versionMismatch.size(), 1, kTimeoutMs);
+  QCOMPARE(connected.size(), 0);
+  QCOMPARE(connectionFailed.size(), 0);
+  QVERIFY(!client.isConnected());
+
+  // Asks the mismatched server to stop; business commands are refused.
+  client.sendStop();
+  client.sendFileCancel(42);
+  QTRY_COMPARE_WITH_TIMEOUT(server.m_lines.size(), 2, kTimeoutMs);
+  QTest::qWait(kSettleMs);
+  const QStringList expectedLines{QStringLiteral("hello=%1+%2").arg(kVersion, kVersionGitSha), QStringLiteral("stop")};
+  QCOMPARE(server.m_lines, expectedLines);
+
+  // The server closes: that is a clean shutdown, not a failure.
+  QVERIFY(server.lastClient() != nullptr);
+  server.lastClient()->write("bye\n");
+  server.lastClient()->flush();
+  QTRY_COMPARE_WITH_TIMEOUT(serverShutdown.size(), 1, kTimeoutMs);
+  QTest::qWait(kSettleMs);
+  QCOMPARE(connectionFailed.size(), 0);
+  QVERIFY(!client.isConnected());
+
+  server.close();
+  QLocalServer::removeServer(serverName);
+}
+
+void CoreIpcClientTests::versionMismatch_serverStaysOpen_isAFailedConnection()
+{
+  const auto serverName = uniqueIpcName(QStringLiteral("deskflow-core-ipc-client-test"));
+  HandshakeServer server(nullptr, QByteArrayLiteral("versionMismatch=other"));
+  QVERIFY2(server.listen(serverName), qPrintable(server.errorString()));
+
+  CoreIpcClient client(nullptr, serverName);
+  QSignalSpy connectionFailed(&client, &CoreIpcClient::connectionFailed);
+  QSignalSpy serverShutdown(&client, &CoreIpcClient::serverShutdown);
+  QSignalSpy versionMismatch(&client, &CoreIpcClient::versionMismatch);
+  client.connectToServer();
+
+  QTRY_COMPARE_WITH_TIMEOUT(versionMismatch.size(), 1, kTimeoutMs);
+  QVERIFY(!client.isConnected());
+  QCOMPARE(connectionFailed.size(), 0);
+
+  client.sendStop();
+  client.sendFileCancel(42);
+  QTRY_COMPARE_WITH_TIMEOUT(server.m_lines.size(), 2, kTimeoutMs);
+  QTest::qWait(kSettleMs);
+  QCOMPARE(server.m_lines.at(1), QStringLiteral("stop"));
+
+  // The server never closes: the client gives up after a bounded wait and reports a failure.
+  QTRY_COMPARE_WITH_TIMEOUT(connectionFailed.size(), 1, kTimeoutMs + kRejectedWaitMs);
+  QVERIFY(!client.isConnected());
+  QCOMPARE(serverShutdown.size(), 0);
+  client.sendStop();
+  client.sendFileCancel(42);
+  QTest::qWait(kSettleMs);
+  QCOMPARE(server.m_lines.size(), 2);
+
+  server.close();
+  QLocalServer::removeServer(serverName);
 }
 
 QTEST_GUILESS_MAIN(CoreIpcClientTests)

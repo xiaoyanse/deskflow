@@ -23,6 +23,9 @@ constexpr qsizetype kMaxPartialMessageSize = 1024 * 1024;
 // Cap of messages queued while no client is connected; per command only the newest is kept.
 constexpr qsizetype kMaxPendingMessages = 16;
 
+// Upper bound for asking whether a server already answers on the name; the answer is immediate.
+constexpr int kNameProbeTimeoutMs = 250;
+
 IpcServer::IpcServer(QObject *parent, const QString &serverName, const QString &typeName)
     : QObject(parent),
       m_server{new QLocalServer(this)}, // NOSONAR - Qt memory
@@ -37,18 +40,57 @@ IpcServer::~IpcServer()
   m_server->close();
 }
 
-void IpcServer::listen()
+bool IpcServer::listen()
 {
   // IPC server normally runs as system, but GUI runs as regular user, so we need to allow world access.
   m_server->setSocketOptions(QLocalServer::WorldAccessOption);
 
   connect(m_server, &QLocalServer::newConnection, this, &IpcServer::handleNewConnection);
-  QLocalServer::removeServer(m_serverName);
-  if (m_server->listen(m_serverName)) {
-    LOG_DEBUG("%s ipc server listening on: %s", m_typeName.constData(), m_serverName.toUtf8().constData());
-  } else {
-    LOG_ERR("%s ipc server failed to listen on: %s", m_typeName.constData(), m_serverName.toUtf8().constData());
+
+  // Probing comes first: on macOS a stale socket file must be removed before listening, but removing
+  // the file of a live server would let this instance take over its name silently.
+  if (isNameInUse()) {
+    LOG_ERR(
+        "%s ipc server name already in use by another process: %s", m_typeName.constData(),
+        m_serverName.toUtf8().constData()
+    );
+    return false;
   }
+
+  QLocalServer::removeServer(m_serverName);
+  if (!m_server->listen(m_serverName)) {
+    LOG_ERR(
+        "%s ipc server failed to listen on: %s (%s)", m_typeName.constData(), m_serverName.toUtf8().constData(),
+        m_server->errorString().toUtf8().constData()
+    );
+    return false;
+  }
+
+  LOG_DEBUG("%s ipc server listening on: %s", m_typeName.constData(), m_serverName.toUtf8().constData());
+  return true;
+}
+
+bool IpcServer::isListening() const
+{
+  return m_server->isListening();
+}
+
+QString IpcServer::errorString() const
+{
+  return m_server->errorString();
+}
+
+bool IpcServer::isNameInUse() const
+{
+  QLocalSocket probe;
+  probe.connectToServer(m_serverName);
+  if (probe.waitForConnected(kNameProbeTimeoutMs)) {
+    probe.disconnectFromServer();
+    return true;
+  }
+
+  // A missing or refused name is free; any other outcome (access denied, timeout) is no proof of that.
+  return probe.error() != QLocalSocket::ServerNotFoundError && probe.error() != QLocalSocket::ConnectionRefusedError;
 }
 
 void IpcServer::handleNewConnection()
