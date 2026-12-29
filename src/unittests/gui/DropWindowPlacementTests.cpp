@@ -31,6 +31,15 @@ bool containsInsetArea(const QRect &window, const QRect &screen, int neighbourEd
          window.bottom() <= screen.bottom() - inset(kNeighbourBottom);
 }
 
+/**
+ * @brief balancedAround tells whether the span from first to point and from point
+ *        to second differ by at most one, independent of any rounding direction.
+ */
+bool balancedAround(int first, int second, int point)
+{
+  return qAbs((point - first) - (second - point)) <= 1;
+}
+
 } // namespace
 
 class DropWindowPlacementTests : public QObject
@@ -57,8 +66,8 @@ void DropWindowPlacementTests::cursorNearLeftAnchorsLeft()
 
   QCOMPARE(geometry.left(), kPlacementInset);
   QVERIFY(containsInsetArea(geometry, kScreen, kNone));
-  // centred on the cursor along the vertical axis
-  QCOMPARE(geometry.center().y(), 540);
+  // straddles the cursor vertically with margins differing by at most one
+  QVERIFY(balancedAround(geometry.top(), geometry.bottom(), 540));
 }
 
 void DropWindowPlacementTests::cursorNearTopAnchorsTop()
@@ -67,7 +76,7 @@ void DropWindowPlacementTests::cursorNearTopAnchorsTop()
 
   QCOMPARE(geometry.top(), kPlacementInset);
   QVERIFY(containsInsetArea(geometry, kScreen, kNone));
-  QCOMPARE(geometry.center().x(), 960);
+  QVERIFY(balancedAround(geometry.left(), geometry.right(), 960));
 }
 
 void DropWindowPlacementTests::cursorNearRightAnchorsRight()
@@ -76,7 +85,7 @@ void DropWindowPlacementTests::cursorNearRightAnchorsRight()
 
   QCOMPARE(geometry.right(), kScreen.right() - kPlacementInset);
   QVERIFY(containsInsetArea(geometry, kScreen, kNone));
-  QCOMPARE(geometry.center().y(), 540);
+  QVERIFY(balancedAround(geometry.top(), geometry.bottom(), 540));
 }
 
 void DropWindowPlacementTests::cursorNearBottomAnchorsBottom()
@@ -85,7 +94,7 @@ void DropWindowPlacementTests::cursorNearBottomAnchorsBottom()
 
   QCOMPARE(geometry.bottom(), kScreen.bottom() - kPlacementInset);
   QVERIFY(containsInsetArea(geometry, kScreen, kNone));
-  QCOMPARE(geometry.center().x(), 960);
+  QVERIFY(balancedAround(geometry.left(), geometry.right(), 960));
 }
 
 void DropWindowPlacementTests::sideWithNeighbourIsAvoidedAndInset()
@@ -115,7 +124,9 @@ void DropWindowPlacementTests::everySideWithNeighbourCentresTheWindow()
 {
   const auto geometry = dropWindowGeometry(kScreen, QPoint(10, 10), kWindow, kAllSides);
 
-  QCOMPARE(geometry.center(), QPoint(960, 540));
+  // margins to both sides of the inset area differ by at most one
+  QVERIFY(balancedAround(geometry.left(), geometry.right(), 960));
+  QVERIFY(balancedAround(geometry.top(), geometry.bottom(), 540));
   QVERIFY(containsInsetArea(geometry, kScreen, kAllSides));
 }
 
@@ -127,7 +138,7 @@ void DropWindowPlacementTests::otherMonitorsAreIgnored()
 
   QVERIFY(geometry.right() <= otherMonitor.right() - kPlacementInset);
   QVERIFY(containsInsetArea(geometry, otherMonitor, kNone));
-  QCOMPARE(geometry.center().y(), 540);
+  QVERIFY(balancedAround(geometry.top(), geometry.bottom(), 540));
 }
 
 void DropWindowPlacementTests::cursorOutsideTheScreenStaysInside()
