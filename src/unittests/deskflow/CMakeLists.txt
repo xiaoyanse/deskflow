@@ -59,6 +59,30 @@ create_test(
   SOURCE FileSenderTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
 )
+
+create_test(
+  NAME FileReceiverTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE FileReceiverTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
+  NAME FileReceiverWindowTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE FileReceiverWindowTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
+  NAME FileTransferWorkerTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs} Qt6::Core
+  SOURCE FileTransferWorkerTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
 create_test(
   NAME IKeyStateTests
   DEPENDS app

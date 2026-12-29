@@ -46,6 +46,10 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   filetransfer/FileSender.h
   filetransfer/FileSettings.cpp
   filetransfer/FileSettings.h
+  filetransfer/FileReceiver.cpp
+  filetransfer/FileReceiver.h
+  filetransfer/FileTransferWorker.cpp
+  filetransfer/FileTransferWorker.h
   Computer.cpp
   Computer.h
   DeskflowException.cpp
