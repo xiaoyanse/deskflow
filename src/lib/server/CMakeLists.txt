@@ -44,6 +44,7 @@ add_library(server STATIC
   PrimaryClient.h
   Server.cpp
   Server.h
+  ServerPause.cpp
   ServerUpstream.cpp
 )
 
