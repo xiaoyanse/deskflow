@@ -80,3 +80,11 @@ create_test(
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
 )
 target_sources(ServerEdgeHitTests1 PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
+create_test(
+  NAME ServerEdgeHitTests2
+  DEPENDS server
+  LIBS app arch base io mt net platform ${extra_libs}
+  SOURCE ServerEdgeHitTests2.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(ServerEdgeHitTests2 PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
