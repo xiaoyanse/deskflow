@@ -14,6 +14,9 @@
 
 namespace deskflow::gui::ipc {
 
+// How long a server that rejected the handshake for a version mismatch gets to shut down.
+constexpr int kRejectedTimeoutMs = 5000;
+
 IpcClient::IpcClient(QObject *parent, const QString &socketName, const QString &typeName)
     : QObject(parent),
       m_socket{new QLocalSocket(this)},
@@ -95,7 +98,7 @@ void IpcClient::handleDisconnected()
   }
 
   qDebug().noquote() << QStringLiteral("%1 ipc client disconnected from server").arg(m_typeName);
-  const auto wasConnected = m_state == State::Connected;
+  const auto wasConnected = m_state == State::Connected || m_state == State::Rejected;
   m_state = State::Unconnected;
 
   if (wasConnected) {
@@ -111,7 +114,7 @@ void IpcClient::handleErrorOccurred()
 
   qWarning().noquote() << QStringLiteral("%1 ipc client error: %2").arg(m_typeName, m_socket->errorString());
 
-  if (m_state == State::Connected) {
+  if (m_state == State::Connected || m_state == State::Rejected) {
     disconnectFromServer();
     Q_EMIT connectionFailed();
   }
@@ -146,6 +149,12 @@ void IpcClient::handleReadyRead()
       return;
     }
 
+    if (m_state == State::Rejected) {
+      qWarning().noquote(
+      ) << QStringLiteral("%1 ipc client ignores message after version mismatch: %2").arg(m_typeName, message);
+      continue;
+    }
+
     processCommand(parts.at(0), parts);
   }
 
@@ -170,8 +179,7 @@ void IpcClient::handleHandshakeMessage(const QStringList &parts)
     const auto serverVersion = parts.size() >= 2 ? parts.at(1) : QStringLiteral("unknown");
     qWarning().noquote(
     ) << QStringLiteral("%1 ipc version mismatch (client: %2, server: %3)").arg(m_typeName, versionId, serverVersion);
-    m_state = State::Connected;
-    Q_EMIT versionMismatch();
+    handleHandshakeRejection();
     return;
   }
 
@@ -200,6 +208,29 @@ void IpcClient::handleConnectionFailure()
   QTimer::singleShot(500, this, &IpcClient::attemptConnection);
 }
 
+void IpcClient::handleHandshakeRejection()
+{
+  m_state = State::Rejected;
+  // The mismatch is reported while the socket is open, so that the server can be asked to stop.
+  Q_EMIT versionMismatch();
+
+  // The server is expected to close; if it does not, give up rather than wait forever.
+  const auto rejection = ++m_rejections;
+  QTimer::singleShot(kRejectedTimeoutMs, this, [this, rejection]() { handleRejectionTimeout(rejection); });
+}
+
+void IpcClient::handleRejectionTimeout(int rejection)
+{
+  // A later handshake may have been rejected since this timer was started.
+  if (m_state != State::Rejected || rejection != m_rejections) {
+    return;
+  }
+
+  qWarning().noquote() << QStringLiteral("%1 ipc server with version mismatch did not shut down").arg(m_typeName);
+  disconnectFromServer();
+  Q_EMIT connectionFailed();
+}
+
 void IpcClient::handleConnectionSuccess()
 {
   const auto versionId = QStringLiteral("%1+%2").arg(kVersion, kVersionGitSha);
@@ -214,6 +245,21 @@ void IpcClient::sendMessage(const QString &message)
     return;
   }
 
+  writeMessage(message);
+}
+
+void IpcClient::sendControlMessage(const QString &message)
+{
+  if (m_state != State::Connected && m_state != State::Rejected) {
+    qWarning().noquote() << QStringLiteral("%1 cannot send command, ipc client not connected").arg(m_typeName);
+    return;
+  }
+
+  writeMessage(message);
+}
+
+void IpcClient::writeMessage(const QString &message)
+{
   m_socket->write(message.toUtf8() + "\n");
   qDebug().noquote() << QStringLiteral("%1 ipc client sent message: %2").arg(m_typeName, message);
 }

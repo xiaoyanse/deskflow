@@ -17,9 +17,16 @@ CoreIpcClient::CoreIpcClient(QObject *parent) : IpcClient(parent, kCoreIpcName, 
   // do nothing
 }
 
+CoreIpcClient::CoreIpcClient(QObject *parent, const QString &socketName)
+    : IpcClient(parent, socketName, QStringLiteral("core"))
+{
+  // do nothing
+}
+
 void CoreIpcClient::sendStop()
 {
-  sendMessage(QStringLiteral("stop"));
+  // Also sent while a handshake is rejected for a version mismatch, to ask that server to stop.
+  sendControlMessage(QStringLiteral("stop"));
 }
 
 void CoreIpcClient::sendFileSettings(const payload::FileSettings &settings)

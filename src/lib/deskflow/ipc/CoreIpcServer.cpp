@@ -23,6 +23,13 @@ CoreIpcServer::CoreIpcServer(QObject *parent) : IpcServer(parent, kCoreIpcName, 
   s_instance = this;
 }
 
+CoreIpcServer::CoreIpcServer(QObject *parent, const QString &socketName)
+    : IpcServer(parent, socketName, QStringLiteral("core"))
+{
+  assert(s_instance == nullptr);
+  s_instance = this;
+}
+
 CoreIpcServer &CoreIpcServer::instance()
 {
   assert(s_instance != nullptr);

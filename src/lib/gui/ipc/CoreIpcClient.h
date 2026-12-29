@@ -22,6 +22,8 @@ class CoreIpcClient : public IpcClient
 
 public:
   explicit CoreIpcClient(QObject *parent = nullptr);
+  // Tests use a pipe name of their own so that a running core cannot answer them.
+  explicit CoreIpcClient(QObject *parent, const QString &socketName);
 
   void sendStop();
   void sendFileSettings(const payload::FileSettings &settings);
