@@ -14,6 +14,7 @@
 #include "deskflow/ProtocolTypes.h"
 #include "deskflow/ProtocolUtil.h"
 #include "io/IStream.h"
+#include "net/ReplayStream.h"
 #include "server/ClientProxy1_0.h"
 #include "server/ClientProxy1_1.h"
 #include "server/ClientProxy1_10.h"
@@ -26,6 +27,20 @@
 #include "server/ClientProxy1_8.h"
 #include "server/ClientProxy1_9.h"
 #include "server/Server.h"
+
+namespace {
+
+//! Whether initProxy() has a proxy for the version
+/*!
+Must be changed together with the switch in initProxy(): a version that is
+missing here gets no replay filter.
+*/
+bool hasProxyFor(int major, int minor)
+{
+  return major == 1 && minor >= 0 && minor <= 10;
+}
+
+} // namespace
 
 //
 // ClientProxyUnknown
@@ -232,6 +247,14 @@ void ClientProxyUnknown::handleData()
     removeHandlers();
 
     // create client proxy for highest version supported by the client
+    // From here on a message may arrive in parts: the proxy reads through a
+    // replay filter, which takes the stream over and is taken over by the
+    // proxy. The filter cannot give the stream back, so it is not put on for
+    // a version that gets no proxy: that failure is reported through the
+    // stream the listener knows, as before.
+    if (hasProxyFor(major, minor)) {
+      m_stream = new ReplayStream(m_events, m_stream);
+    }
     initProxy(name, major, minor);
 
     // the proxy is created and now proxy now owns the stream

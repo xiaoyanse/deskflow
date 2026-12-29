@@ -13,6 +13,7 @@
 #include "deskflow/DeskflowException.h"
 #include "deskflow/ProtocolUtil.h"
 #include "io/IStream.h"
+#include "net/ReplayStream.h"
 
 #include <cstring>
 
@@ -112,19 +113,31 @@ void ClientProxy1_0::setHeartbeatRate(double, double alarm)
 
 void ClientProxy1_0::handleData()
 {
-  // handle messages until there are no more.  first read message code.
-  uint8_t code[4];
-  uint32_t n = getStream()->read(code, 4);
-  while (n != 0) {
-    // verify we got an entire code
-    if (n != 4) {
-      LOG_ERR("incomplete message from \"%s\": %d bytes", getName().c_str(), n);
-      disconnect();
-      return;
-    }
+  // Only a proxy created by the unknown proxy reads through a replay filter;
+  // a bare stream answers a short read as it always did.
+  auto *replay = dynamic_cast<ReplayStream *>(getStream());
+  // Every round that is replayed takes at least one more byte from the
+  // wrapped stream, so the bytes waiting now bound the rounds.
+  uint32_t rounds = replay != nullptr ? replay->getSize() + 1 : 0;
 
-    // parse message
+  uint8_t code[4];
+  bool draining = false;
+  while (true) {
     try {
+      // handle messages until there are no more.  first read message code.
+      const uint32_t n = getStream()->read(code, 4);
+      if (n == 0) {
+        break;
+      }
+
+      // verify we got an entire code
+      if (n != 4) {
+        LOG_ERR("incomplete message from \"%s\": %d bytes", getName().c_str(), n);
+        disconnect();
+        return;
+      }
+
+      // parse message
       LOG_VERBOSE("msg from \"%s\": %c%c%c%c", getName().c_str(), code[0], code[1], code[2], code[3]);
       if (!(this->*m_parser)(code)) {
         LOG(
@@ -133,17 +146,37 @@ void ClientProxy1_0::handleData()
         );
         // not possible to determine message boundaries
         // read the whole stream to discard unkonwn data
-        while (getStream()->read(nullptr, 4))
-          ;
+        draining = true;
+        while (getStream()->read(nullptr, 4)) {
+        }
+        draining = false;
+        if (replay != nullptr) {
+          replay->discardMessage();
+        }
+      }
+      if (replay != nullptr) {
+        replay->endMessage();
       }
     } catch (const BadClientException &e) {
       LOG_ERR("protocol error from client \"%s\": %s", getName().c_str(), e.what());
       disconnect();
       return;
+    } catch (const MessageIncompleteException &e) {
+      if (replay == nullptr || !e.canResume()) {
+        LOG_ERR("protocol error from client \"%s\": %s", getName().c_str(), e.what());
+        disconnect();
+        return;
+      }
+      // data drained after an unknown code is not a message to parse again
+      if (draining) {
+        replay->discardMessage();
+      }
+      // the rest of the message is behind what was read so far: parse again at
+      // once; otherwise wait for the next input ready event
+      if (--rounds == 0 || !replay->hasNewInput()) {
+        break;
+      }
     }
-
-    // next message
-    n = getStream()->read(code, 4);
   }
 
   // restart heartbeat timer
