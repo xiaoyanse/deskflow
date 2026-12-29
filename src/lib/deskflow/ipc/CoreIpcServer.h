@@ -8,6 +8,7 @@
 
 #include "IpcServer.h"
 #include "common/IpcPayload.h"
+#include "deskflow/filetransfer/FileSettings.h"
 
 #include <QObject>
 #include <QSet>
@@ -28,13 +29,13 @@ public:
   static CoreIpcServer &instance();
 
   // Settings are all off until a handshaken client sends fileSettings.
-  const payload::FileSettings &fileSettings() const
+  const filetransfer::FileSettings &fileSettings() const
   {
     return m_fileSettings;
   }
 
 Q_SIGNALS:
-  void fileSettingsReceived(const payload::FileSettings &settings);
+  void fileSettingsReceived(const filetransfer::FileSettings &settings);
   void fileSendRequested(const payload::FileSend &file);
   void fileCancelRequested(quint32 id);
   void fileTargetsRequested();
@@ -45,7 +46,7 @@ private:
   void processCommand(QLocalSocket *clientSocket, const QString &command, const QStringList &parts) override;
   bool rejectBeforeHandshake(QLocalSocket *clientSocket, const QString &command);
 
-  payload::FileSettings m_fileSettings;
+  filetransfer::FileSettings m_fileSettings;
 };
 
 } // namespace deskflow::core::ipc

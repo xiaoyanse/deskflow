@@ -73,12 +73,20 @@ void CoreIpcServer::processCommand(QLocalSocket *clientSocket, const QString &co
       LOG_WARN("core ipc server got invalid fileSettings payload");
       return;
     }
-    LOG_DEBUG(
-        "core ipc server got fileSettings (enabled: %d, maxSizeMb: %d)", settings->enabled ? 1 : 0,
-        static_cast<int>(settings->maxSizeMb)
-    );
-    m_fileSettings = *settings;
-    Q_EMIT fileSettingsReceived(*settings);
+    // The pushed payload fills the value type; fields it does not carry
+    // (windowAutoHideSeconds) keep their single-source defaults.
+    filetransfer::FileSettings next;
+    next.enabled = settings->enabled;
+    next.receiveDir = settings->receiveDir;
+    next.askBeforeReceive = settings->askBeforeReceive;
+    next.maxSizeMb = static_cast<int>(settings->maxSizeMb);
+    if (!filetransfer::isValidMaxSizeMb(settings->maxSizeMb) || !next.isValid()) {
+      LOG_WARN("core ipc server got out-of-range fileSettings payload");
+      return;
+    }
+    LOG_DEBUG("core ipc server got fileSettings (enabled: %d, maxSizeMb: %d)", next.enabled ? 1 : 0, next.maxSizeMb);
+    m_fileSettings = next;
+    Q_EMIT fileSettingsReceived(m_fileSettings);
     return;
   }
 
