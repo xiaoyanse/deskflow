@@ -18,10 +18,15 @@
 #include <QHideEvent>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMimeData>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QScreen>
 #include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace deskflow::gui {
 
@@ -253,7 +258,7 @@ void DropWindow::updateProgress(const QString &text, qint64 transferred, qint64 
 
   if (size > 0) {
     m_progress->setRange(0, 100);
-    m_progress->setValue(static_cast<int>(qBound<qint64>(0, transferred * 100 / size, 100)));
+    m_progress->setValue(static_cast<int>(std::clamp<qint64>(transferred * 100 / size, qint64(0), qint64(100))));
   } else {
     m_progress->setRange(0, 0);
   }
