@@ -6,7 +6,10 @@ runs:
 
   steps:
     - run: |
-        echo "DESKFLOW_VERSION=$(git describe --long | sed 's/-/./g;s/v//g'  | grep -o '^[0-9]*.[0-9]*.[0-9]*.[0-9]*')">> $GITHUB_ENV
+        # Fork version comes from CMakeLists.txt and FORK_RELEASE, not from git tags
+        major=$(sed -n 's/^set(DESKFLOW_VERSION_MAJOR \([0-9]\+\))$/\1/p' CMakeLists.txt)
+        minor=$(sed -n 's/^set(DESKFLOW_VERSION_MINOR \([0-9]\+\))$/\1/p' CMakeLists.txt)
+        echo "DESKFLOW_VERSION=${major}.${minor}.$(tr -d '[:space:]' < FORK_RELEASE)"> $GITHUB_ENV
         if [[ "$GITHUB_REF" == *"tags/v"* ]]; then
           echo "DESKFLOW_PACKAGE_VERSION=$(echo $GITHUB_REF | sed 's,refs/tags/v,,g')">> $GITHUB_ENV
         else

@@ -84,18 +84,34 @@ git push origin dev
 ### Releases
 
 Release tags must start with `v` (that is what triggers the release
-pipeline) and carry the suffix `-fork.<n>` to stay distinguishable from
-official tags:
+pipeline) and carry the fork version (see [Fork versioning](#fork-versioning)).
+The third number is always 100 or higher, so fork tags never collide with
+official ones:
 
 ```sh
-git tag v<official-version>-fork.<n> dev     # example: v1.27.0-fork.1
+git tag v<upstream-major>.<upstream-minor>.<fork-release> dev   # example: v1.27.100
 ```
 
 Pushing such a tag runs the upstream `Continuous Integration` pipeline,
 which builds all platform installers and automatically creates a formal
 Release (auto-generated notes, marked as latest, with all packages and
-checksums). Installers are named `deskflow-<version>-fork.<n>-...`, so they
+checksums). Installers are named `deskflow-<fork-version>-...`, so they
 never collide with official ones.
+
+### Fork versioning
+
+The fork version is `<major>.<minor>.<fork-release>`, set at configure
+time in the root `CMakeLists.txt`; upstream git tags play no part.
+- `<major>.<minor>` is the upstream version the code is based on (the
+  `DESKFLOW_VERSION_MAJOR` / `DESKFLOW_VERSION_MINOR` fallbacks). When a sync
+  raises them, the fork version follows automatically.
+- `<fork-release>` is the number in the `FORK_RELEASE` file at the
+  repository root, starting at 100 (0-99 stay reserved for upstream patch
+  releases). To make a fork release, put the next number in `FORK_RELEASE`,
+  then tag with that same version. The file does not exist upstream, so
+  syncing never conflicts on it.
+- The build commit hash is still embedded (`kVersionGitSha`) and shown next
+  to the version; it is empty when building from an export without `.git`.
 
 ### Continuous integration
 

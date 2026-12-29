@@ -45,7 +45,18 @@ set(DESKFLOW_VERSION_MINOR 27)
 set(DESKFLOW_VERSION_PATCH 0)
 set(DESKFLOW_VERSION_TWEAK 0)
 
-# Get the version from git if it's a git repository
+# Fork version: <upstream major>.<upstream minor>.<fork release number>.
+# Major and minor are the upstream fallbacks above; the fork release number is
+# kept in its own file so that syncing upstream never conflicts on it.
+# Upstream git tags are not used (see MAINTENANCE.md).
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/FORK_RELEASE DESKFLOW_FORK_RELEASE)
+string(STRIP "${DESKFLOW_FORK_RELEASE}" DESKFLOW_VERSION_PATCH)
+if(NOT DESKFLOW_VERSION_PATCH MATCHES "^[0-9]+$")
+  message(FATAL_ERROR "FORK_RELEASE must contain a number, got: \"${DESKFLOW_FORK_RELEASE}\"")
+endif()
+unset(DESKFLOW_FORK_RELEASE)
+
+# Get the build commit from git if it's a git repository
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/.git)
   find_package(Git)
   if(GIT_FOUND)
@@ -55,29 +66,6 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/.git)
       OUTPUT_VARIABLE GIT_SHA_SHORT
       ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE
     )
-    execute_process(
-      COMMAND ${GIT_EXECUTABLE} describe --long --match v* --always
-      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-      OUTPUT_VARIABLE GITREV
-      ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE
-    )
-    string(FIND "${GITREV}" "v" isRev)
-    if(NOT ${isRev} EQUAL -1)
-      string(REGEX MATCH [0-9]+ MAJOR ${GITREV})
-      string(REGEX MATCH \\.[0-9]+ MINOR ${GITREV})
-      string(REPLACE "." "" MINOR "${MINOR}")
-      string(REGEX MATCH [0-9]+\- PATCH ${GITREV})
-      string(REPLACE "-" "" PATCH "${PATCH}")
-      string(REGEX MATCH \-[0-9]+\- TWEAK ${GITREV})
-      string(REPLACE "-" "" TWEAK "${TWEAK}")
-      set(DESKFLOW_VERSION_MAJOR ${MAJOR})
-      set(DESKFLOW_VERSION_MINOR ${MINOR})
-      set(DESKFLOW_VERSION_PATCH ${PATCH})
-      set(DESKFLOW_VERSION_TWEAK ${TWEAK})
-    else()
-      set(DESKFLOW_VERSION_TWEAK "9999")
-    endif()
-    unset(GITREV)
   endif()
 endif()
 
@@ -92,7 +80,7 @@ endif()
 #Define our project
 project(
   deskflow
-  VERSION "${DESKFLOW_VERSION_MAJOR}.${DESKFLOW_VERSION_MINOR}.${DESKFLOW_VERSION_PATCH}.${DESKFLOW_VERSION_TWEAK}"
+  VERSION "${DESKFLOW_VERSION_MAJOR}.${DESKFLOW_VERSION_MINOR}.${DESKFLOW_VERSION_PATCH}"
   DESCRIPTION "Keyboard and mouse sharing utility"
   HOMEPAGE_URL "https://deskflow.org"
   LANGUAGES C CXX
@@ -110,6 +98,12 @@ unset(DESKFLOW_VERSION_MAJOR)
 unset(DESKFLOW_VERSION_MINOR)
 unset(DESKFLOW_VERSION_PATCH)
 unset(DESKFLOW_VERSION_TWEAK)
+
+# Shown in the GUI and CLI banners; the commit is appended when known
+set(DESKFLOW_DISPLAY_VERSION "${CMAKE_PROJECT_VERSION}")
+if(GIT_SHA_SHORT)
+  string(APPEND DESKFLOW_DISPLAY_VERSION " (${GIT_SHA_SHORT})")
+endif()
 
 message(STATUS "Building ${CMAKE_PROJECT_NAME}-${CMAKE_PROJECT_VERSION}")
 
