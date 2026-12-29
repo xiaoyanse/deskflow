@@ -143,3 +143,21 @@ create_test(
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
 )
 target_sources(ServerInjectionTests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
+
+create_test(
+  NAME ClientProxy1_10Tests
+  DEPENDS server
+  LIBS app arch base io mt net platform ${extra_libs}
+  SOURCE ClientProxy1_10Tests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(ClientProxy1_10Tests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
+
+create_test(
+  NAME ClientProxy1_10SplitArrivalTests
+  DEPENDS server
+  LIBS app arch base io mt net platform ${extra_libs}
+  SOURCE ClientProxy1_10SplitArrivalTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(ClientProxy1_10SplitArrivalTests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)

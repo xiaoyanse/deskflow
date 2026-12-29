@@ -12,6 +12,7 @@
 #include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "client/ServerProxy.h"
+#include "client/ServerProxy1_10.h"
 #include "client/ServerProxy1_7.h"
 #include "client/ServerProxy1_8.h"
 #include "client/ServerProxy1_9.h"
@@ -28,6 +29,7 @@
 #include "deskflow/ipc/CoreIpc.h"
 #include "net/IDataSocket.h"
 #include "net/ISocketFactory.h"
+#include "net/ReplayStream.h"
 #include "net/SecureSocket.h"
 #include "net/TCPSocket.h"
 
@@ -495,6 +497,12 @@ bool Client::setupComputer(int16_t protocolMinor)
 
   m_ready = false;
 
+  // from the hello on, a message that arrived in part is parsed again rather
+  // than taken for a broken connection.  The filter owns the stream from here
+  // and takes its handlers over, so the connection follows the new target.
+  m_stream = new ReplayStream(m_events, m_stream);
+  setupConnection();
+
   // only 1.6 and later have a proxy: the clipboard, mouse wheel and key message formats
   // differ below that, and nothing older (synergy 1.4 and earlier) still needs supporting.
   // a version with no case is refused by the hello handler.
@@ -510,6 +518,9 @@ bool Client::setupComputer(int16_t protocolMinor)
     break;
   case 9:
     m_server = new ServerProxy1_9(this, m_stream, m_events);
+    break;
+  case 10:
+    m_server = new ServerProxy1_10(this, m_stream, m_events);
     break;
   default:
     break;

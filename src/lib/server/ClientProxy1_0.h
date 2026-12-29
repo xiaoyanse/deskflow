@@ -55,6 +55,18 @@ public:
   std::string getSecureInputApp() const override;
   void secureInputNotification(const std::string &app) const override;
 
+  //! Record the protocol version the peer negotiated in its hello
+  void setPeerVersion(int16_t minor);
+
+  //! The minor version of the peer; kPeerVersionUnknown until its hello
+  int16_t peerMinorVersion() const
+  {
+    return m_peerMinorVersion;
+  }
+
+  //! Value of peerMinorVersion() before the hello has been read
+  static constexpr int16_t kPeerVersionUnknown = -1;
+
 protected:
   virtual bool parseHandshakeMessage(const uint8_t *code);
   virtual bool parseMessage(const uint8_t *code);
@@ -96,6 +108,7 @@ private:
   using MessageParser = bool (ClientProxy1_0::*)(const uint8_t *);
 
   ClientInfo m_info;
+  int16_t m_peerMinorVersion = kPeerVersionUnknown;
   double m_heartbeatAlarm;
   EventQueueTimer *m_heartbeatTimer = nullptr;
   MessageParser m_parser = &ClientProxy1_0::parseHandshakeMessage;

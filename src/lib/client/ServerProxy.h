@@ -21,6 +21,8 @@ namespace deskflow {
 class IStream;
 }
 class IEventQueue;
+class MessageIncompleteException;
+class ReplayStream;
 
 //! Proxy for server implementing protocol version 1.6
 /*!
@@ -80,6 +82,14 @@ private:
   // if compressing mouse motion then send the last motion now
   void flushCompressedMouse();
 
+  // reads the code of the next message; false when there is none to parse
+  // now, whether the stream ran empty between messages or the connection ends
+  bool readMessageCode(uint8_t *code);
+  // reads an unknown message to its end so the next one can be found
+  void discardUnknownMessage();
+  // a message stopped half way: true to parse it again at once
+  bool resumeMessage(const MessageIncompleteException &error);
+
   void sendInfo(const ClientInfo &);
 
   void resetKeepAliveAlarm();
@@ -118,6 +128,7 @@ private:
 
   Client *m_client = nullptr;
   deskflow::IStream *m_stream = nullptr;
+  ReplayStream *m_replay = nullptr;
 
   uint32_t m_seqNum = 0;
 

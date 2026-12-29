@@ -10,6 +10,7 @@
 #include "base/IEventQueue.h"
 #include "client/Client.h"
 #include "client/ServerProxy.h"
+#include "client/ServerProxy1_10.h"
 #include "client/ServerProxy1_8.h"
 #include "client/ServerProxy1_9.h"
 #include "deskflow/AppUtil.h"
@@ -639,23 +640,20 @@ void ServerProxyTests::setupComputer_selectsProxyByMinorVersion()
   {
     TestHarness harness;
     // normally set while connecting; the client deletes it on teardown, so
-    // hand it back before the harness stream is destroyed
-    harness.client.m_stream = &harness.stream;
+    // it is the client's to free and not the harness stream
+    harness.client.m_stream = new FakeStream;
 
     QVERIFY(harness.client.setupComputer(kProtocolMinorVersion));
-    QVERIFY(dynamic_cast<ServerProxy1_9 *>(harness.client.m_server) != nullptr);
-
-    harness.client.m_stream = nullptr;
+    QVERIFY(dynamic_cast<ServerProxy1_10 *>(harness.client.m_server) != nullptr);
   }
   {
     TestHarness harness;
-    harness.client.m_stream = &harness.stream;
+    // as above
+    harness.client.m_stream = new FakeStream;
 
     QVERIFY(harness.client.setupComputer(8));
     QVERIFY(dynamic_cast<ServerProxy1_8 *>(harness.client.m_server) != nullptr);
     QVERIFY(dynamic_cast<ServerProxy1_9 *>(harness.client.m_server) == nullptr);
-
-    harness.client.m_stream = nullptr;
   }
 }
 

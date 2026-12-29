@@ -43,7 +43,7 @@ public:
     }
 
     auto &front = m_queue.front();
-    const size_t take = std::min(static_cast<size_t>(n), front.size());
+    const size_t take = (std::min)(static_cast<size_t>(n), front.size());
     if (buffer != nullptr) {
       std::memcpy(buffer, front.data(), take);
     }
@@ -89,7 +89,7 @@ public:
     for (const auto &chunk : m_queue) {
       total += chunk.size();
     }
-    return static_cast<uint32_t>(std::min<size_t>(total, UINT32_MAX));
+    return static_cast<uint32_t>((std::min<size_t>)(total, UINT32_MAX));
   }
 
 private:

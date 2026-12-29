@@ -75,23 +75,24 @@ public:
           client(&events, "stub", NetworkAddress(), factory, &computer)
     {
       // normally set while connecting; ~Client deletes the stream it was
-      // given, so the destructor hands the fake one back before teardown
-      client.m_stream = &stream;
+      // given, behind the replay filter it wraps it in
+      client.m_stream = stream;
       QVERIFY(client.setupComputer(kProtocolMinorVersion));
 
       // the server answers the hello with its options, which completes the
       // handshake and switches the proxy to the message parser
-      stream.push(std::string(kMsgDSetOptions, 4) + std::string("\x00\x00\x00\x00", 4));
-      QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, stream.getEventTarget())));
+      stream->push(std::string(kMsgDSetOptions, 4) + std::string("\x00\x00\x00\x00", 4));
+      QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, client.m_stream->getEventTarget())));
     }
 
-    ~TestHarness()
+    //! The stream the client reads: the fake one behind the replay filter.
+    deskflow::IStream *connection() const
     {
-      client.m_stream = nullptr;
+      return client.m_stream;
     }
 
     FakeEventQueue events;
-    FakeStream stream;
+    FakeStream *stream = new FakeStream;
     FakePlatform *platform;
     deskflow::Computer computer;
     StubSocketFactory *factory;
@@ -122,9 +123,9 @@ namespace {
 //! parsed server message is answered with a no-op by the proxy.
 void pushUctl(ClientEdgeSendTests::TestHarness &harness, uint8_t mode)
 {
-  harness.stream.push(std::string(kMsgULocalMode, 4) + std::string(1, static_cast<char>(mode)));
-  QVERIFY(harness.events.dispatchEvent(Event(EventTypes::StreamInputReady, harness.stream.getEventTarget())));
-  QCOMPARE(harness.stream.takeWritten(), QByteArray("CNOP"));
+  harness.stream->push(std::string(kMsgULocalMode, 4) + std::string(1, static_cast<char>(mode)));
+  QVERIFY(harness.events.dispatchEvent(Event(EventTypes::StreamInputReady, harness.connection()->getEventTarget())));
+  QCOMPARE(harness.stream->takeWritten(), QByteArray("CNOP"));
 }
 
 //! Deliver a LocalEdgeHit event from the platform computer.
@@ -193,29 +194,29 @@ void ClientEdgeSendTests::sendRule_enterStayLeaveReenter_expectedSequence()
 
   // entering the zone sends one hit
   postEdgeHit(harness, Direction::Left, 0, 300);
-  QCOMPARE(harness.stream.takeWritten(), uedg(1, 0, 300));
+  QCOMPARE(harness.stream->takeWritten(), uedg(1, 0, 300));
 
   // staying inside sends nothing (until the resend timer fires)
   postEdgeHit(harness, Direction::Left, 0, 310);
-  QVERIFY(harness.stream.takeWritten().isEmpty());
+  QVERIFY(harness.stream->takeWritten().isEmpty());
 
   // leaving sends one hit without a side
   postEdgeHit(harness, Direction::NoDirection, 5, 300);
-  QCOMPARE(harness.stream.takeWritten(), uedg(0, 5, 300));
+  QCOMPARE(harness.stream->takeWritten(), uedg(0, 5, 300));
 
   // nothing further is sent after the leave
   harness.events.advance(2.0);
-  QVERIFY(harness.stream.takeWritten().isEmpty());
+  QVERIFY(harness.stream->takeWritten().isEmpty());
 
   // re-entering after the leave reports a new hit at once
   postEdgeHit(harness, Direction::Left, 0, 320);
-  QCOMPARE(harness.stream.takeWritten(), uedg(1, 0, 320));
+  QCOMPARE(harness.stream->takeWritten(), uedg(1, 0, 320));
 
   // and still suppresses repeated hits while inside
   postEdgeHit(harness, Direction::Left, 0, 330);
-  QVERIFY(harness.stream.takeWritten().isEmpty());
+  QVERIFY(harness.stream->takeWritten().isEmpty());
   harness.events.advance(0.1);
-  QCOMPARE(harness.stream.takeWritten(), uedg(1, 0, 330));
+  QCOMPARE(harness.stream->takeWritten(), uedg(1, 0, 330));
 }
 
 void ClientEdgeSendTests::sendRule_fastPhaseThenBackoff()
@@ -224,33 +225,33 @@ void ClientEdgeSendTests::sendRule_fastPhaseThenBackoff()
   pushUctl(harness, 0); // watch
 
   postEdgeHit(harness, Direction::Right, 1919, 500);
-  QCOMPARE(harness.stream.takeWritten(), uedg(2, 1919, 500));
+  QCOMPARE(harness.stream->takeWritten(), uedg(2, 1919, 500));
 
   // every 100 ms for the first second
   for (int i = 1; i <= 10; ++i) {
     harness.events.advance(0.1);
-    QCOMPARE(harness.stream.takeWritten(), uedg(2, 1919, 500));
+    QCOMPARE(harness.stream->takeWritten(), uedg(2, 1919, 500));
   }
 
   // then back off: 200, 400, 800, 1600, 2000 ms and stay at 2000
   harness.events.advance(0.1); // nothing before the next interval ends
-  QVERIFY(harness.stream.takeWritten().isEmpty());
+  QVERIFY(harness.stream->takeWritten().isEmpty());
   harness.events.advance(0.1);
-  QCOMPARE(harness.stream.takeWritten(), uedg(2, 1919, 500));
+  QCOMPARE(harness.stream->takeWritten(), uedg(2, 1919, 500));
   harness.events.advance(0.4);
-  QCOMPARE(harness.stream.takeWritten(), uedg(2, 1919, 500));
+  QCOMPARE(harness.stream->takeWritten(), uedg(2, 1919, 500));
   harness.events.advance(0.8);
-  QCOMPARE(harness.stream.takeWritten(), uedg(2, 1919, 500));
+  QCOMPARE(harness.stream->takeWritten(), uedg(2, 1919, 500));
   harness.events.advance(1.6);
-  QCOMPARE(harness.stream.takeWritten(), uedg(2, 1919, 500));
+  QCOMPARE(harness.stream->takeWritten(), uedg(2, 1919, 500));
   harness.events.advance(2.0);
-  QCOMPARE(harness.stream.takeWritten(), uedg(2, 1919, 500));
+  QCOMPARE(harness.stream->takeWritten(), uedg(2, 1919, 500));
   harness.events.advance(2.0);
-  QCOMPARE(harness.stream.takeWritten(), uedg(2, 1919, 500));
+  QCOMPARE(harness.stream->takeWritten(), uedg(2, 1919, 500));
 
   // no interval has elapsed fully since the last resend
   harness.events.advance(1.9);
-  QVERIFY(harness.stream.takeWritten().isEmpty());
+  QVERIFY(harness.stream->takeWritten().isEmpty());
 }
 
 void ClientEdgeSendTests::sendRule_nothingOutsideWatch()
@@ -262,23 +263,23 @@ void ClientEdgeSendTests::sendRule_nothingOutsideWatch()
   postEdgeHit(harness, Direction::Left, 0, 300);
   postEdgeHit(harness, Direction::NoDirection, 0, 300);
   harness.events.advance(1.0);
-  QVERIFY(harness.stream.takeWritten().isEmpty());
+  QVERIFY(harness.stream->takeWritten().isEmpty());
 
   // relay mode does not report hits either
   pushUctl(harness, 1);
   postEdgeHit(harness, Direction::Left, 0, 300);
   postEdgeHit(harness, Direction::NoDirection, 0, 300);
   harness.events.advance(1.0);
-  QVERIFY(harness.stream.takeWritten().isEmpty());
+  QVERIFY(harness.stream->takeWritten().isEmpty());
 
   // back to watch: a leave without a hit is not reported
   pushUctl(harness, 0);
   postEdgeHit(harness, Direction::NoDirection, 0, 300);
-  QVERIFY(harness.stream.takeWritten().isEmpty());
+  QVERIFY(harness.stream->takeWritten().isEmpty());
 
   // but a hit is
   postEdgeHit(harness, Direction::Left, 0, 300);
-  QCOMPARE(harness.stream.takeWritten(), uedg(1, 0, 300));
+  QCOMPARE(harness.stream->takeWritten(), uedg(1, 0, 300));
 }
 
 void ClientEdgeSendTests::d2_backToWatch_releasesAllKeysOnce()
@@ -318,14 +319,14 @@ void ClientEdgeSendTests::relay_forwardsEachInputAsUpstreamMessage()
   postKeyEvent(harness, EventTypes::KeyStateKeyDown, 0x61, 0x04, 0x1e, 1);
   postButtonEvent(harness, EventTypes::PrimaryComputerButtonDown, 4);
   postMotionEvent(harness, 1, 2);
-  QVERIFY(harness.stream.takeWritten().isEmpty());
+  QVERIFY(harness.stream->takeWritten().isEmpty());
 
   pushUctl(harness, 0); // watch: hits only, no input forwarding
   postKeyEvent(harness, EventTypes::KeyStateKeyDown, 0x61, 0x04, 0x1e, 1);
   postButtonEvent(harness, EventTypes::PrimaryComputerButtonDown, 4);
   postMotionEvent(harness, 1, 2);
   postWheelEvent(harness, 1, 2);
-  QVERIFY(harness.stream.takeWritten().isEmpty());
+  QVERIFY(harness.stream->takeWritten().isEmpty());
 
   pushUctl(harness, 1); // relay: every input event becomes one message
   postKeyEvent(harness, EventTypes::KeyStateKeyDown, 0x61, 0x04, 0x1e, 1);
@@ -344,12 +345,12 @@ void ClientEdgeSendTests::relay_forwardsEachInputAsUpstreamMessage()
       QByteArray("UMBU") + QByteArray(1, '\x04') +                                                // button up
       QByteArray("UMVR") + u16be(0x0102) + u16be(0x0304) +                                        // relative move
       QByteArray("UMWL") + u16be(0x0102) + u16be(0x0304);                                         // wheel
-  QCOMPARE(harness.stream.takeWritten(), expected);
+  QCOMPARE(harness.stream->takeWritten(), expected);
 
   // leaving relay mode stops the forwarding again
   pushUctl(harness, 0);
   postKeyEvent(harness, EventTypes::KeyStateKeyDown, 0x61, 0x04, 0x1e, 1);
-  QVERIFY(harness.stream.takeWritten().isEmpty());
+  QVERIFY(harness.stream->takeWritten().isEmpty());
 }
 
 void ClientEdgeSendTests::returnToWatch_placesCursorInsideRememberedHit_onEachSide()
@@ -372,7 +373,7 @@ void ClientEdgeSendTests::returnToWatch_placesCursorInsideRememberedHit_onEachSi
     TestHarness harness;
     pushUctl(harness, 0); // watch
     postEdgeHit(harness, side.direction, side.hitX, side.hitY);
-    QVERIFY(!harness.stream.takeWritten().isEmpty());
+    QVERIFY(!harness.stream->takeWritten().isEmpty());
     pushUctl(harness, 1); // relay: the cursor leaves this computer
     pushUctl(harness, 0); // back to watch: the cursor goes to the last hit
 
@@ -394,7 +395,7 @@ void ClientEdgeSendTests::returnToWatch_cinnPositionWins()
   TestHarness harness;
   pushUctl(harness, 0); // watch
   postEdgeHit(harness, Direction::Top, 800, 0);
-  QVERIFY(!harness.stream.takeWritten().isEmpty());
+  QVERIFY(!harness.stream->takeWritten().isEmpty());
   pushUctl(harness, 1); // relay
   pushUctl(harness, 0); // back to watch: placed one pixel inside the hit
   QCOMPARE(harness.platform->cursorMoves().size(), static_cast<size_t>(1));
