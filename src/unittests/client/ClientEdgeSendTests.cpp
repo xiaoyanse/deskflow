@@ -6,7 +6,9 @@
 
 #include "ClientTestFakes.h"
 
+#include "arch/Arch.h"
 #include "base/Event.h"
+#include "base/Log.h"
 #include "client/Client.h"
 #include "deskflow/Computer.h"
 #include "deskflow/ProtocolTypes.h"
@@ -104,6 +106,13 @@ private Q_SLOTS:
   void relay_forwardsEachInputAsUpstreamMessage();
   void returnToWatch_placesCursorInsideRememberedHit_onEachSide();
   void returnToWatch_cinnPositionWins();
+
+private:
+  // One of each per test program: the queue needs the arch layer, and the
+  // input module reads the keyboard language through the app util.  Declared
+  // before the slots, so the log and arch outlive every harness.
+  Arch m_arch;
+  Log m_log;
 };
 
 namespace {
@@ -172,6 +181,7 @@ void postWheelEvent(ClientEdgeSendTests::TestHarness &harness, int32_t xDelta, i
 
 void ClientEdgeSendTests::initTestCase()
 {
+  m_arch.init();
   (void)testAppUtil();
 }
 
