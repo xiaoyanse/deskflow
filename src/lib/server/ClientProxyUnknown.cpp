@@ -16,6 +16,7 @@
 #include "io/IStream.h"
 #include "server/ClientProxy1_0.h"
 #include "server/ClientProxy1_1.h"
+#include "server/ClientProxy1_10.h"
 #include "server/ClientProxy1_2.h"
 #include "server/ClientProxy1_3.h"
 #include "server/ClientProxy1_4.h"
@@ -182,6 +183,10 @@ void ClientProxyUnknown::initProxy(const std::string &name, int major, int minor
       m_proxy = new ClientProxy1_9(name, m_stream, m_server, m_events);
       break;
 
+    case 10:
+      m_proxy = new ClientProxy1_10(name, m_stream, m_server, m_events);
+      break;
+
     default:
       break;
     }
@@ -191,6 +196,9 @@ void ClientProxyUnknown::initProxy(const std::string &name, int major, int minor
   if (m_proxy == nullptr) {
     throw IncompatibleClientException(major, minor);
   }
+
+  // every proxy derives from the 1.0 proxy, which keeps the version
+  static_cast<ClientProxy1_0 *>(m_proxy)->setPeerVersion(static_cast<int16_t>(minor));
 }
 
 void ClientProxyUnknown::handleData()

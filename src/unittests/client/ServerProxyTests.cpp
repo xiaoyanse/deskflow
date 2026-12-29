@@ -10,6 +10,7 @@
 #include "base/IEventQueue.h"
 #include "client/Client.h"
 #include "client/ServerProxy.h"
+#include "client/ServerProxy1_10.h"
 #include "client/ServerProxy1_8.h"
 #include "client/ServerProxy1_9.h"
 #include "deskflow/AppUtil.h"
@@ -643,7 +644,7 @@ void ServerProxyTests::setupComputer_selectsProxyByMinorVersion()
     harness.client.m_stream = &harness.stream;
 
     QVERIFY(harness.client.setupComputer(kProtocolMinorVersion));
-    QVERIFY(dynamic_cast<ServerProxy1_9 *>(harness.client.m_server) != nullptr);
+    QVERIFY(dynamic_cast<ServerProxy1_10 *>(harness.client.m_server) != nullptr);
 
     harness.client.m_stream = nullptr;
   }

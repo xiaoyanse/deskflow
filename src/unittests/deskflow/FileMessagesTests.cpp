@@ -10,13 +10,17 @@
 
 #include "base/Log.h"
 #include "deskflow/DeskflowException.h"
+#include "deskflow/ProtocolTypes.h"
 #include "io/IOException.h"
 
 #include <QTest>
 
 #include <QString>
 
+#include <array>
 #include <functional>
+#include <utility>
+#include <vector>
 
 using deskflow::filetransfer::decode;
 using deskflow::filetransfer::DigestBytes;
@@ -31,8 +35,12 @@ using deskflow::filetransfer::FileOfferMsg;
 using deskflow::filetransfer::FileQueryMsg;
 using deskflow::filetransfer::FileResultMsg;
 using deskflow::filetransfer::joinFileSize;
+using deskflow::filetransfer::BadFileMessageException;
 using deskflow::filetransfer::MaxChunkBytes;
 using deskflow::filetransfer::MaxFileNameBytes;
+using deskflow::filetransfer::MaxListCount;
+using deskflow::filetransfer::MaxListNameBytes;
+using deskflow::filetransfer::MaxSkippedListBytes;
 using deskflow::filetransfer::splitFileSize;
 using deskflow::filetransfer::SwitchPauseMsg;
 using deskflow::filetransfer::WindowUpdateMsg;
@@ -100,6 +108,24 @@ std::string word(uint32_t value)
 }
 
 /**
+ * @brief payload returns a message without its four byte code, as it follows
+ * another message on the stream.
+ */
+template <typename Msg> std::string payload(const Msg &msg)
+{
+  LoopStream stream;
+  encode(stream, msg);
+  stream.consume(4);
+  std::string bytes;
+  std::string chunk(256, '\0');
+  for (uint32_t taken = stream.read(chunk.data(), static_cast<uint32_t>(chunk.size())); taken > 0;
+       taken = stream.read(chunk.data(), static_cast<uint32_t>(chunk.size()))) {
+    bytes.append(chunk.data(), taken);
+  }
+  return bytes;
+}
+
+/**
  * @brief expectThrows runs what and fails the test unless it throws Ex.
  * The exception assertion macro of Qt Test is deprecated by Qt 6.12 and this
  * build treats warnings as errors, so the check is written out here instead.
@@ -109,6 +135,25 @@ template <typename Ex> void expectThrows(const std::function<void()> &what, cons
   try {
     what();
   } catch (const Ex &) {
+    return;
+  } catch (...) {
+    QFAIL(qPrintable(QString("exception of another type thrown by %1").arg(expression)));
+  }
+  QFAIL(qPrintable(QString("no exception thrown by %1").arg(expression)));
+}
+
+/**
+ * @brief expectRefusedAtOnce runs what and fails the test unless it throws
+ * BadClientException of a type other than BadFileMessageException, which means
+ * nothing was read for the bad field.
+ */
+void expectRefusedAtOnce(const std::function<void()> &what, const char *expression)
+{
+  try {
+    what();
+  } catch (const BadFileMessageException &) {
+    QFAIL(qPrintable(QString("the message was consumed after a hard limit by %1").arg(expression)));
+  } catch (const BadClientException &) {
     return;
   } catch (...) {
     QFAIL(qPrintable(QString("exception of another type thrown by %1").arg(expression)));
@@ -148,6 +193,8 @@ private Q_SLOTS:
   void fileDataEnd_digestWrongLength_throwsBadClient();
   void fileResult_roundTrip();
   void fileResult_nameOverLimit_throwsBadClient();
+  void overLimit_consumedToMessageEnd_nextMessageDecodes();
+  void hardLimit_refusedWhereItStands_nothingRead();
 
 private:
   // ProtocolUtil logs on every read and write and needs the log to exist.
@@ -625,6 +672,86 @@ void FileMessagesTests::fileResult_nameOverLimit_throwsBadClient()
   FileResultMsg result;
   expectThrows<BadClientException>([&] { decode(stream, result); }, "decode(stream, result)");
   QVERIFY(result.fileName.empty());
+}
+
+void FileMessagesTests::overLimit_consumedToMessageEnd_nextMessageDecodes()
+{
+  FileDataEndMsg shortDigest;
+  shortDigest.digest.assign(DigestBytes - 1, 0xa5);
+  const auto check = [](auto bad, const char *label) {
+    const auto following = payload(FileAcceptMsg{7, 1, 16});
+    LoopStream stream;
+    stream.push(payload(bad));
+    stream.push(following);
+
+    decltype(bad) discarded;
+    expectThrows<BadFileMessageException>([&] { decode(stream, discarded); }, label);
+    QCOMPARE(stream.getSize(), static_cast<uint32_t>(following.size()));
+    FileAcceptMsg received;
+    decode(stream, received);
+    QCOMPARE(received.transferId, 7U);
+    QCOMPARE(received.result, uint8_t{1});
+    QCOMPARE(received.credit, uint16_t{16});
+    QCOMPARE(stream.getSize(), 0U);
+  };
+  check(FileOfferMsg{7, 1, 2, std::string(MaxFileNameBytes + 1, 'x')}, "offered name");
+  check(FileResultMsg{7, 0, std::string(MaxFileNameBytes + 1, 'x')}, "final name");
+  check(FileChunkMsg{7, 1, std::string(MaxChunkBytes + 1, 'x')}, "chunk body");
+  check(FileListMsg{MaxListCount + 1, 0, std::vector<std::string>(MaxListCount + 1, "peer")}, "list count");
+  const std::string oversized(MaxListNameBytes + 1, 'x');
+  check(FileListMsg{2, 0, {oversized, "peer"}}, "first list name");
+  check(FileListMsg{3, 0, {"peer", oversized, "tail"}}, "middle list name");
+  check(shortDigest, "digest length");
+
+  LoopStream truncated;
+  auto incomplete = payload(FileListMsg{2, 0, {oversized, "tail"}});
+  incomplete.pop_back();
+  truncated.push(incomplete);
+  FileListMsg list;
+  expectRefusedAtOnce([&] { decode(truncated, list); }, "truncated file list after an oversized name");
+}
+
+void FileMessagesTests::hardLimit_refusedWhereItStands_nothingRead()
+{
+  const FileAcceptMsg next{7, 2, 0};
+  const auto following = static_cast<uint32_t>(payload(next).size());
+  {
+    // an offered name claims more than the protocol tools ever read
+    LoopStream stream;
+    stream.push(std::string(12, '\0') + word(PROTOCOL_MAX_STRING_LENGTH + 1));
+    stream.push(payload(next));
+
+    FileOfferMsg offer;
+    expectRefusedAtOnce([&] { decode(stream, offer); }, "decode(stream, offer)");
+    QCOMPARE(offer.fileName, std::string());
+    QCOMPARE(stream.getSize(), following);
+  }
+  {
+    // a list count over the limit whose first name claims more than that
+    LoopStream stream;
+    stream.push(word(MaxListCount + 1).substr(2) + std::string(1, '\0') + word(PROTOCOL_MAX_STRING_LENGTH + 1));
+    stream.push(payload(next));
+
+    FileListMsg list;
+    expectRefusedAtOnce([&] { decode(stream, list); }, "decode(stream, list)");
+    QCOMPARE(list.names, std::vector<std::string>());
+    QCOMPARE(stream.getSize(), following);
+  }
+  {
+    // the skipped names of a list would take more than MaxSkippedListBytes
+    LoopStream stream;
+    stream.push(word(MaxListCount + 1).substr(2) + std::string(1, '\0'));
+    for (int i = 0; i < 2; ++i) {
+      const std::string name(MaxSkippedListBytes / 2 + 1, 'x');
+      stream.push(word(static_cast<uint32_t>(name.size())) + name);
+    }
+    stream.push(payload(next));
+
+    FileListMsg list;
+    expectRefusedAtOnce([&] { decode(stream, list); }, "decode(stream, list)");
+    // the first name was skipped, the second was refused by its length prefix
+    QCOMPARE(stream.getSize(), following + MaxSkippedListBytes / 2 + 1);
+  }
 }
 
 QTEST_MAIN(FileMessagesTests)

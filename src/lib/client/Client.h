@@ -28,6 +28,7 @@ class Computer;
 }
 class ServerProxy;
 class ServerProxy1_9;
+class ServerProxy1_10;
 
 // full definition in deskflow/IPlatformComputer.h
 enum class LocalMode : std::uint8_t;
@@ -237,6 +238,7 @@ private:
   // the client tests reach the stream and the proxy setup directly
   friend class ServerProxyTests;
   friend class ClientEdgeSendTests;
+  friend class ServerProxy1_10Tests;
 
   // local input and edge hits sent upstream (protocol 1.9 and later)
   UpstreamInput m_upstreamInput;

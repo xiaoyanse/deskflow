@@ -51,6 +51,11 @@ ClientProxy1_0::~ClientProxy1_0()
   removeHandlers();
 }
 
+void ClientProxy1_0::setPeerVersion(int16_t minor)
+{
+  m_peerMinorVersion = minor;
+}
+
 void ClientProxy1_0::disconnect()
 {
   removeHandlers();

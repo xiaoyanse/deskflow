@@ -12,6 +12,7 @@
 #include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "client/ServerProxy.h"
+#include "client/ServerProxy1_10.h"
 #include "client/ServerProxy1_7.h"
 #include "client/ServerProxy1_8.h"
 #include "client/ServerProxy1_9.h"
@@ -510,6 +511,9 @@ bool Client::setupComputer(int16_t protocolMinor)
     break;
   case 9:
     m_server = new ServerProxy1_9(this, m_stream, m_events);
+    break;
+  case 10:
+    m_server = new ServerProxy1_10(this, m_stream, m_events);
     break;
   default:
     break;

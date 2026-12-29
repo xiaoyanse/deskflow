@@ -7,9 +7,11 @@
 #include "deskflow/filetransfer/FileMessages.h"
 
 #include "deskflow/DeskflowException.h"
+#include "deskflow/ProtocolTypes.h"
 #include "deskflow/ProtocolUtil.h"
 #include "io/IOException.h"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 
@@ -64,20 +66,85 @@ void readExact(deskflow::IStream &stream, std::string &buffer, uint32_t size)
 }
 
 /**
+ * @brief be32 reads a four byte value in network byte order.
+ */
+uint32_t be32(const std::string &bytes)
+{
+  return static_cast<uint32_t>(static_cast<uint8_t>(bytes[0])) << 24 |
+         static_cast<uint32_t>(static_cast<uint8_t>(bytes[1])) << 16 |
+         static_cast<uint32_t>(static_cast<uint8_t>(bytes[2])) << 8 | static_cast<uint8_t>(bytes[3]);
+}
+
+/**
+ * @brief readHeader reads four bytes; false if the input ends first.
+ */
+bool readHeader(deskflow::IStream &stream, std::string &bytes, uint32_t size)
+{
+  try {
+    readExact(stream, bytes, size);
+  } catch (const IOEndOfStreamException &) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * @brief skip discards size bytes; false if the input ends first.
+ */
+bool skip(deskflow::IStream &stream, uint32_t size)
+{
+  char buffer[4096];
+  while (size > 0) {
+    const uint32_t n = stream.read(buffer, std::min(size, static_cast<uint32_t>(sizeof(buffer))));
+    if (n == 0) {
+      return false;
+    }
+    size -= n;
+  }
+  return true;
+}
+
+void discard(deskflow::IStream &stream, uint32_t length, const char *what)
+{
+  if (length > PROTOCOL_MAX_STRING_LENGTH || !skip(stream, length)) {
+    throw BadClientException(what);
+  }
+}
+
+void refuseOverlong(deskflow::IStream &stream, uint32_t length, const char *what)
+{
+  discard(stream, length, what);
+  throw BadFileMessageException(what);
+}
+
+uint32_t readListNameLength(deskflow::IStream &stream, uint32_t &budget)
+{
+  constexpr uint32_t prefixSize = 4;
+  std::string prefix;
+  if (budget < prefixSize || !readHeader(stream, prefix, prefixSize)) {
+    throw BadClientException("Incomplete or over-budget file list");
+  }
+  budget -= prefixSize;
+  const uint32_t length = be32(prefix);
+  if (length > PROTOCOL_MAX_STRING_LENGTH || length > budget) {
+    throw BadClientException("File list exceeds limit");
+  }
+  budget -= length;
+  return length;
+}
+
+/**
  * @brief readShortString reads the length prefix and then the bytes of a string
- * whose length has a limit, refusing an overlong one before any byte is read.
+ * whose length has a limit, refusing an overlong one after it has been consumed.
  * The protocol tools have no such check, so the length is read directly.
  */
 void readShortString(deskflow::IStream &stream, std::string &text, uint32_t limit, const char *what)
 {
   std::string prefix;
   readExact(stream, prefix, 4);
-  const auto length = static_cast<uint32_t>(static_cast<uint8_t>(prefix[0])) << 24 |
-                      static_cast<uint32_t>(static_cast<uint8_t>(prefix[1])) << 16 |
-                      static_cast<uint32_t>(static_cast<uint8_t>(prefix[2])) << 8 |
-                      static_cast<uint32_t>(static_cast<uint8_t>(prefix[3]));
+  const uint32_t length = be32(prefix);
   if (length > limit) {
-    throw BadClientException(what);
+    refuseOverlong(stream, length, what);
   }
 
   readExact(stream, text, length);
@@ -134,16 +201,25 @@ void decode(deskflow::IStream &stream, FileListMsg &msg)
   const bool ok = ProtocolUtil::readf(&stream, payload(kMsgFFileList), &msg.count, &msg.edgeMask);
   requireRead(ok);
 
-  if (msg.count > MaxListCount) {
-    throw BadClientException("File list count exceeds limit");
-  }
-
+  bool invalid = msg.count > MaxListCount;
+  uint32_t budget = MaxSkippedListBytes;
   msg.names.clear();
-  msg.names.reserve(msg.count);
+  if (!invalid) {
+    msg.names.reserve(msg.count);
+  }
   for (uint32_t i = 0; i < msg.count; ++i) {
-    std::string name;
-    readShortString(stream, name, MaxListNameBytes, "File list name exceeds limit");
-    msg.names.push_back(std::move(name));
+    const uint32_t length = readListNameLength(stream, budget);
+    invalid = invalid || length > MaxListNameBytes;
+    if (invalid) {
+      discard(stream, length, "Incomplete file list name");
+    } else {
+      std::string name;
+      readExact(stream, name, length);
+      msg.names.push_back(std::move(name));
+    }
+  }
+  if (invalid) {
+    throw BadFileMessageException("File list count or name exceeds limit");
   }
 }
 
@@ -194,7 +270,7 @@ void decode(deskflow::IStream &stream, FileChunkMsg &msg)
   requireRead(ok);
 
   if (bodyLength > MaxChunkBytes) {
-    throw BadClientException("Chunk body exceeds limit");
+    refuseOverlong(stream, bodyLength, "Chunk body exceeds limit");
   }
 
   readExact(stream, msg.data, bodyLength);
@@ -224,7 +300,7 @@ void decode(deskflow::IStream &stream, FileDataEndMsg &msg)
   requireRead(ok);
 
   if (msg.digest.size() != DigestBytes) {
-    throw BadClientException("Digest length is wrong");
+    throw BadFileMessageException("Digest length is wrong");
   }
 }
 

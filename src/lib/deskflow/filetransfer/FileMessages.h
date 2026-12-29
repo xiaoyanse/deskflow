@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "deskflow/DeskflowException.h"
 #include "io/IStream.h"
 
 #include <cstdint>
@@ -130,6 +131,23 @@ struct FileCancelMsg
 };
 
 /**
+ * @brief MaxSkippedListBytes bounds the list names and their length prefixes.
+ */
+constexpr uint32_t MaxSkippedListBytes = 1024 * 1024;
+
+/**
+ * @brief BadFileMessageException marks a message that broke a limit of the
+ * protocol and has been consumed to its end: the stream is where the next
+ * message starts, so the caller drops the message and goes on. A
+ * BadClientException of any other type leaves the stream unusable.
+ */
+class BadFileMessageException : public BadClientException
+{
+public:
+  using BadClientException::BadClientException;
+};
+
+/**
  * @brief MaxChunkBytes is the highest byte length of a chunk body.
  */
 constexpr uint32_t MaxChunkBytes = 8192;
@@ -220,14 +238,13 @@ void encode(deskflow::IStream &stream, const FileResultMsg &msg);
  *
  * The caller has already read the four byte code and matched it, so the stream
  * must be positioned at the first payload byte; decode never reads the code.
- * A payload that ends early throws IOEndOfStreamException and leaves the
- * struct partly filled. A file list that breaks a limit is a bad message and
- * throws BadClientException without reading further: a count above
- * MaxListCount, a list name longer than MaxListNameBytes, or an offered file
- * name longer than MaxFileNameBytes. A chunk body longer than MaxChunkBytes,
- * a digest that is not DigestBytes bytes, or a final name longer than
- * MaxFileNameBytes is a bad message too. Other strings are read as the
- * protocol tools do, without a length check. Strings are raw UTF-8 bytes.
+ * A payload that ends early throws IOEndOfStreamException or BadClientException.
+ * A payload that breaks a business limit throws BadFileMessageException only
+ * after it has been consumed to its end. This includes limits on the list
+ * count, list and file name lengths, chunk length, and digest length. A length
+ * above PROTOCOL_MAX_STRING_LENGTH or beyond the remaining list budget is
+ * rejected with BadClientException before reading the offending body. Strings
+ * are raw UTF-8 bytes.
  */
 /**
  * decode(FileOfferMsg) reads the file name itself so that its length is checked
