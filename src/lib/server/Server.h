@@ -17,6 +17,7 @@
 #include "deskflow/KeyTypes.h"
 #include "deskflow/MouseTypes.h"
 #include "server/Config.h"
+#include "server/EdgeSwitchArbiter.h"
 
 #include <climits>
 #include <map>
@@ -321,6 +322,9 @@ private:
   // given client.  corners have the given size.
   uint32_t getCorner(const BaseClientProxy *, int32_t x, int32_t y, int32_t size) const;
 
+  // true iff the cursor computer has a locked corner at x,y
+  bool isCornerLocked(const BaseClientProxy *computer, int32_t x, int32_t y) const;
+
   // stop relative mouse moves
   void stopRelativeMoves();
 
@@ -360,6 +364,11 @@ private:
   void onMouseDown(ButtonID);
   void onMouseUp(ButtonID);
   bool onMouseMovePrimary(int32_t x, int32_t y);
+
+  // local motion of the server while the cursor is on another computer:
+  // judges the edge only and leaves the cursor position record alone
+  bool onPrimaryEdgeWhileAway(int32_t x, int32_t y);
+
   void onMouseMoveSecondary(int32_t dx, int32_t dy);
   void onMouseWheel(int32_t xDelta, int32_t yDelta);
 
@@ -385,6 +394,60 @@ private:
 
   // force the cursor off of \p client
   void forceLeaveClient(const BaseClientProxy *client);
+
+  // bidirectional control: edge hits
+  //@{
+
+  // true for the server and for a connected client of protocol 1.9
+  bool isConnectedEdgeSource(BaseClientProxy *source) const;
+
+  // true while a repeated hit of \p source must be ignored, so that the
+  // computer which just took control cannot take it back again.  Only a
+  // controller with an entry record counts: the server forwarding control has
+  // none, so its own edge hit is still accepted
+  bool isEdgeSourceControlling(BaseClientProxy *source) const;
+
+  // the hit lies on a side and inside the shape of \p source, grown by the
+  // jump zone
+  bool isEdgeHitValid(const BaseClientProxy *source, Direction direction, int32_t x, int32_t y) const;
+
+  // the neighbour of a hit, and where the cursor lands on it.  nullptr when
+  // no connected computer is on that side
+  BaseClientProxy *
+  mapEdgeHit(BaseClientProxy *source, Direction direction, int32_t x, int32_t y, int32_t &nx, int32_t &ny);
+
+  // asks the slot of \p source: switch now, wait for the delay, or nothing
+  void decideEdgeHit(BaseClientProxy *source, Direction direction, int32_t x, int32_t y);
+
+  // starts or moves the delay timer of a waiting source
+  void startEdgeWait(BaseClientProxy *source, Direction direction, int32_t x, int32_t y);
+
+  void cancelEdgeWait(const std::string &name);
+
+  // the source left the jump zone: ends its delay, keeps the double tap armed
+  void onEdgeLeft(BaseClientProxy *source);
+
+  // the delay timer of one source fired
+  void handleEdgeWaitTimeout(const Event &event);
+
+  // the hit is accepted: \p source becomes the controller and the cursor
+  // moves straight to \p neighbour
+  void
+  startControlFromEdge(BaseClientProxy *source, Direction direction, BaseClientProxy *neighbour, int32_t x, int32_t y);
+
+  // drops the arbiter slot and the delay of a client that is removed
+  void forgetEdgeSource(BaseClientProxy *client);
+
+  // gives every secondary back to watch mode and ends the session
+  void endControl();
+
+  // puts the server in the local mode that matches cursor and controller
+  void settlePrimary();
+
+  // hands the switch delay and the double tap window to the arbiter
+  void syncEdgeArbiter();
+
+  //@}
 
 private:
   class ClipboardInfo
@@ -498,4 +561,31 @@ private:
   bool m_defaultLockToComputerState = false;
   bool m_disableLockToComputer = false;
   bool m_enableClipboard = true;
+
+  // The delay timer of one edge hit source and the hit it waits for
+  struct EdgeWait
+  {
+    EventQueueTimer *timer = nullptr;
+    Direction side = Direction::NoDirection;
+    int32_t x = 0;
+    int32_t y = 0;
+  };
+
+  // How the controller entered the cursor computer.  Empty without a session
+  struct EntryRecord
+  {
+    BaseClientProxy *computer = nullptr;
+    Direction side = Direction::NoDirection;
+  };
+
+  bool m_bidirectionalControl = false;
+  deskflow::server::EdgeSwitchArbiter m_arbiter;
+
+  // by source name; also the event target of every delay timer
+  std::map<std::string, EdgeWait> m_edgeWaits;
+
+  // the computer whose edge hit started the session; the server while it
+  // forwards control, none after endControl()
+  BaseClientProxy *m_controller = nullptr;
+  EntryRecord m_entry;
 };
