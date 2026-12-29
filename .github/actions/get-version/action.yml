@@ -9,10 +9,12 @@ runs:
         # Fork version comes from CMakeLists.txt and FORK_RELEASE, not from git tags
         major=$(sed -n 's/^set(DESKFLOW_VERSION_MAJOR \([0-9]\+\))$/\1/p' CMakeLists.txt)
         minor=$(sed -n 's/^set(DESKFLOW_VERSION_MINOR \([0-9]\+\))$/\1/p' CMakeLists.txt)
-        echo "DESKFLOW_VERSION=${major}.${minor}.$(tr -d '[:space:]' < FORK_RELEASE)"> $GITHUB_ENV
+        fork_release=$(tr -d '[:space:]' < FORK_RELEASE)
+        echo "DESKFLOW_VERSION=${major}.${minor}.${fork_release}"> $GITHUB_ENV
         if [[ "$GITHUB_REF" == *"tags/v"* ]]; then
           echo "DESKFLOW_PACKAGE_VERSION=$(echo $GITHUB_REF | sed 's,refs/tags/v,,g')">> $GITHUB_ENV
         else
-          echo "DESKFLOW_PACKAGE_VERSION=continuous">> $GITHUB_ENV
+          short_sha=$(git rev-parse --short=7 HEAD)
+          echo "DESKFLOW_PACKAGE_VERSION=${major}.${minor}.${fork_release}-preview.${short_sha}">> $GITHUB_ENV
         fi
       shell: bash
