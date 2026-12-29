@@ -60,6 +60,14 @@ create_test(
   SOURCE FileReceiverTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
 )
+
+create_test(
+  NAME FileReceiverWindowTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE FileReceiverWindowTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
 create_test(
   NAME IKeyStateTests
   DEPENDS app

@@ -100,7 +100,7 @@ void FileReceiver::fail(uint8_t status)
   emit(FileResultMsg{m_transferId, status, std::string()});
 }
 
-void FileReceiver::onOffer(const FileOfferMsg &msg)
+void FileReceiver::onOffer(const FileOfferMsg &msg, double now)
 {
   if (msg.transferId == 0) {
     return;
@@ -119,6 +119,12 @@ void FileReceiver::onOffer(const FileOfferMsg &msg)
   m_declaredBytes = joinFileSize(msg.sizeHigh, msg.sizeLow);
   m_receivedBytes = 0;
   m_receivedChunks = 0;
+  m_credit = DefaultCredit;
+  m_ceiling = DefaultCredit;
+  m_lastNow = now;
+  m_lastChunkTime = now;
+  m_lastWindowSent = now;
+  m_zeroCreditTotal = 0.0;
   m_finalName.clear();
   m_hash.reset();
   m_state = ReceiverState::Idle;
@@ -132,9 +138,15 @@ void FileReceiver::onOffer(const FileOfferMsg &msg)
   emit(FileAcceptMsg{msg.transferId, AnswerAccept, DefaultCredit});
 }
 
-void FileReceiver::onChunk(const FileChunkMsg &msg)
+void FileReceiver::onChunk(const FileChunkMsg &msg, double now)
 {
   if (m_state != ReceiverState::Receiving || msg.transferId != m_transferId) {
+    return;
+  }
+
+  if (msg.chunkIndex != m_receivedChunks || msg.chunkIndex >= m_ceiling) {
+    // A chunk beyond the window that was in force when it was sent is
+    // discarded without an answer (design 4); so is one out of order.
     return;
   }
 
@@ -155,6 +167,9 @@ void FileReceiver::onChunk(const FileChunkMsg &msg)
   m_receivedBytes += msg.data.size();
   emit(FileAckMsg{m_transferId, msg.chunkIndex});
   ++m_receivedChunks;
+  if (now >= 0.0) {
+    m_lastChunkTime = now;
+  }
 }
 
 void FileReceiver::onDataEnd(const FileDataEndMsg &msg)
@@ -212,6 +227,80 @@ void FileReceiver::onCancel(const FileCancelMsg &msg)
   emit(FileResultMsg{m_transferId, status, std::string()});
 }
 
+void FileReceiver::onWindowUpdate(const WindowUpdateMsg &msg, double now)
+{
+  if (m_state != ReceiverState::Receiving || msg.transferId != m_transferId) {
+    return;
+  }
+  applyCredit(msg.credit, now);
+}
+
+void FileReceiver::setCredit(uint16_t credit, double now)
+{
+  if (m_state != ReceiverState::Receiving || credit == m_credit) {
+    return;
+  }
+  emit(WindowUpdateMsg{m_transferId, credit});
+  if (credit == 0) {
+    // The heartbeat of the zero-credit state is anchored here (design 5).
+    m_lastWindowSent = now;
+  }
+  applyCredit(credit, now);
+}
+
+void FileReceiver::tick(double now)
+{
+  if (m_state != ReceiverState::Receiving) {
+    return;
+  }
+
+  accountTime(now);
+
+  if (m_credit == 0) {
+    // The idle timer is suspended while the receiver itself holds the
+    // credit; the seconds count toward the disk-stuck limit instead, and the
+    // zero-credit update is repeated so the sender's timer stays quiet
+    // (design 5).
+    if (m_zeroCreditTotal >= ZeroCreditStuckSeconds) {
+      fail(TransferResultDisk);
+      return;
+    }
+    if (now - m_lastWindowSent >= ZeroCreditHeartbeatSeconds) {
+      emit(WindowUpdateMsg{m_transferId, 0});
+      m_lastWindowSent = now;
+    }
+    return;
+  }
+
+  if (now - m_lastChunkTime >= ChunkIdleTimeoutSeconds) {
+    fail(TransferResultStalled);
+  }
+}
+
+void FileReceiver::applyCredit(uint16_t credit, double now)
+{
+  accountTime(now);
+  if (credit > m_credit) {
+    // Raising reopens the window from what has arrived; lowering keeps the
+    // ceiling, so the chunks already in flight stay writable (design 4).
+    m_ceiling = m_receivedChunks + credit;
+    // The idle timer restarts when the credit is raised again (design 5).
+    m_lastChunkTime = now;
+  }
+  m_credit = credit;
+}
+
+void FileReceiver::accountTime(double now)
+{
+  if (now > m_lastNow) {
+    if (m_credit == 0) {
+      // The zero-credit seconds count in total, across every lowering.
+      m_zeroCreditTotal += now - m_lastNow;
+    }
+    m_lastNow = now;
+  }
+}
+
 uint32_t FileReceiver::transferId() const
 {
   return m_transferId;
@@ -225,6 +314,11 @@ uint64_t FileReceiver::receivedBytes() const
 uint32_t FileReceiver::receivedChunks() const
 {
   return m_receivedChunks;
+}
+
+uint16_t FileReceiver::credit() const
+{
+  return m_credit;
 }
 
 ReceiverState FileReceiver::state() const
