@@ -79,11 +79,6 @@ private:
   int m_disconnects = 0;
 };
 
-//! Why the split arrival cases are expected to fail.
-constexpr const char *kSplitMessagePending = "a message split over two arrivals must not end the connection";
-//! Why a message beyond the replay limit is expected to end in nothing.
-constexpr const char *kOverLimitPending = "a message beyond the replay limit must end the connection";
-
 } // namespace
 
 class ServerProxySplitArrivalTests : public QObject
@@ -95,16 +90,6 @@ public:
   //! Nested, so it may reach the private stream and proxy setup of Client.
   struct Harness
   {
-    //! Keeps the stream alive past the client, unless the client deleted it
-    struct StreamHolder
-    {
-      FakeStream *value = new FakeStream;
-      ~StreamHolder()
-      {
-        delete value;
-      }
-    };
-
     explicit Harness(bool enabled)
         : platform(new FakePlatform(&events)), // ~Computer deletes the platform
           computer(platform, &events),
@@ -112,24 +97,24 @@ public:
           client(&events, "stub", NetworkAddress(), factory, &computer)
     {
       client.m_stream = stream;
-      // the handlers of a connected client, which the proxy is created after
-      client.setupConnection();
       QVERIFY(client.setupComputer(kProtocolMinorVersion));
+      // the client wrapped the stream and took it over
+      adopted = true;
       proxy()->setFileMessages(&received);
       proxy()->setFileTransferEnabled(enabled);
 
       // the server answers the hello with its options, which completes the
       // handshake and switches the proxy to the message parser
       stream->push(std::string(kMsgDSetOptions, 4) + toolMessage("%4i", 0));
-      QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, stream->getEventTarget())));
+      QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, connection()->getEventTarget())));
       stream->takeWritten();
     }
 
     ~Harness()
     {
-      // ~Client must not delete the stream: the holder outlives the client
-      if (client.m_stream == stream) {
-        client.m_stream = nullptr;
+      // the client owns the stream once it was wrapped
+      if (!adopted) {
+        delete stream;
       }
     }
 
@@ -143,7 +128,7 @@ public:
     void feed(const std::string &bytes)
     {
       stream->push(bytes);
-      QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, stream->getEventTarget())));
+      QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, connection()->getEventTarget())));
       written = stream->takeWritten();
     }
 
@@ -155,21 +140,24 @@ public:
       feed(bytes.substr(at));
     }
 
+    //! The stream the client reads: the fake one behind the replay filter.
+    deskflow::IStream *connection() const
+    {
+      return client.m_stream;
+    }
+
     //! The server is gone behind whatever half message it sent: the socket
     //! shuts its input and reports it, and the client gives the stream up.
     void peerCloses()
     {
-      stream->shutdownInput();
-      const bool handled = events.dispatchEvent(Event(EventTypes::StreamInputShutdown, stream->getEventTarget()));
-      // the client deleted the stream on the way
-      holder.value = nullptr;
-      QVERIFY(handled);
+      void *target = connection()->getEventTarget();
+      connection()->shutdownInput();
+      QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputShutdown, target)));
     }
 
-    // declared first, so it is destroyed after everything that knows the stream
-    StreamHolder holder;
+    bool adopted = false;
     DisconnectCountingQueue events;
-    FakeStream *stream = holder.value;
+    FakeStream *stream = new FakeStream;
     FakePlatform *platform;
     deskflow::Computer computer;
     StubSocketFactory *factory;
@@ -186,6 +174,8 @@ private Q_SLOTS:
   void mouseMoveBreaksInsideTheBody();
   void cutTailAndNextMessageArriveTogether();
   void messageOverTheByteLimit_endsTheConnection();
+  void messageOverTheTimeLimit_endsTheConnection();
+  void helloPath_installsTheReplayFilter();
   void peerClosesBehindHalfAMessage();
 
 private:
@@ -202,15 +192,11 @@ void ServerProxySplitArrivalTests::initTestCase()
   (void)testAppUtil();
 }
 
-// The split arrival cases stay expected to fail until the message framing of
-// the core streams is in place: half a message is read as a broken connection.
-
 void ServerProxySplitArrivalTests::chunkHeadAndBodyArriveSeparately()
 {
   Harness harness(true);
   const std::string chunk = message(FileChunkMsg{7, 3, std::string(8000, 'b')});
   harness.feed(chunk.substr(0, 14));
-  QEXPECT_FAIL("", kSplitMessagePending, Abort);
   QVERIFY2(harness.events.requests() == 0, "half a chunk is not a protocol error");
   harness.feed(chunk.substr(14));
   QCOMPARE(harness.received.received().size(), static_cast<size_t>(1));
@@ -223,7 +209,6 @@ void ServerProxySplitArrivalTests::noopCodeArrivesInTwoPieces()
 {
   Harness harness(true);
   harness.feed(std::string(kMsgCNoop, 1));
-  QEXPECT_FAIL("", kSplitMessagePending, Abort);
   QVERIFY2(harness.events.requests() == 0, "a code byte alone is not an incomplete message");
   harness.feed(std::string(kMsgCNoop + 1, 3));
   QCOMPARE(harness.written, replies(1));
@@ -235,7 +220,6 @@ void ServerProxySplitArrivalTests::fileListBreaksInsideAName()
   Harness harness(true);
   const std::string list = message(FileListMsg{2, 0x05, {"alpha", "beta"}});
   harness.feedSplit(list, list.find("alpha") + 2);
-  QEXPECT_FAIL("", kSplitMessagePending, Abort);
   QVERIFY2(harness.events.requests() == 0, "a file list is not a protocol error");
   QCOMPARE(harness.received.received().size(), static_cast<size_t>(1));
   QCOMPARE(harness.received.as<FileListMsg>(0).names, std::vector<std::string>({"alpha", "beta"}));
@@ -248,7 +232,6 @@ void ServerProxySplitArrivalTests::mouseMoveBreaksInsideTheBody()
   Harness harness(true);
   const std::string move = toolMessage(kMsgDMouseMove, static_cast<int16_t>(300), static_cast<int16_t>(400));
   harness.feedSplit(move, 5);
-  QEXPECT_FAIL("", kSplitMessagePending, Abort);
   QVERIFY2(harness.events.requests() == 0, "a mouse move is not a protocol error");
   QCOMPARE(harness.platform->cursorMoves().size(), static_cast<size_t>(1));
   QCOMPARE(harness.platform->cursorMoves().back(), std::make_pair(int32_t(300), int32_t(400)));
@@ -261,7 +244,6 @@ void ServerProxySplitArrivalTests::cutTailAndNextMessageArriveTogether()
   harness.feed(chunk.substr(0, 12));
   // the rest of the chunk and the message behind it are one arrival
   harness.feed(chunk.substr(12) + toolMessage(kMsgCNoop));
-  QEXPECT_FAIL("", kSplitMessagePending, Abort);
   QVERIFY2(harness.events.requests() == 0, "half a chunk is not a protocol error");
   QCOMPARE(harness.received.received().size(), static_cast<size_t>(1));
   QCOMPARE(harness.received.as<FileChunkMsg>(0).data, std::string("abcde"));
@@ -274,7 +256,6 @@ void ServerProxySplitArrivalTests::messageOverTheByteLimit_endsTheConnection()
   // an unknown code is drained to find the next message, and the drain runs
   // past what can be kept for one message
   harness.feed(std::string("ZZZZ") + std::string(ReplayStream::MaxMessageBytes + 8, 'x'));
-  QEXPECT_FAIL("", kOverLimitPending, Abort);
   QVERIFY2(harness.events.requests() > 0, "a message beyond the limit is a protocol error");
 }
 
@@ -288,6 +269,64 @@ void ServerProxySplitArrivalTests::peerClosesBehindHalfAMessage()
     harness.peerCloses();
     QCOMPARE(harness.events.disconnects(), 1);
   }
+}
+
+void ServerProxySplitArrivalTests::messageOverTheTimeLimit_endsTheConnection()
+{
+  // the limit is the real clock of the filter: nothing between the client and
+  // the stream takes a clock of its own, so this case waits it out
+  Harness harness(true);
+  const std::string chunk = message(FileChunkMsg{7, 3, "abcde"});
+  harness.feed(chunk.substr(0, 12));
+  QVERIFY2(harness.events.requests() == 0, "half a chunk is not a protocol error");
+  m_arch.sleep(ReplayStream::MessageTimeout + 0.5);
+  // one more byte is progress, but the limit is not extended by progress
+  harness.feed(chunk.substr(12, 1));
+  QVERIFY2(harness.events.requests() > 0, "a message over the time limit is a protocol error");
+}
+
+void ServerProxySplitArrivalTests::helloPath_installsTheReplayFilter()
+{
+  // the real order: the client connects, reads the hello, and only then
+  // wraps the stream and creates the proxy over it
+  FakeEventQueue events;
+  // ~Computer deletes the platform
+  auto *platform = new FakePlatform(&events);
+  deskflow::Computer computer(platform, &events);
+  // ~Client deletes the factory it was given
+  auto *factory = new StubSocketFactory();
+  Client client(&events, "stub", NetworkAddress(), factory, &computer);
+  // and the stream, once the hello made it wrap the stream
+  auto *stream = new FakeStream;
+  client.m_stream = stream;
+  client.setupConnection();
+
+  // "Barrier" is the default protocol name of the hello
+  const std::string hello =
+      toolMessage((std::string("Barrier") + kMsgHelloArgs).c_str(), kProtocolMajorVersion, static_cast<int16_t>(10));
+  stream->push(hello);
+  QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, client.m_stream->getEventTarget())));
+  QVERIFY2(dynamic_cast<ReplayStream *>(client.m_stream) != nullptr, "the stream is wrapped after the hello");
+  auto *proxy = dynamic_cast<ServerProxy1_10 *>(client.m_server);
+  QVERIFY(proxy != nullptr);
+  proxy->setFileTransferEnabled(true);
+  Messages received;
+  proxy->setFileMessages(&received);
+
+  // the handshake runs over the wrapped stream
+  stream->push(std::string(kMsgDSetOptions, 4) + toolMessage("%4i", 0));
+  QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, client.m_stream->getEventTarget())));
+  stream->takeWritten();
+
+  // and a message that arrives in two pieces comes out whole
+  const std::string chunk = message(FileChunkMsg{7, 3, std::string(8000, 'b')});
+  for (const std::string &part : {chunk.substr(0, 14), chunk.substr(14)}) {
+    stream->push(part);
+    QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, client.m_stream->getEventTarget())));
+  }
+  QCOMPARE(received.received().size(), static_cast<size_t>(1));
+  QCOMPARE(received.as<FileChunkMsg>(0).data, std::string(8000, 'b'));
+  QCOMPARE(QByteArray(stream->takeWritten()), QByteArray(kMsgCNoop, 4));
 }
 
 QTEST_MAIN(ServerProxySplitArrivalTests)

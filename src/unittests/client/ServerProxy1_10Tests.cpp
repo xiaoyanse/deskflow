@@ -79,8 +79,8 @@ public:
           client(&events, "stub", NetworkAddress(), factory, &computer)
     {
       // normally set while connecting; ~Client deletes the stream it was
-      // given, so the destructor hands the fake one back before teardown
-      client.m_stream = &stream;
+      // given
+      client.m_stream = stream;
       QVERIFY(client.setupComputer(kProtocolMinorVersion));
       QVERIFY(fileProxy(client) != nullptr);
       fileProxy(client)->setFileMessages(&received);
@@ -88,30 +88,26 @@ public:
 
       // the server answers the hello with its options, which completes the
       // handshake and switches the proxy to the message parser
-      stream.push(std::string(kMsgDSetOptions, 4) + toolMessage("%4i", 0));
-      QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, stream.getEventTarget())));
-      stream.takeWritten();
-    }
-
-    ~Harness()
-    {
-      client.m_stream = nullptr;
+      stream->push(std::string(kMsgDSetOptions, 4) + toolMessage("%4i", 0));
+      QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, client.m_stream->getEventTarget())));
+      stream->takeWritten();
     }
 
     //! Feeds \p bytes as one arrival; false if the event was not handled.
     //! What the client wrote is left in written.
     bool feed(const std::string &bytes)
     {
-      stream.push(bytes);
-      const bool handled = events.dispatchEvent(Event(EventTypes::StreamInputReady, stream.getEventTarget()));
-      written = stream.takeWritten();
+      stream->push(bytes);
+      const bool handled = events.dispatchEvent(Event(EventTypes::StreamInputReady, client.m_stream->getEventTarget()));
+      written = stream->takeWritten();
       return handled;
     }
 
     QByteArray written;
 
+    // the client owns it, alone or behind the replay filter
     FakeEventQueue events;
-    FakeStream stream;
+    FakeStream *stream = new FakeStream;
     FakePlatform *platform;
     deskflow::Computer computer;
     StubSocketFactory *factory;
@@ -267,7 +263,7 @@ void ServerProxy1_10Tests::sends_matchTheEncoder()
       proxy->sendFileResult(FileResultMsg{7, 0, "notes (1).txt"});
       break;
     }
-    const QByteArray written = harness.stream.takeWritten();
+    const QByteArray written = harness.stream->takeWritten();
     QVERIFY2(
         written == QByteArray(sample.bytes.data(), static_cast<qsizetype>(sample.bytes.size())),
         (std::string("sent bytes differ from the encoder for ") + sample.name).c_str()
@@ -282,7 +278,7 @@ void ServerProxy1_10Tests::sends_nothingChangesForOlderMessages()
   QVERIFY(harness.feed(toolMessage(kMsgULocalMode, static_cast<uint32_t>(0))));
   QCOMPARE(harness.written, replies(1));
   fileProxy(harness.client)->sendMouseDown(1);
-  QCOMPARE(harness.stream.takeWritten(), QByteArray(toolMessage(kMsgUMouseDown, static_cast<uint32_t>(1)).data(), 5));
+  QCOMPARE(harness.stream->takeWritten(), QByteArray(toolMessage(kMsgUMouseDown, static_cast<uint32_t>(1)).data(), 5));
 }
 
 void ServerProxy1_10Tests::helloMinor_negotiatesTheLowerVersion()
@@ -292,14 +288,14 @@ void ServerProxy1_10Tests::helloMinor_negotiatesTheLowerVersion()
     const int negotiated = std::min(serverMinor, static_cast<int>(kProtocolMinorVersion));
 
     FakeEventQueue events;
-    FakeStream stream;
+    auto *stream = new FakeStream;
     // ~Computer deletes the platform
     auto *platform = new FakePlatform(&events);
     deskflow::Computer computer(platform, &events);
     // ~Client deletes the factory it was given
     auto *factory = new StubSocketFactory();
     Client client(&events, "stub", NetworkAddress(), factory, &computer);
-    client.m_stream = &stream;
+    client.m_stream = stream;
     client.setupConnection();
 
     // the server greets with its version
@@ -307,8 +303,8 @@ void ServerProxy1_10Tests::helloMinor_negotiatesTheLowerVersion()
     const std::string hello = toolMessage(
         (std::string("Barrier") + kMsgHelloArgs).c_str(), kProtocolMajorVersion, static_cast<int16_t>(serverMinor)
     );
-    stream.push(hello);
-    QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, stream.getEventTarget())));
+    stream->push(hello);
+    QVERIFY(events.dispatchEvent(Event(EventTypes::StreamInputReady, client.m_stream->getEventTarget())));
 
     // 1.8 and 1.9 keep the classes they had; only 1.10 is the new one
     QVERIFY((dynamic_cast<ServerProxy1_10 *>(client.m_server) != nullptr) == (negotiated == 10));
@@ -316,7 +312,7 @@ void ServerProxy1_10Tests::helloMinor_negotiatesTheLowerVersion()
 
     // and the hello back reports that version
     WireStream back;
-    const QByteArray written = stream.takeWritten();
+    const QByteArray written = stream->takeWritten();
     back.push(std::string(written.constData(), static_cast<size_t>(written.size())));
     std::string protocol;
     int16_t major = 0;
@@ -326,10 +322,7 @@ void ServerProxy1_10Tests::helloMinor_negotiatesTheLowerVersion()
     QCOMPARE(major, kProtocolMajorVersion);
     QCOMPARE(minor, static_cast<int16_t>(negotiated));
     QCOMPARE(name, std::string("stub"));
-
-    client.m_stream = nullptr;
   }
 }
-
 QTEST_MAIN(ServerProxy1_10Tests)
 #include "ServerProxy1_10Tests.moc"

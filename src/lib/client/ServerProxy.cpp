@@ -19,6 +19,7 @@
 #include "deskflow/ProtocolUtil.h"
 #include "deskflow/StreamChunker.h"
 #include "io/IStream.h"
+#include "net/ReplayStream.h"
 
 #include <cstring>
 
@@ -37,6 +38,9 @@ ServerProxy::ServerProxy(Client *client, deskflow::IStream *stream, IEventQueue 
   // initialize modifier translation table
   for (KeyModifierID id = 0; id < kKeyModifierIDLast; ++id)
     m_modifierTranslationTable[id] = id;
+
+  // null when the stream was not wrapped for replay, as in tests
+  m_replay = dynamic_cast<ReplayStream *>(m_stream);
 
   // handle data on stream
   m_events->addHandler(EventTypes::StreamInputReady, m_stream->getEventTarget(), [this](const auto &) {
@@ -76,47 +80,99 @@ void ServerProxy::setKeepAliveRate(double rate)
   resetKeepAliveAlarm();
 }
 
+bool ServerProxy::readMessageCode(uint8_t *code)
+{
+  const uint32_t n = m_stream->read(code, 4);
+  if (n == 4) {
+    return true;
+  }
+  if (m_replay != nullptr) {
+    // a wrapped stream throws instead of handing out part of a code, so this
+    // is the empty stream between two messages
+    return false;
+  }
+
+  // verify we got an entire code
+  if (n != 0) {
+    LOG_ERR("incomplete message from server: %d bytes", n);
+    requestDisconnect("incomplete message from server");
+  }
+  return false;
+}
+
+void ServerProxy::discardUnknownMessage()
+{
+  // not possible to determine message boundaries
+  // read the whole stream to discard unkonwn data
+  try {
+    while (m_stream->read(nullptr, 4))
+      ;
+  } catch (const MessageIncompleteException &error) {
+    // the stream ran empty behind the unknown message; a limit still ends
+    // the connection like for any other message
+    if (!error.canResume()) {
+      throw;
+    }
+  }
+  if (m_replay != nullptr) {
+    m_replay->discardMessage();
+  }
+}
+
+bool ServerProxy::resumeMessage(const MessageIncompleteException &error)
+{
+  if (!error.canResume()) {
+    LOG_ERR("message from server did not complete: %s", error.what());
+    ProtocolUtil::writef(m_stream, kMsgEBad);
+    requestDisconnect("incomplete message from server");
+    return false;
+  }
+  // the stream reports input ready only when its buffer goes from empty to
+  // non-empty, yet more can be waiting behind a short read.  Every attempt
+  // takes at least one more byte from the stream, so this cannot loop on the
+  // same data.
+  return m_replay->hasNewInput();
+}
+
 void ServerProxy::handleData()
 {
   // handle messages until there are no more.  first read message code.
   uint8_t code[4];
-  uint32_t n = m_stream->read(code, 4);
-  while (n != 0) {
-    // verify we got an entire code
-    if (n != 4) {
-      LOG_ERR("incomplete message from server: %d bytes", n);
-      requestDisconnect("incomplete message from server");
-      return;
-    }
-
-    // parse message
-    LOG_VERBOSE("msg from server: %c%c%c%c", code[0], code[1], code[2], code[3]);
+  bool again = true;
+  while (again) {
+    again = false;
     try {
-      switch ((this->*m_parser)(code)) {
-        using enum ConnectionResult;
-      case Okay:
-        break;
+      while (readMessageCode(code)) {
+        // parse message
+        LOG_VERBOSE("msg from server: %c%c%c%c", code[0], code[1], code[2], code[3]);
+        switch ((this->*m_parser)(code)) {
+          using enum ConnectionResult;
+        case Okay:
+          break;
 
-      case Unknown:
-        LOG_ERR("invalid message from server: %c%c%c%c", code[0], code[1], code[2], code[3]);
-        // not possible to determine message boundaries
-        // read the whole stream to discard unkonwn data
-        while (m_stream->read(nullptr, 4))
-          ;
-        break;
+        case Unknown:
+          LOG_ERR("invalid message from server: %c%c%c%c", code[0], code[1], code[2], code[3]);
+          discardUnknownMessage();
+          break;
 
-      case Disconnect:
-        return;
+        case Disconnect:
+          return;
+        }
+
+        // the message is over; the next one starts here
+        if (m_replay != nullptr) {
+          m_replay->endMessage();
+        }
       }
+    } catch (const MessageIncompleteException &error) {
+      // the message stopped half way: parse it again from its code
+      again = resumeMessage(error);
     } catch (const BadClientException &e) {
       LOG_ERR("protocol error from server: %s", e.what());
       ProtocolUtil::writef(m_stream, kMsgEBad);
       requestDisconnect("invalid message from server");
       return;
     }
-
-    // next message
-    n = m_stream->read(code, 4);
   }
 
   flushCompressedMouse();
