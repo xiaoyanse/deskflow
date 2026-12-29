@@ -57,6 +57,14 @@ bool receivedOnly(RealServerFixture &fixture, Peer peer, const std::string &code
   return found && !fixture.takeMessage(peer, extra);
 }
 
+//! \p peer got \p code and was not sent \p other after it.  Whatever else it
+//! got, such as the clipboard that follows every enter, is left unread.
+bool receivedWithout(RealServerFixture &fixture, Peer peer, const std::string &code, const std::string &other)
+{
+  Message message;
+  return takeCode(fixture, peer, code, message) && !takeCode(fixture, peer, other, message);
+}
+
 //! The cursor of \p peer enters its jump zone on \p direction at \p x, \p y.
 void hitEdge(RealServerFixture &fixture, Peer peer, Direction direction, int16_t x, int16_t y)
 {
@@ -184,9 +192,10 @@ void ServerEdgeHitTests1::hitFromServerWhileCursorElsewhere_switchesStraightToTh
   fixture.discardMessages(Peer::A);
   fixture.movePrimaryCursor(kPrimaryWidth / 2, kPrimaryHeight - 1);
 
-  // one hit moves the cursor straight to B, and S relays
+  // one hit moves the cursor straight to B, which is entered and not left
+  // again, and S relays
   QVERIFY(receivedOnly(fixture, Peer::A, kLeave, message));
-  QVERIFY(receivedOnly(fixture, Peer::B, kEnter, message));
+  QVERIFY(receivedWithout(fixture, Peer::B, kEnter, kLeave));
   QCOMPARE(fixture.activeComputer(), std::string("B"));
   QCOMPARE(fixture.switchCount(), 2);
   QVERIFY(fixture.primaryMode() == LocalMode::Relay);
@@ -362,8 +371,10 @@ void ServerEdgeHitTests1::featureOff_hitsChangeNothingAndForwardControlIsUnchang
   // forward control is what it was: S's edge sends A an enter, and S's own
   // motion is dropped while the cursor is on A
   switchToA(fixture);
-  QVERIFY(receivedOnly(fixture, Peer::A, kEnter, message));
+  QVERIFY(receivedWithout(fixture, Peer::A, kEnter, kLeave));
   QCOMPARE(fixture.activeComputer(), std::string("A"));
+  // the clipboard that follows the enter is not under test
+  fixture.discardMessages(Peer::A);
 
   fixture.movePrimaryCursor(kPrimaryWidth / 2, kPrimaryHeight - 1);
   hitEdge(fixture, Peer::B, Direction::Top, 400, 0);
