@@ -104,25 +104,24 @@ void CoreIpcCommandTests::initTestCase()
   m_server = std::make_unique<CoreIpcServer>(nullptr);
   m_server->listen();
 
-  using server = CoreIpcServer;
-  connect(m_server.get(), &server::fileSettingsReceived, [this](const payload::FileSettings &settings) {
+  connect(m_server.get(), &CoreIpcServer::fileSettingsReceived, [this](const payload::FileSettings &settings) {
     ++m_settingsCount;
     m_lastSettings = settings;
   });
-  connect(m_server.get(), &server::fileSendRequested, [this](const payload::FileSend &file) {
+  connect(m_server.get(), &CoreIpcServer::fileSendRequested, [this](const payload::FileSend &file) {
     ++m_sendCount;
     m_lastFile = file;
   });
-  connect(m_server.get(), &server::fileCancelRequested, [this](quint32 id) {
+  connect(m_server.get(), &CoreIpcServer::fileCancelRequested, [this](quint32 id) {
     ++m_cancelCount;
     m_lastCancelId = id;
   });
-  connect(m_server.get(), &server::fileTargetsRequested, [this]() { ++m_targetsCount; });
-  connect(m_server.get(), &server::fileReceiveReplyRequested, [this](quint32 id, bool accept) {
+  connect(m_server.get(), &CoreIpcServer::fileTargetsRequested, [this]() { ++m_targetsCount; });
+  connect(m_server.get(), &CoreIpcServer::fileReceiveReplyRequested, [this](quint32 id, bool accept) {
     ++m_receiveReplyCount;
     m_lastReply = {id, accept};
   });
-  connect(m_server.get(), &server::switchPauseRequested, [this](int seconds) {
+  connect(m_server.get(), &CoreIpcServer::switchPauseRequested, [this](int seconds) {
     ++m_pauseCount;
     m_lastPauseSeconds = seconds;
   });
