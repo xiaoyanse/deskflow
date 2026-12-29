@@ -27,6 +27,10 @@ class RecordingClient : public CoreIpcClient
 {
 public:
   RecordingClient() = default;
+  explicit RecordingClient(QObject *parent) : CoreIpcClient(parent)
+  {
+    // do nothing
+  }
 
   QList<QPair<QString, QString>> m_commands;
 
@@ -65,7 +69,7 @@ public:
   }
 
 protected:
-  ipc::CoreIpcClient *makeCoreIpcClient() override
+  CoreIpcClient *makeCoreIpcClient() override
   {
     m_recordingClient = new RecordingClient(this);
     return m_recordingClient;
