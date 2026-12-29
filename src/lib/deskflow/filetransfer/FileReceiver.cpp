@@ -1,0 +1,240 @@
+/*
+ * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
+ */
+
+#include "deskflow/filetransfer/FileReceiver.h"
+
+#include "deskflow/filetransfer/FileNames.h"
+// DefaultCredit and CancelReason are protocol-wide and live with the sender,
+// the only home the shared constants have today.
+#include "deskflow/filetransfer/FileSender.h"
+
+#include <QByteArray>
+#include <QByteArrayView>
+
+#include <algorithm>
+#include <utility>
+
+namespace deskflow::filetransfer {
+
+namespace {
+
+/**
+ * @brief BufferStream is a write-only stream that keeps what is written, so a
+ * message is encoded with the same code as on a socket.
+ */
+class BufferStream : public deskflow::IStream
+{
+public:
+  const std::string &bytes() const
+  {
+    return m_bytes;
+  }
+
+  void close() override
+  {
+  }
+
+  uint32_t read(void *, uint32_t) override
+  {
+    return 0;
+  }
+
+  void write(const void *buffer, uint32_t n) override
+  {
+    m_bytes.append(static_cast<const char *>(buffer), n);
+  }
+
+  void flush() override
+  {
+  }
+
+  void shutdownInput() override
+  {
+  }
+
+  void shutdownOutput() override
+  {
+  }
+
+  void *getEventTarget() const override
+  {
+    return const_cast<BufferStream *>(this);
+  }
+
+  bool isReady() const override
+  {
+    return false;
+  }
+
+  uint32_t getSize() const override
+  {
+    return 0;
+  }
+
+private:
+  std::string m_bytes;
+};
+
+} // namespace
+
+FileReceiver::FileReceiver(ReceiverSink sink, OutputCallback output)
+    : m_sink(std::move(sink)),
+      m_output(std::move(output))
+{
+}
+
+template <typename Msg> void FileReceiver::emit(const Msg &msg)
+{
+  BufferStream buffer;
+  encode(buffer, msg);
+  m_output(buffer.bytes());
+}
+
+void FileReceiver::fail(uint8_t status)
+{
+  m_state = ReceiverState::Failed;
+  m_sink.discardTemp();
+  emit(FileResultMsg{m_transferId, status, std::string()});
+}
+
+void FileReceiver::onOffer(const FileOfferMsg &msg)
+{
+  if (msg.transferId == 0) {
+    return;
+  }
+  if (m_state == ReceiverState::Receiving) {
+    // One active transfer per connection; a different offer is refused busy
+    // and a repeated one is ignored.
+    if (msg.transferId != m_transferId) {
+      emit(FileAcceptMsg{msg.transferId, AnswerBusy, 0});
+    }
+    return;
+  }
+
+  m_transferId = msg.transferId;
+  m_offeredName = msg.fileName;
+  m_declaredBytes = joinFileSize(msg.sizeHigh, msg.sizeLow);
+  m_receivedBytes = 0;
+  m_receivedChunks = 0;
+  m_finalName.clear();
+  m_hash.reset();
+  m_state = ReceiverState::Idle;
+
+  if (!m_sink.openTemp()) {
+    emit(FileAcceptMsg{msg.transferId, AnswerNoSpace, 0});
+    return;
+  }
+
+  m_state = ReceiverState::Receiving;
+  emit(FileAcceptMsg{msg.transferId, AnswerAccept, DefaultCredit});
+}
+
+void FileReceiver::onChunk(const FileChunkMsg &msg)
+{
+  if (m_state != ReceiverState::Receiving || msg.transferId != m_transferId) {
+    return;
+  }
+
+  if (m_receivedBytes + msg.data.size() > m_declaredBytes) {
+    // One byte more than the declared size ends the transfer (design 5).
+    m_state = ReceiverState::Failed;
+    m_sink.discardTemp();
+    emit(FileCancelMsg{m_transferId, static_cast<uint8_t>(CancelReason::Error)});
+    return;
+  }
+
+  if (!m_sink.write(msg.data.data(), static_cast<uint32_t>(msg.data.size()))) {
+    fail(TransferResultDisk);
+    return;
+  }
+
+  m_hash.addData(QByteArrayView(msg.data.data(), static_cast<qsizetype>(msg.data.size())));
+  m_receivedBytes += msg.data.size();
+  emit(FileAckMsg{m_transferId, msg.chunkIndex});
+  ++m_receivedChunks;
+}
+
+void FileReceiver::onDataEnd(const FileDataEndMsg &msg)
+{
+  if (m_state != ReceiverState::Receiving || msg.transferId != m_transferId) {
+    return;
+  }
+
+  const QByteArray digest = m_hash.result();
+  // The digest bytes are compared as the unsigned values they are; a plain
+  // comparison would promote the signed char of the byte array and never
+  // match a byte above 127.
+  const bool matches = msg.chunkCount == m_receivedChunks && m_receivedBytes == m_declaredBytes &&
+                       msg.digest.size() == static_cast<size_t>(digest.size()) &&
+                       std::equal(msg.digest.begin(), msg.digest.end(), digest.begin(), [](uint8_t sent, char stored) {
+                         return sent == static_cast<uint8_t>(stored);
+                       });
+  if (!matches) {
+    fail(TransferResultDigest);
+    return;
+  }
+
+  // The final name is chosen here, after the check, so a collision created
+  // while the transfer ran is still handled (design 6).
+  const auto available = sanitizeAvailableName(baseName(QString::fromStdString(m_offeredName)), m_sink.nameExists);
+  if (!available) {
+    fail(TransferResultDisk);
+    return;
+  }
+
+  m_finalName = *available;
+  if (!m_sink.renameTemp(m_finalName)) {
+    m_finalName.clear();
+    fail(TransferResultDisk);
+    return;
+  }
+
+  m_state = ReceiverState::Finished;
+  emit(FileResultMsg{m_transferId, TransferResultOk, m_finalName.toStdString()});
+}
+
+void FileReceiver::onCancel(const FileCancelMsg &msg)
+{
+  if (m_state != ReceiverState::Receiving || msg.transferId != m_transferId) {
+    return;
+  }
+
+  // The peer started the cancel, so it is not told again; the result status
+  // mirrors the cancel reason, so a departure is reported as peer gone and
+  // the GUIs settle on the same outcome.
+  m_state = ReceiverState::Cancelled;
+  m_sink.discardTemp();
+  const uint8_t status =
+      msg.reason == static_cast<uint8_t>(CancelReason::PeerGone) ? TransferResultPeerGone : TransferResultCancelled;
+  emit(FileResultMsg{m_transferId, status, std::string()});
+}
+
+uint32_t FileReceiver::transferId() const
+{
+  return m_transferId;
+}
+
+uint64_t FileReceiver::receivedBytes() const
+{
+  return m_receivedBytes;
+}
+
+uint32_t FileReceiver::receivedChunks() const
+{
+  return m_receivedChunks;
+}
+
+ReceiverState FileReceiver::state() const
+{
+  return m_state;
+}
+
+const QString &FileReceiver::finalName() const
+{
+  return m_finalName;
+}
+
+} // namespace deskflow::filetransfer
