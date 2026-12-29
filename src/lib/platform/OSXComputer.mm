@@ -1111,7 +1111,7 @@ void OSXComputer::onLocalMotion(CGEventRef event) const
   // reported on every move: no direction means the cursor left the zone
   const EdgeZoneHit hit = getEdgeZoneHit((int32_t)pos.x, (int32_t)pos.y, m_zoneShape.load(), getJumpZoneSize());
 
-  auto *info = (EdgeHitInfo *)malloc(sizeof(EdgeHitInfo));
+  auto *info = (deskflow::EdgeHitInfo *)malloc(sizeof(deskflow::EdgeHitInfo));
   info->direction = hit.direction();
   info->x = (int32_t)pos.x;
   info->y = (int32_t)pos.y;
@@ -1821,7 +1821,7 @@ CGEventRef OSXComputer::handleCGInputEvent(CGEventTapProxy proxy, CGEventType ty
       computer->onKey(event);
     }
     break;
-  case kCGEventTapDisabledByTimeout:
+  case kCGEventTapDisabledByTimeout: {
     // Re-enable our event-tap if we still have accessibility permissions. A secondary only
     // tests the permission: disable() joins this thread, so it must not run here.
     const bool trusted = computer->m_isPrimary ? computer->checkAXPermissions() : AXIsProcessTrusted();
@@ -1830,6 +1830,7 @@ CGEventRef OSXComputer::handleCGInputEvent(CGEventTapProxy proxy, CGEventType ty
       LOG_INFO("quartz event tap was disabled by timeout, re-enabling");
     }
     break;
+  }
   case kCGEventTapDisabledByUserInput:
     LOG_ERR("quartz event tap was disabled by user input");
     break;
