@@ -10,6 +10,7 @@
 
 #include <QByteArray>
 #include <QObject>
+#include <QThread>
 
 #include <chrono>
 #include <cstdint>
