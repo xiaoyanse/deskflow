@@ -154,6 +154,11 @@ bool readBody(FakeStream &stream, const char *fmt, RealServerFixture::ReceivedMe
 
 } // namespace
 
+RealServerFixture::Options::Options() : primaryPlatform(nullptr)
+{
+  // do nothing
+}
+
 struct RealServerFixture::Secondary
 {
   std::unique_ptr<FakeStream> clientSide;
@@ -217,7 +222,10 @@ RealServerFixture::RealServerFixture(const Options &options, Layout layout)
     }
   }
 
-  m_primaryPlatform = new FakePlatformComputer(m_events.get());
+  // the caller's platform keeps its log and settings: only the defaults of the
+  // fixture are applied to a built one
+  m_primaryPlatform =
+      options.primaryPlatform != nullptr ? options.primaryPlatform : new FakePlatformComputer(m_events.get());
   m_primaryPlatform->setShape(0, 0, kPrimaryWidth, kPrimaryHeight);
   m_primaryPlatform->setCursorPos(kPrimaryWidth / 2, kPrimaryHeight / 2);
   m_primaryPlatform->setPrimary(true);
@@ -432,6 +440,12 @@ void RealServerFixture::discardMessages(Peer peer)
   while (stream.isReady()) {
     stream.read(nullptr, kDrainSize);
   }
+}
+
+bool RealServerFixture::hasUnread(Peer peer) const
+{
+  const auto *clientSide = peerAt(peer).clientSide.get();
+  return clientSide != nullptr && clientSide->getSize() > 0;
 }
 
 LocalMode RealServerFixture::primaryMode() const

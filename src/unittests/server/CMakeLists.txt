@@ -116,3 +116,12 @@ create_test(
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
 )
 target_sources(ServerSessionEndTests1 PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
+
+create_test(
+  NAME ServerInjectionTests
+  DEPENDS server
+  LIBS app arch base io mt net platform ${extra_libs}
+  SOURCE ServerInjectionTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(ServerInjectionTests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)

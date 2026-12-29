@@ -508,6 +508,19 @@ private:
 
   //@}
 
+  //! @name upstream input
+  //@{
+
+  // true only for the controller while it relays, and only with the feature
+  // on: every other upstream key, button and motion message is ignored
+  bool isRelayingController(const BaseClientProxy *source) const;
+
+  // relative motion of the controller while the cursor is on the server:
+  // M1, M2 and the clamp, then the cursor is moved
+  void moveOnPrimaryByUpstream(int32_t dx, int32_t dy);
+
+  //@}
+
 private:
   class ClipboardInfo
   {
@@ -666,6 +679,11 @@ private:
   // the computer whose edge hit started the session; the server while it
   // forwards control, none after endControl()
   BaseClientProxy *m_controller = nullptr;
+
+  // mouse buttons the server relayed as down for the controller and has not
+  // seen released; cleared with the session
+  std::set<ButtonID> m_relayedButtons;
+
   EntryRecord m_entry;
   MotionWait m_motionWait;
 };

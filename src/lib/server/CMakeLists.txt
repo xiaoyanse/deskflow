@@ -42,6 +42,7 @@ add_library(server STATIC
   PrimaryClient.h
   Server.cpp
   Server.h
+  ServerUpstream.cpp
 )
 
 target_link_libraries(server PUBLIC common)

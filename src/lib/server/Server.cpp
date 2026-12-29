@@ -2492,6 +2492,7 @@ void Server::endControl(ControlEndReason reason)
   if (m_active == m_primaryClient && m_controller != m_primaryClient) {
     m_primaryClient->releaseAllInput();
   }
+  m_relayedButtons.clear();
   m_primaryClient->holdInjectedKeys(false);
 
   if (m_controller != m_primaryClient && m_clientSet.contains(m_controller)) {
@@ -2679,7 +2680,9 @@ bool Server::decideMotionSwitch(Direction dir, BaseClientProxy *neighbour, int32
   // the delay and the double tap come from the slot of the controller, the
   // corner lock from the computer the cursor is on
   m_arbiter.setLockToComputer(isLockedToComputer());
-  const bool cornerLocked = isCornerLocked(m_active, xc, yc);
+  // a drag of the controller holds the cursor, as a drag of the server operator does
+  const bool dragged = m_controller != m_primaryClient && !m_relayedButtons.empty();
+  const bool cornerLocked = isCornerLocked(m_active, xc, yc) || dragged;
   const Decision decision = m_arbiter.hit(controller, dir, cornerLocked, Arch::time());
   switch (decision) {
     using enum Decision;
@@ -2809,66 +2812,3 @@ bool Server::onPrimaryEdgeWhileAway(int32_t x, int32_t y)
   return false;
 }
 
-void Server::onUpstreamKeyDown(
-    BaseClientProxy *source, KeyID id, KeyModifierMask mask, KeyButton button, const std::string &lang
-)
-{
-  // TODO: implement upstream key down in the reverse control state machine.
-  (void)source;
-  (void)id;
-  (void)mask;
-  (void)button;
-  (void)lang;
-}
-
-void Server::onUpstreamKeyUp(BaseClientProxy *source, KeyID id, KeyModifierMask mask, KeyButton button)
-{
-  // TODO: implement upstream key up in the reverse control state machine.
-  (void)source;
-  (void)id;
-  (void)mask;
-  (void)button;
-}
-
-void Server::onUpstreamKeyRepeat(
-    BaseClientProxy *source, KeyID id, KeyModifierMask mask, int32_t count, KeyButton button, const std::string &lang
-)
-{
-  // TODO: implement upstream key repeat in the reverse control state machine.
-  (void)source;
-  (void)id;
-  (void)mask;
-  (void)count;
-  (void)button;
-  (void)lang;
-}
-
-void Server::onUpstreamMouseDown(BaseClientProxy *source, ButtonID id)
-{
-  // TODO: implement upstream mouse down in the reverse control state machine.
-  (void)source;
-  (void)id;
-}
-
-void Server::onUpstreamMouseUp(BaseClientProxy *source, ButtonID id)
-{
-  // TODO: implement upstream mouse up in the reverse control state machine.
-  (void)source;
-  (void)id;
-}
-
-void Server::onUpstreamMouseWheel(BaseClientProxy *source, int32_t xDelta, int32_t yDelta)
-{
-  // TODO: implement upstream mouse wheel in the reverse control state machine.
-  (void)source;
-  (void)xDelta;
-  (void)yDelta;
-}
-
-void Server::onUpstreamMouseMove(BaseClientProxy *source, int32_t dx, int32_t dy)
-{
-  // TODO: implement upstream relative mouse move in the reverse control state machine.
-  (void)source;
-  (void)dx;
-  (void)dy;
-}

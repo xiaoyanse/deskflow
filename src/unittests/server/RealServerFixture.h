@@ -86,8 +86,16 @@ public:
   //! Options added to the layout before the server is built.
   struct Options
   {
+    Options();
+
     ScreenOptions global;
     std::map<std::string, ScreenOptions> computers; ///< By canonical name
+
+    /*!
+    The platform of S. The server's computer object owns and deletes it. Null:
+    the fixture builds a FakePlatformComputer.
+    */
+    FakePlatformComputer *primaryPlatform;
   };
 
   //! One message read from the stream of a peer.
@@ -185,6 +193,9 @@ public:
 
   //! Drops every byte \p peer has not read yet.
   void discardMessages(Peer peer);
+
+  //! True when the server sent \p peer something the test has not taken.
+  bool hasUnread(Peer peer) const;
 
   //! The server sends every client its options again, on a layout with the
   //! same computers and no links.
