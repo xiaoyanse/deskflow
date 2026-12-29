@@ -42,6 +42,10 @@ add_library(${target} STATIC
   config/ServerConfig.h
   core/CoreProcess.cpp
   core/CoreProcess.h
+  core/FileTransferController.cpp
+  core/FileTransferController.h
+  core/FileTransferSettingsBridge.cpp
+  core/FileTransferSettingsBridge.h
   core/NetworkMonitor.cpp
   core/NetworkMonitor.h
   dialogs/AboutDialog.cpp
@@ -97,6 +101,10 @@ add_library(${target} STATIC
   validators/IpAddressValidator.h
   widgets/ComputerSetupView.cpp
   widgets/ComputerSetupView.h
+  widgets/DropWindow.cpp
+  widgets/DropWindow.h
+  widgets/DropWindowPlacement.cpp
+  widgets/DropWindowPlacement.h
   widgets/FingerprintPreview.cpp
   widgets/FingerprintPreview.h
   widgets/KeySequenceWidget.cpp

@@ -17,3 +17,38 @@ create_test(
   SOURCE CoreIpcClientTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
 )
+
+create_test(
+  NAME FileTransferControllerTests
+  DEPENDS gui
+  SOURCE FileTransferControllerTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+
+create_test(
+  NAME FileTransferSettingsBridgeTests
+  DEPENDS gui
+  SOURCE FileTransferSettingsBridgeTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+
+create_test(
+  NAME CoreProcessTests
+  DEPENDS gui
+  SOURCE CoreProcessTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+
+create_test(
+  NAME DropWindowPlacementTests
+  DEPENDS gui
+  SOURCE DropWindowPlacementTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+
+create_test(
+  NAME DropWindowPauseTests
+  DEPENDS gui
+  SOURCE DropWindowPauseTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)

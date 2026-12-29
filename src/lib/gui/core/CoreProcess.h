@@ -19,6 +19,8 @@
 
 namespace deskflow::gui {
 
+class FileTransferSettingsBridge;
+
 namespace ipc {
 class CoreIpcClient;
 class DaemonIpcClient;
@@ -70,6 +72,15 @@ public:
     return m_connectionState;
   }
 
+  /**
+   * @brief coreIpcClient is the client of the running core, or null while it is not started;
+   *        a restart of the core replaces it.
+   */
+  deskflow::gui::ipc::CoreIpcClient *coreIpcClient() const
+  {
+    return m_coreIpcClient;
+  }
+
   // setters
   void setAddress(const QString &address)
   {
@@ -102,6 +113,19 @@ private Q_SLOTS:
   void onCoreIpcMessageReceived(const QString &command, const QString &args);
   void daemonIpcClientConnected();
 
+protected:
+  /**
+   * @brief makeCoreIpcClient creates the client that talks to the core pipe.
+   *        Overridden by tests to record the commands the process sends.
+   */
+  virtual ipc::CoreIpcClient *makeCoreIpcClient();
+
+  /**
+   * @brief connectCoreIpcClient replaces the core ipc client and wires its signals,
+   *        including the settings push after the handshake.
+   */
+  void connectCoreIpcClient();
+
 private:
   void startForegroundProcess(const QStringList &args);
   void startProcessFromDaemon();
@@ -131,6 +155,7 @@ private:
   QTimer m_retryTimer;
   deskflow::gui::ipc::CoreIpcClient *m_coreIpcClient = nullptr;
   deskflow::gui::ipc::DaemonIpcClient *m_daemonIpcClient = nullptr;
+  FileTransferSettingsBridge *m_fileTransferBridge = nullptr;
   FileTail *m_daemonFileTail = nullptr;
   QProcess *m_process = nullptr;
   QString m_appPath;

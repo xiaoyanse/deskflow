@@ -13,6 +13,7 @@
 
 #include "common/I18N.h"
 #include "common/Settings.h"
+#include "deskflow/filetransfer/FileSettings.h"
 #include "gui/TlsUtility.h"
 #include "gui/core/NetworkMonitor.h"
 #include "gui/widgets/SettingsDialogButtonBox.h"
@@ -38,6 +39,12 @@ SettingsDialog::SettingsDialog(QWidget *parent, const ServerConfig &serverConfig
   // these are enabled by the control next to them
   ui->lineCommandEnter->setEnabled(false);
   ui->lineCommandExit->setEnabled(false);
+
+  // the bounds come from the single source shared with the core
+  ui->sbMaxSizeMb->setRange(deskflow::filetransfer::kMaxSizeMbMin, deskflow::filetransfer::kMaxSizeMbMax);
+  ui->sbWindowAutoHideSeconds->setRange(
+      deskflow::filetransfer::kWindowAutoHideSecondsMin, deskflow::filetransfer::kWindowAutoHideSecondsMax
+  );
 
   // set up the language combo
   I18N::reDetectLanguages();
@@ -111,6 +118,7 @@ void SettingsDialog::initConnections() const
   connect(ui->comboTlsKeyLength, &QComboBox::currentIndexChanged, this, &SettingsDialog::updateRequestedKeySize);
   connect(ui->btnTlsCertPath, &QPushButton::clicked, this, &SettingsDialog::browseCertificatePath);
   connect(ui->btnBrowseLog, &QPushButton::clicked, this, &SettingsDialog::browseLogPath);
+  connect(ui->btnBrowseReceiveDir, &QPushButton::clicked, this, &SettingsDialog::browseReceiveDir);
   connect(ui->groupLogToFile, &QGroupBox::toggled, this, &SettingsDialog::setLogToFile);
   connect(ui->comboLogLevel, &QComboBox::currentIndexChanged, this, &SettingsDialog::logLevelChanged);
   connect(ui->comboLanguage, &QComboBox::currentTextChanged, this, [](const QString &lang) {
@@ -142,6 +150,11 @@ void SettingsDialog::initConnections() const
   connect(ui->cbRunExitCommand, &QCheckBox::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->lineCommandEnter, &QLineEdit::textChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->lineCommandExit, &QLineEdit::textChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
+  connect(ui->groupFileTransfer, &QGroupBox::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
+  connect(ui->cbAskBeforeReceive, &QCheckBox::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
+  connect(ui->sbMaxSizeMb, &QSpinBox::valueChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
+  connect(ui->sbWindowAutoHideSeconds, &QSpinBox::valueChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
+  connect(ui->lineReceiveDir, &QLineEdit::textChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(Settings::instance(), &Settings::settingsWritableChanged, this, &SettingsDialog::updateControls);
 }
 
@@ -185,6 +198,17 @@ void SettingsDialog::browseLogPath()
 void SettingsDialog::setLogToFile(bool logToFile)
 {
   ui->widgetLogFilename->setEnabled(logToFile);
+}
+
+void SettingsDialog::browseReceiveDir()
+{
+  // an empty receive folder is valid and means the default download folder
+  const auto dir =
+      QFileDialog::getExistingDirectory(this, tr("Select the receive folder..."), ui->lineReceiveDir->text());
+
+  if (!dir.isEmpty()) {
+    ui->lineReceiveDir->setText(dir);
+  }
 }
 
 void SettingsDialog::resetAllSettings()
@@ -242,6 +266,11 @@ void SettingsDialog::accept()
   Settings::setValue(Settings::Core::EnableExitCommand, ui->cbRunExitCommand->isChecked());
   Settings::setValue(Settings::Core::ComputerEnterCommand, ui->lineCommandEnter->text());
   Settings::setValue(Settings::Core::ComputerExitCommand, ui->lineCommandExit->text());
+  Settings::setValue(Settings::FileTransfer::Enabled, ui->groupFileTransfer->isChecked());
+  Settings::setValue(Settings::FileTransfer::ReceiveDir, ui->lineReceiveDir->text());
+  Settings::setValue(Settings::FileTransfer::AskBeforeReceive, ui->cbAskBeforeReceive->isChecked());
+  Settings::setValue(Settings::FileTransfer::MaxSizeMb, ui->sbMaxSizeMb->value());
+  Settings::setValue(Settings::FileTransfer::WindowAutoHideSeconds, ui->sbWindowAutoHideSeconds->value());
 
   Settings::ProcessMode mode;
   if (ui->groupService->isChecked())
@@ -270,6 +299,11 @@ void SettingsDialog::loadFromConfig()
   ui->cbRunExitCommand->setChecked(Settings::value(Settings::Core::EnableExitCommand).toBool());
   ui->lineCommandEnter->setText(Settings::value(Settings::Core::ComputerEnterCommand).toString());
   ui->lineCommandExit->setText(Settings::value(Settings::Core::ComputerExitCommand).toString());
+  ui->groupFileTransfer->setChecked(Settings::value(Settings::FileTransfer::Enabled).toBool());
+  ui->lineReceiveDir->setText(Settings::value(Settings::FileTransfer::ReceiveDir).toString());
+  ui->cbAskBeforeReceive->setChecked(Settings::value(Settings::FileTransfer::AskBeforeReceive).toBool());
+  ui->sbMaxSizeMb->setValue(Settings::value(Settings::FileTransfer::MaxSizeMb).toInt());
+  ui->sbWindowAutoHideSeconds->setValue(Settings::value(Settings::FileTransfer::WindowAutoHideSeconds).toInt());
 
   const auto processMode = Settings::value(Settings::Core::ProcessMode).value<Settings::ProcessMode>();
   ui->groupService->setChecked(processMode == Settings::ProcessMode::Service);
@@ -390,6 +424,12 @@ void SettingsDialog::updateControls()
   ui->cbRunExitCommand->setEnabled(writable);
   ui->lineCommandEnter->setEnabled(writable && ui->cbRunEnterCommand->isChecked());
   ui->lineCommandExit->setEnabled(writable && ui->cbRunExitCommand->isChecked());
+  ui->groupFileTransfer->setEnabled(writable);
+  ui->lineReceiveDir->setEnabled(writable);
+  ui->btnBrowseReceiveDir->setEnabled(writable);
+  ui->cbAskBeforeReceive->setEnabled(writable);
+  ui->sbMaxSizeMb->setEnabled(writable);
+  ui->sbWindowAutoHideSeconds->setEnabled(writable);
 
   // Portable mode only ever applies to Windows.
   // Daemon options should only be available on Windows when *not* in portable mode.
@@ -444,6 +484,12 @@ bool SettingsDialog::isModified() const
       (ui->cbRunExitCommand->isChecked() != Settings::value(Settings::Core::EnableExitCommand).toBool()) ||
       (ui->lineCommandEnter->text() != Settings::value(Settings::Core::ComputerEnterCommand).toString()) ||
       (ui->lineCommandExit->text() != Settings::value(Settings::Core::ComputerExitCommand).toString()) ||
+      (ui->groupFileTransfer->isChecked() != Settings::value(Settings::FileTransfer::Enabled).toBool()) ||
+      (ui->lineReceiveDir->text() != Settings::value(Settings::FileTransfer::ReceiveDir).toString()) ||
+      (ui->cbAskBeforeReceive->isChecked() != Settings::value(Settings::FileTransfer::AskBeforeReceive).toBool()) ||
+      (ui->sbMaxSizeMb->value() != Settings::value(Settings::FileTransfer::MaxSizeMb).toInt()) ||
+      (ui->sbWindowAutoHideSeconds->value() !=
+       Settings::value(Settings::FileTransfer::WindowAutoHideSeconds).toInt()) ||
       (I18N::nativeTo639Name(ui->comboLanguage->currentText()) != Settings::value(Settings::Core::Language).toString());
 
   if (!ignoreInterface)
@@ -480,6 +526,13 @@ bool SettingsDialog::isDefault() const
       (ui->lineCommandExit->text() == Settings::defaultValue(Settings::Core::ComputerExitCommand).toString()) &&
       (ui->cbRunEnterCommand->isChecked() == Settings::defaultValue(Settings::Core::EnableEnterCommand).toBool()) &&
       (ui->cbRunExitCommand->isChecked() == Settings::defaultValue(Settings::Core::EnableExitCommand).toBool()) &&
+      (ui->groupFileTransfer->isChecked() == Settings::defaultValue(Settings::FileTransfer::Enabled).toBool()) &&
+      (ui->lineReceiveDir->text() == Settings::defaultValue(Settings::FileTransfer::ReceiveDir).toString()) &&
+      (ui->cbAskBeforeReceive->isChecked() ==
+       Settings::defaultValue(Settings::FileTransfer::AskBeforeReceive).toBool()) &&
+      (ui->sbMaxSizeMb->value() == Settings::defaultValue(Settings::FileTransfer::MaxSizeMb).toInt()) &&
+      (ui->sbWindowAutoHideSeconds->value() ==
+       Settings::defaultValue(Settings::FileTransfer::WindowAutoHideSeconds).toInt()) &&
       (ui->comboLanguage->currentText() == "English")
   );
 }

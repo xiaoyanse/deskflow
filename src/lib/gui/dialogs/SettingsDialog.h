@@ -37,6 +37,7 @@ private:
   void regenCertificates();
   void browseCertificatePath();
   void browseLogPath();
+  void browseReceiveDir();
   void setLogToFile(bool logToFile);
   void accept() override;
   bool isClientMode() const;

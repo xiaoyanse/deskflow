@@ -10,6 +10,7 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QPointer>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSystemTrayIcon>
@@ -19,6 +20,7 @@
 #include "config/ServerConfig.h"
 #include "gui/core/CoreProcess.h"
 #include "gui/core/NetworkMonitor.h"
+#include "gui/ipc/CoreIpcClient.h"
 #include "net/Fingerprint.h"
 
 #ifdef Q_OS_MACOS
@@ -36,6 +38,11 @@ class StatusBar;
 namespace Ui {
 class MainWindow;
 }
+
+namespace deskflow::gui {
+class DropWindow;
+class FileTransferController;
+} // namespace deskflow::gui
 
 namespace deskflow::gui::ipc {
 class DaemonIpcClient;
@@ -144,6 +151,7 @@ private:
   void updateTimeoutDelay(int newDelay);
   void setHelpFilePath();
   void showHelpViewer() const;
+  void showDropWindow();
 
   bool canRunCore() const;
 
@@ -181,6 +189,9 @@ private:
   QSystemTrayIcon *m_trayIcon = nullptr;
   QLocalServer *m_guiDupeChecker = nullptr;
   deskflow::gui::ipc::DaemonIpcClient *m_daemonIpcClient = nullptr;
+  deskflow::gui::FileTransferController *m_fileTransferController = nullptr;
+  deskflow::gui::DropWindow *m_dropWindow = nullptr;
+  QPointer<deskflow::gui::ipc::CoreIpcClient> m_dropWindowClient;
 
   LogDock *m_logDock;
   StatusBar *m_statusBar = nullptr;
@@ -202,6 +213,7 @@ private:
   QAction *m_actionStartCore = nullptr;
   QAction *m_actionRestartCore = nullptr;
   QAction *m_actionStopCore = nullptr;
+  QAction *m_actionTraySendFile = nullptr;
   QAction *m_actionShowHelp = nullptr;
 
   // Network monitoring
