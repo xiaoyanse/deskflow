@@ -142,6 +142,9 @@ public:
   //! Local input is detected on S. There is no event data.
   void postLocalInputActivity();
 
+  //! A mouse button of S goes down or up: a physical button event of S.
+  void postPrimaryButton(ButtonID button, bool press);
+
   //! A hotkey of S fires: switch to the computer in \p direction.
   void postSwitchInDirection(Direction direction);
 

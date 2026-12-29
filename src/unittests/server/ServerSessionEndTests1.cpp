@@ -138,7 +138,7 @@ class ServerSessionEndTests1 : public QObject
 private Q_SLOTS:
   // Tests are run in order top to bottom
   void initTestCase();
-  void t4_localInputOnServer_endsTheSessionAndReleasesWhatWasRelayed();
+  void t4_localButtonOnServer_endsTheSessionAndIsDropped();
   void t4_localMotionOnServer_isDroppedAndSWorksAgain();
   void t6_hotkey_takesOverAndKeepsSInTheMatchingMode();
   void t7_screenSaver_endsTheSessionOfASecondary();
@@ -168,37 +168,31 @@ void ServerSessionEndTests1::cleanupTestCase()
   Settings::setValue(Settings::Core::BidirectionalControl);
 }
 
-void ServerSessionEndTests1::t4_localInputOnServer_endsTheSessionAndReleasesWhatWasRelayed()
+void ServerSessionEndTests1::t4_localButtonOnServer_endsTheSessionAndIsDropped()
 {
   RealServerFixture fixture;
   Message message;
 
-  // B controls S; the button B holds is down on S
+  // B controls S; someone presses a mouse button of S
   letBTakeControl(fixture);
-  fixture.server().onMouseDown(kButtonLeft);
-  uint32_t button = 0;
-  QVERIFY(fixture.primary().isAnyMouseButtonDown(button));
-  fixture.clearPrimaryInput();
+  fixture.postPrimaryButton(kButtonLeft, true);
 
-  // someone touches the keyboard or mouse of S
-  fixture.postLocalInputActivity();
-
-  // the session is over before anything else: B is back in watch mode and
-  // got nothing else, and S works its own input again
+  // the session ended first and the press went no further: B is back in
+  // watch mode and got nothing else, and S works its own input again
   QVERIFY(receivedOnly(fixture, Peer::B, kLocalMode, message));
   QCOMPARE(message.values, std::vector<int32_t>{kModeWatch});
   QVERIFY(!fixture.takeMessage(Peer::A, message));
   QVERIFY(fixture.primaryMode() == LocalMode::Watch);
   QCOMPARE(fixture.activeComputer(), kPrimaryName);
-
-  // what the session left down is released
-  QVERIFY(!fixture.primary().isAnyMouseButtonDown(button));
-  QCOMPARE(countInput(fixture, FakeInputType::MouseUp), 1);
-  QCOMPARE(countInput(fixture, FakeInputType::AllKeysUp), 1);
   QCOMPARE(countInput(fixture, FakeInputType::MouseDown), 0);
 
-  // a second report changes nothing: there is no session to end
-  fixture.postLocalInputActivity();
+  // ending the session released what was down on S
+  QCOMPARE(countInput(fixture, FakeInputType::AllKeysUp), 1);
+
+  // the release of that press is plain local input: nothing is relayed
+  fixture.clearPrimaryInput();
+  fixture.postPrimaryButton(kButtonLeft, false);
+  QVERIFY(fixture.primaryInput().empty());
   QVERIFY(!fixture.takeMessage(Peer::B, message));
   QVERIFY(fixture.primaryMode() == LocalMode::Watch);
 }

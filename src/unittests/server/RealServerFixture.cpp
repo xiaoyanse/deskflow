@@ -327,6 +327,14 @@ void RealServerFixture::postLocalInputActivity()
   settle();
 }
 
+void RealServerFixture::postPrimaryButton(ButtonID button, bool press)
+{
+  // the server listens for its own input on the target of the input filter
+  const auto type = press ? EventTypes::PrimaryComputerButtonDown : EventTypes::PrimaryComputerButtonUp;
+  m_events->addEvent(Event(type, m_config.getInputFilter(), IPrimaryComputer::ButtonInfo::alloc(button, 0)));
+  settle();
+}
+
 void RealServerFixture::postSwitchInDirection(Direction direction)
 {
   Server::SwitchInDirectionInfo info(direction);
