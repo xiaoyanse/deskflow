@@ -8,6 +8,9 @@
 
 #include "../shared/MemoryStream.h"
 
+#include "arch/Arch.h"
+#include "base/Log.h"
+
 #include <QSignalSpy>
 #include <QTest>
 #include <QThread>
@@ -197,13 +200,26 @@ private Q_SLOTS:
 
   // Test are run in order top to bottom
 
+  void initTestCase();
   void messages_arriveOnTheOwnerThreadAndTheSourceIsReadOnTheWorker();
   void slowSource_isPumpedByTheWorkerWithoutACaller();
   void declinedOffer_endsAsDeclinedOnce();
   void result_isReportedAfterTheEnd();
   void cancel_whileOffered_sendsTheCancelOnce();
   void destructor_waitsForASlowRead();
+
+private:
+  // The arch layer comes first, and the log outlives every worker thread the
+  // tests start: the sender encodes on the worker thread and the protocol
+  // layer logs there.
+  Arch m_arch;
+  Log m_log;
 };
+
+void FileTransferWorkerTests::initTestCase()
+{
+  m_arch.init();
+}
 
 void FileTransferWorkerTests::messages_arriveOnTheOwnerThreadAndTheSourceIsReadOnTheWorker()
 {
