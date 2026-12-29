@@ -6,7 +6,9 @@
 
 #include "gui/core/CoreProcess.h"
 
+#include "common/IpcPayload.h"
 #include "common/Settings.h"
+#include "gui/ipc/CoreIpcClient.h"
 
 #include <QDir>
 #include <QPair>

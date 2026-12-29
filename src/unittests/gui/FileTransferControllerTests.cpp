@@ -6,6 +6,9 @@
 
 #include "gui/core/FileTransferController.h"
 
+#include "common/IpcPayload.h"
+#include "gui/ipc/CoreIpcClient.h"
+
 #include <QPair>
 #include <QSignalSpy>
 #include <QStringList>
