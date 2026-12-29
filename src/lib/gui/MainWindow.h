@@ -20,6 +20,7 @@
 #include "config/ServerConfig.h"
 #include "gui/core/CoreProcess.h"
 #include "gui/core/NetworkMonitor.h"
+#include "gui/ipc/CoreIpcClient.h"
 #include "net/Fingerprint.h"
 
 #ifdef Q_OS_MACOS
@@ -41,9 +42,6 @@ class MainWindow;
 namespace deskflow::gui {
 class DropWindow;
 class FileTransferController;
-namespace ipc {
-class CoreIpcClient;
-}
 } // namespace deskflow::gui
 
 namespace deskflow::gui::ipc {
