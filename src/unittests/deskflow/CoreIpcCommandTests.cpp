@@ -100,7 +100,7 @@ private:
 void CoreIpcCommandTests::initTestCase()
 {
   // CoreIpcServer listens on the fixed core pipe name; raw test clients use it too.
-  m_serverName = QStringLiteral(kCoreIpcName);
+  m_serverName = QString::fromUtf8(kCoreIpcName);
   m_server = std::make_unique<CoreIpcServer>(nullptr);
   m_server->listen();
 
