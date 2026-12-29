@@ -2739,7 +2739,9 @@ bool Server::decideMotionSwitch(Direction dir, BaseClientProxy *neighbour, int32
     return false;
   case Refuse:
     LOG_VERBOSE(
-        "%s", isSwitchPaused() ? "switching is paused" : cornerLocked ? "locked in corner" : "locked to computer"
+        "%s", isSwitchPaused() ? "switching is paused"
+              : cornerLocked   ? "locked in corner"
+                               : "locked to computer"
     );
     leaveMotionEdge(controller);
     return false;
