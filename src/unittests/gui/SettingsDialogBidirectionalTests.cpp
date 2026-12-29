@@ -17,8 +17,6 @@
 
 namespace {
 
-using deskflow::gui::SettingsDialog;
-
 QCheckBox *bidirectionalCheckBox(SettingsDialog &dialog)
 {
   return dialog.findChild<QCheckBox *>(QStringLiteral("cbBidirectionalControl"));
@@ -94,8 +92,8 @@ void SettingsDialogBidirectionalTests::control_isSavedWhenChecked()
 
 void SettingsDialogBidirectionalTests::control_isClearedWhenUnchecked()
 {
-  // the previous test saved the setting as on
-  QCOMPARE(Settings::value(Settings::Core::BidirectionalControl).toBool(), true);
+  // init() restored the defaults before this test, so turn the setting on here
+  Settings::setValue(Settings::Core::BidirectionalControl, true);
 
   ServerConfig serverConfig;
   SettingsDialog dialog(nullptr, serverConfig);
