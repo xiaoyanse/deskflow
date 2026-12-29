@@ -46,6 +46,13 @@ create_test(
 )
 
 create_test(
+  NAME FileSettingsTests
+  DEPENDS app
+  LIBS base
+  SOURCE FileSettingsTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+create_test(
   NAME FileSenderTests
   DEPENDS app
   LIBS arch base io ${extra_libs}
@@ -106,6 +113,13 @@ create_test(
   DEPENDS app
   LIBS base Qt::Network
   SOURCE IpcServerTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+create_test(
+  NAME CoreIpcCommandTests
+  DEPENDS app
+  LIBS base gui Qt::Network
+  SOURCE CoreIpcCommandTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
 )
 

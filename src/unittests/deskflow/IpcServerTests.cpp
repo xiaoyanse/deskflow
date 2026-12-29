@@ -7,6 +7,8 @@
 #include "deskflow/ipc/IpcServer.h"
 
 #include "base/Log.h"
+#include "common/IpcPayload.h"
+#include "common/VersionInfo.h"
 
 #include <QCoreApplication>
 #include <QDebug>
@@ -22,6 +24,7 @@
 namespace {
 
 using deskflow::core::ipc::IpcServer;
+namespace payload = ::deskflow::ipc;
 
 constexpr int kTimeoutMs = 5000;
 constexpr int kWriteGapMs = 100;
@@ -73,6 +76,35 @@ void writeWithoutWaiting(QLocalSocket &socket, const QByteArray &data)
   }
 }
 
+void writeHello(QLocalSocket &socket)
+{
+  const auto versionId = QStringLiteral("%1+%2").arg(kVersion, kVersionGitSha);
+  writeAndFlush(socket, "hello=" + versionId.toUtf8() + "\n");
+}
+
+// Reads from the client socket until the expected number of complete lines arrived.
+QStringList waitForClientLines(QLocalSocket &socket, int expectedCount)
+{
+  QByteArray data;
+  int waited = 0;
+  while (data.count('\n') < expectedCount && waited < kTimeoutMs) {
+    data += socket.readAll();
+    if (data.count('\n') < expectedCount) {
+      QTest::qWait(kWriteGapMs);
+      waited += kWriteGapMs;
+    }
+  }
+  data += socket.readAll();
+
+  QStringList lines;
+  while (data.contains('\n')) {
+    const auto index = data.indexOf('\n');
+    lines.append(QString::fromUtf8(data.left(index)));
+    data.remove(0, index + 1);
+  }
+  return lines;
+}
+
 } // namespace
 
 class IpcServerTests : public QObject
@@ -91,6 +123,12 @@ private Q_SLOTS:
   void messageAtSizeLimit_isProcessed();
   void sizeLimit_appliesPerMessage();
   void oversizedCompleteMessage_disconnectsClient();
+
+  void fileAndPauseMessages_areNotQueued();
+  void otherMessages_areQueuedAndReplayed();
+  void pendingQueue_keepsNewestPerCommand();
+  void pendingQueue_isCapped();
+  void fileMessages_areBroadcastWhenClientConnected();
 
 private:
   std::unique_ptr<QLocalSocket> connectClient() const;
@@ -228,6 +266,90 @@ void IpcServerTests::oversizedCompleteMessage_disconnectsClient()
   QTRY_VERIFY_WITH_TIMEOUT(socket->state() == QLocalSocket::UnconnectedState, kTimeoutMs);
 
   QCOMPARE(m_server->m_commands, QStringList{});
+}
+
+void IpcServerTests::fileAndPauseMessages_areNotQueued()
+{
+  // With no client connected, file and pause messages describe a moment in time
+  // and must not be replayed to a client that connects later.
+  m_server->broadcastCommand(payload::Commands::FileTransferState, QStringLiteral("1"));
+  m_server->broadcastCommand(payload::Commands::FileTargets, QStringLiteral("a"));
+  m_server->broadcastCommand(payload::Commands::FileReceiveRequest, QStringLiteral("2"));
+  m_server->broadcastCommand(payload::Commands::SwitchPauseState, QStringLiteral("1"));
+
+  QCOMPARE(m_server->pendingMessageCount(), 0);
+  QCOMPARE(m_server->droppedTransientCount(), 4);
+
+  auto socket = connectClient();
+  QVERIFY(socket->state() == QLocalSocket::ConnectedState);
+  writeHello(*socket);
+  const auto lines = waitForClientLines(*socket, 1);
+  QCOMPARE(lines.size(), 1);
+  QCOMPARE(lines.at(0).indexOf(QStringLiteral("hello=")), 0);
+}
+
+void IpcServerTests::otherMessages_areQueuedAndReplayed()
+{
+  m_server->broadcastCommand(QStringLiteral("logLevel"), QStringLiteral("info"));
+  m_server->broadcastCommand(QStringLiteral("configFile"), QStringLiteral("a.conf"));
+  QCOMPARE(m_server->pendingMessageCount(), 2);
+  QCOMPARE(m_server->droppedTransientCount(), 0);
+
+  auto socket = connectClient();
+  QVERIFY(socket->state() == QLocalSocket::ConnectedState);
+  writeHello(*socket);
+
+  const auto lines = waitForClientLines(*socket, 3);
+  QCOMPARE(lines.size(), 3);
+  QCOMPARE(lines.at(0).indexOf(QStringLiteral("hello=")), 0);
+  QCOMPARE(lines.at(1), QStringLiteral("logLevel=info"));
+  QCOMPARE(lines.at(2), QStringLiteral("configFile=a.conf"));
+  QCOMPARE(m_server->pendingMessageCount(), 0);
+}
+
+void IpcServerTests::pendingQueue_keepsNewestPerCommand()
+{
+  m_server->broadcastCommand(QStringLiteral("logLevel"), QStringLiteral("1"));
+  m_server->broadcastCommand(QStringLiteral("configFile"), QStringLiteral("a"));
+  m_server->broadcastCommand(QStringLiteral("logLevel"), QStringLiteral("2"));
+
+  // The stale logLevel entry is replaced by the newest one, at its new position.
+  QCOMPARE(m_server->pendingMessages(), QStringList({"configFile=a", "logLevel=2"}));
+}
+
+void IpcServerTests::pendingQueue_isCapped()
+{
+  for (int i = 0; i < 16; ++i) {
+    m_server->broadcastCommand(QStringLiteral("cmd%1").arg(i), QStringLiteral("x"));
+  }
+  QCOMPARE(m_server->pendingMessageCount(), 16);
+  QCOMPARE(m_server->droppedOverflowCount(), 0);
+
+  // A new command beyond the cap is dropped.
+  m_server->broadcastCommand(QStringLiteral("cmd16"), QStringLiteral("x"));
+  QCOMPARE(m_server->pendingMessageCount(), 16);
+  QCOMPARE(m_server->droppedOverflowCount(), 1);
+
+  // Updating an already queued command replaces it and stays within the cap.
+  m_server->broadcastCommand(QStringLiteral("cmd0"), QStringLiteral("y"));
+  QCOMPARE(m_server->pendingMessageCount(), 16);
+  QCOMPARE(m_server->droppedOverflowCount(), 1);
+  QVERIFY(m_server->pendingMessages().contains(QStringLiteral("cmd0=y")));
+  QVERIFY(!m_server->pendingMessages().contains(QStringLiteral("cmd0=x")));
+}
+
+void IpcServerTests::fileMessages_areBroadcastWhenClientConnected()
+{
+  auto socket = connectClient();
+  QVERIFY(socket->state() == QLocalSocket::ConnectedState);
+  writeHello(*socket);
+  QCOMPARE(waitForClientLines(*socket, 1).size(), 1);
+
+  m_server->broadcastCommand(payload::Commands::FileTransferState, QStringLiteral("9"));
+  const auto lines = waitForClientLines(*socket, 1);
+  QCOMPARE(lines.size(), 1);
+  QCOMPARE(lines.at(0), QStringLiteral("fileTransferState=9"));
+  QCOMPARE(m_server->pendingMessageCount(), 0);
 }
 
 QTEST_GUILESS_MAIN(IpcServerTests)

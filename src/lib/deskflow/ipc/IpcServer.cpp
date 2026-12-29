@@ -7,6 +7,7 @@
 #include "IpcServer.h"
 
 #include "base/Log.h"
+#include "common/IpcPayload.h"
 #include "common/VersionInfo.h"
 
 #include <QLocalServer>
@@ -14,8 +15,13 @@
 
 namespace deskflow::core::ipc {
 
+namespace payload = ::deskflow::ipc;
+
 // Matches the protocol limit for a single string; no ipc message should be larger.
 constexpr qsizetype kMaxPartialMessageSize = 1024 * 1024;
+
+// Cap of messages queued while no client is connected; per command only the newest is kept.
+constexpr qsizetype kMaxPendingMessages = 16;
 
 IpcServer::IpcServer(QObject *parent, const QString &serverName, const QString &typeName)
     : QObject(parent),
@@ -100,8 +106,7 @@ void IpcServer::handleDisconnected()
 {
   const auto clientSocket = qobject_cast<QLocalSocket *>(sender());
   LOG_DEBUG("%s ipc server client disconnected", m_typeName.constData());
-  m_clients.remove(clientSocket);
-  m_partialMessages.remove(clientSocket);
+  forgetClient(clientSocket);
   clientSocket->deleteLater();
 }
 
@@ -114,9 +119,20 @@ void IpcServer::handleErrorOccurred()
     LOG_ERR("%s ipc server client error: %s", m_typeName.constData(), clientSocket->errorString().toUtf8().constData());
   }
 
-  m_clients.remove(clientSocket);
-  m_partialMessages.remove(clientSocket);
+  forgetClient(clientSocket);
   clientSocket->deleteLater();
+}
+
+void IpcServer::forgetClient(QLocalSocket *clientSocket)
+{
+  m_clients.remove(clientSocket);
+  m_handshakenClients.remove(clientSocket);
+  m_partialMessages.remove(clientSocket);
+}
+
+bool IpcServer::isClientHandshaken(QLocalSocket *clientSocket) const
+{
+  return m_handshakenClients.contains(clientSocket);
 }
 
 void IpcServer::processMessage(QLocalSocket *clientSocket, const QString &message)
@@ -154,6 +170,8 @@ void IpcServer::processMessage(QLocalSocket *clientSocket, const QString &messag
 
     LOG_DEBUG("%s ipc server sending hello back", m_typeName.constData());
     writeToClientSocket(clientSocket, QStringLiteral("hello=%1").arg(versionId));
+    // The handshake is complete; commands on this socket are accepted from now on.
+    m_handshakenClients.insert(clientSocket);
 
     // Replay messages that were queued before any clients connected.
     LOG_VERBOSE("ipc server replaying %d pending messages", m_pendingMessages.size());
@@ -177,10 +195,20 @@ void IpcServer::broadcastCommand(const QString &command, const QString &args)
   const auto message = args.isEmpty() ? command : QStringLiteral("%1=%2").arg(command, args);
 
   if (m_clients.isEmpty()) {
-    LOG_VERBOSE(
-        "%s ipc server has no clients, message queued: %s", m_typeName.constData(), message.toUtf8().constData()
-    );
-    m_pendingMessages.append(message);
+    // File and pause messages describe a transfer or pause moment; replaying a stale
+    // one to the next client would show state that no longer holds.
+    const bool transient =
+        command == payload::Commands::FileTransferState || command == payload::Commands::FileTargets ||
+        command == payload::Commands::FileReceiveRequest || command == payload::Commands::SwitchPauseState;
+    if (transient) {
+      LOG_VERBOSE(
+          "%s ipc server has no clients, transient message dropped: %s", m_typeName.constData(),
+          message.toUtf8().constData()
+      );
+      ++m_droppedTransient;
+      return;
+    }
+    enqueuePendingMessage(command, message);
     return;
   }
 
@@ -192,6 +220,27 @@ void IpcServer::broadcastCommand(const QString &command, const QString &args)
     writeToClientSocket(client, message);
     client->flush();
   }
+}
+
+void IpcServer::enqueuePendingMessage(const QString &command, const QString &message)
+{
+  // Keep only the newest entry per command; an older entry for the same command is stale.
+  for (qsizetype i = m_pendingMessages.size() - 1; i >= 0; --i) {
+    if (m_pendingMessages.at(i).section(QLatin1Char('='), 0, 0) == command) {
+      m_pendingMessages.removeAt(i);
+    }
+  }
+
+  if (m_pendingMessages.size() >= kMaxPendingMessages) {
+    LOG_WARN(
+        "%s ipc server pending queue is full, message dropped: %s", m_typeName.constData(), message.toUtf8().constData()
+    );
+    ++m_droppedOverflow;
+    return;
+  }
+
+  LOG_VERBOSE("%s ipc server has no clients, message queued: %s", m_typeName.constData(), message.toUtf8().constData());
+  m_pendingMessages.append(message);
 }
 
 void IpcServer::writeToClientSocket(QLocalSocket *&clientSocket, const QString &message) const
