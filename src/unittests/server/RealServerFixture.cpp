@@ -12,6 +12,8 @@
 #include "server/PrimaryClient.h"
 #include "server/Server.h"
 
+#include <QTest>
+
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -306,7 +308,12 @@ bool RealServerFixture::moveRelativeInSteps(int32_t dx, int32_t dy)
 
 void RealServerFixture::postLocalEdgeHit(Direction direction, int32_t x, int32_t y)
 {
-  auto *info = new EdgeHitInfo();
+  // the event queue releases event data with free(), as the alloc() helpers
+  // of the other event types do
+  auto *info = static_cast<EdgeHitInfo *>(malloc(sizeof(EdgeHitInfo)));
+  if (info == nullptr) {
+    QFAIL("out of memory posting a local edge hit");
+  }
   info->direction = direction;
   info->x = x;
   info->y = y;
