@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "deskflow/IPlatformComputer.h"
 #include "server/BaseClientProxy.h"
 
 namespace deskflow {
@@ -64,6 +65,19 @@ public:
   Undoes whatever \c fakeInputBegin() did.
   */
   void fakeInputEnd();
+
+  //! Set the local mode
+  /*!
+  Hands \p mode to the platform computer. Input is injected into this
+  computer only while the mode is Suppress.
+  */
+  void setLocalMode(LocalMode mode);
+
+  //! Release every key and mouse button that is down
+  void releaseAllInput();
+
+  //! Keep injected keys across key state updates
+  void holdInjectedKeys(bool hold);
 
   //@}
   //! @name accessors

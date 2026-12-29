@@ -15,9 +15,19 @@ public:
   ClientProxy1_9(const std::string &name, deskflow::IStream *adoptedStream, Server *server, IEventQueue *events);
   ~ClientProxy1_9() override = default;
 
+  //! Keep the keep alive at a fixed fast rate
+  /*!
+  While \c pinned, the keep alive runs at 3 s with death after two misses,
+  whatever the options say, so that a dead link is noticed during a reverse
+  control session. Off, the proxy behaves as a 1.8 proxy.
+  */
+  void setKeepAlivePinned(bool pinned);
+
 protected:
   // ClientProxy overrides
   bool parseMessage(const uint8_t *code) override;
+  void setHeartbeatRate(double rate, double alarm) override;
+  void resetHeartbeatRate() override;
 
 private:
   void edgeHitReceived();
@@ -28,4 +38,6 @@ private:
   void mouseDownReceived();
   void mouseUpReceived();
   void mouseWheelReceived();
+
+  bool m_keepAlivePinned = false;
 };

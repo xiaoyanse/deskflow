@@ -12,12 +12,58 @@
 
 #include <cstring>
 
+namespace {
+
+// A relayed session ends by a timer once the connection is gone, so a dead
+// link must be noticed long before the configured heartbeat would.
+constexpr double kPinnedKeepAliveRate = 3.0;
+constexpr double kPinnedKeepAliveAlarm = 6.0;
+
+} // namespace
+
 ClientProxy1_9::ClientProxy1_9(
     const std::string &name, deskflow::IStream *adoptedStream, Server *server, IEventQueue *events
 )
     : ClientProxy1_8(name, adoptedStream, server, events)
 {
   // do nothing
+}
+
+void ClientProxy1_9::setKeepAlivePinned(bool pinned)
+{
+  if (m_keepAlivePinned == pinned) {
+    return;
+  }
+  m_keepAlivePinned = pinned;
+  if (pinned) {
+    resetHeartbeatRate();
+  }
+  // off, the next options set the rate and alarm again, as for any proxy
+}
+
+void ClientProxy1_9::setHeartbeatRate(double rate, double alarm)
+{
+  if (!m_keepAlivePinned) {
+    ClientProxy1_3::setHeartbeatRate(rate, alarm);
+    return;
+  }
+
+  // the keep alive timer takes its rate from the 1.3 override, which derives
+  // the alarm as rate times three, so the alarm is corrected after it
+  ClientProxy1_3::setHeartbeatRate(kPinnedKeepAliveRate, kPinnedKeepAliveAlarm);
+  ClientProxy1_0::setHeartbeatRate(kPinnedKeepAliveRate, kPinnedKeepAliveAlarm);
+}
+
+void ClientProxy1_9::resetHeartbeatRate()
+{
+  if (!m_keepAlivePinned) {
+    ClientProxy1_3::resetHeartbeatRate();
+    return;
+  }
+
+  setHeartbeatRate(kPinnedKeepAliveRate, kPinnedKeepAliveAlarm);
+  removeHeartbeatTimer();
+  addHeartbeatTimer();
 }
 
 bool ClientProxy1_9::parseMessage(const uint8_t *code)
