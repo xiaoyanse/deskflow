@@ -690,4 +690,5 @@ void ServerPauseTests::reverse_hotkey_pausedKeepsTheSession()
   Settings::setValue(Settings::Core::BidirectionalControl);
 }
 
+QTEST_MAIN(ServerPauseTests)
 #include "ServerPauseTests.moc"
