@@ -1,0 +1,85 @@
+/*
+ * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
+ */
+
+#pragma once
+
+#include "common/IpcPayload.h"
+
+#include <QHash>
+#include <QList>
+#include <QObject>
+#include <QStringList>
+
+namespace deskflow::gui {
+
+namespace ipc {
+class CoreIpcClient;
+} // namespace ipc
+
+/**
+ * @brief FileTransferStatus is the last state the core reported for one transfer.
+ */
+struct FileTransferStatus
+{
+  quint32 id{0};
+  QString state;
+  qint64 transferred{0};
+  qint64 size{0};
+  QString error;
+};
+
+/**
+ * @brief FileTransferController turns GUI actions into core commands and core
+ * state messages into properties, ready for the drop window and the tray to bind.
+ *
+ * The controller owns no lifecycle rules: it keeps the last state reported per
+ * transfer id and leaves the interpretation of the state strings to the views.
+ */
+class FileTransferController : public QObject
+{
+  Q_OBJECT
+
+public:
+  explicit FileTransferController(ipc::CoreIpcClient *client, QObject *parent = nullptr);
+
+  // actions, encoded and sent to the core
+  void sendFile(const QString &target, const QString &path);
+  void cancelFile(quint32 id);
+  void replyFileReceive(quint32 id, bool accept);
+  void requestFileTargets();
+
+  /**
+   * @brief setSwitchPause pauses edge switching for the given seconds; 0 releases it.
+   */
+  void setSwitchPause(int seconds);
+
+  // last state reported by the core
+  FileTransferStatus transferStatus(quint32 id) const;
+  QList<quint32> transferIds() const;
+  QStringList fileTargets() const;
+  int targetEdges() const;
+  deskflow::ipc::FileReceiveRequest receiveRequest() const;
+  bool isSwitchPaused() const;
+  int switchPauseSecondsLeft() const;
+
+Q_SIGNALS:
+  void transferStatusUpdated(quint32 id, const QString &state, qint64 transferred, qint64 size, const QString &error);
+  void fileTargetsReceived(const QStringList &targets, int edges);
+  void fileReceiveRequested(quint32 id, const QString &name, qint64 size);
+  void switchPauseUpdated(bool paused, int secondsLeft);
+
+private Q_SLOTS:
+  void onCommandReceived(const QString &command, const QString &args);
+
+private:
+  ipc::CoreIpcClient *m_client = nullptr;
+  QHash<quint32, FileTransferStatus> m_statuses;
+  deskflow::ipc::FileTargets m_targets;
+  deskflow::ipc::FileReceiveRequest m_receiveRequest;
+  deskflow::ipc::SwitchPauseState m_switchPauseState;
+};
+
+} // namespace deskflow::gui

@@ -26,11 +26,13 @@
 #include <QMetaEnum>
 #include <QMutexLocker>
 #include <QRegularExpression>
+#include <QStandardPaths>
 
 namespace deskflow::gui {
 
 const int kRetryDelay = 1000;
 const auto kLineSplitRegex = QRegularExpression("\r|\n|\r\n");
+const auto kFileTransferKeyPrefix = QStringLiteral("fileTransfer/");
 
 QString CoreProcess::processModeToString(const Settings::ProcessMode mode)
 {
@@ -121,6 +123,92 @@ CoreProcess::CoreProcess(const ServerConfig &serverConfig)
       qDebug("retry cancelled, process state is not retry pending");
     }
   });
+
+  connect(Settings::instance(), &Settings::settingsChanged, this, [this](const QString &key) {
+    if (!key.startsWith(kFileTransferKeyPrefix)) {
+      return;
+    }
+    pushFileTransferSettings();
+  });
+}
+
+deskflow::ipc::FileSettings CoreProcess::fileTransferSettings()
+{
+  deskflow::ipc::FileSettings settings;
+  settings.enabled = Settings::value(Settings::FileTransfer::Enabled).toBool();
+  settings.receiveDir = fileTransferReceiveDir();
+  settings.askBeforeReceive = Settings::value(Settings::FileTransfer::AskBeforeReceive).toBool();
+  settings.maxSizeMb = Settings::value(Settings::FileTransfer::MaxSizeMb).toLongLong();
+  return settings;
+}
+
+QString CoreProcess::fileTransferReceiveDir()
+{
+  // the core only accepts an absolute path, so the empty setting is resolved here
+  const auto dir = Settings::value(Settings::FileTransfer::ReceiveDir).toString();
+  if (!dir.isEmpty()) {
+    return dir;
+  }
+
+  const auto download = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+  return download.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::HomeLocation) : download;
+}
+
+ipc::CoreIpcClient *CoreProcess::makeCoreIpcClient()
+{
+  return new ipc::CoreIpcClient(this);
+}
+
+void CoreProcess::connectCoreIpcClient()
+{
+  if (m_coreIpcClient) {
+    m_coreIpcClient->disconnectFromServer();
+    m_coreIpcClient->deleteLater();
+    m_coreIpcClient = nullptr;
+  }
+
+  m_coreIpcClient = makeCoreIpcClient();
+
+  // queued so a modal dialog opened by a handler can't block readyRead and strand later messages
+  connect(
+      m_coreIpcClient, &ipc::CoreIpcClient::commandReceived, this, &CoreProcess::onCoreIpcMessageReceived,
+      Qt::QueuedConnection
+  );
+  connect(m_coreIpcClient, &ipc::CoreIpcClient::connected, this, [this] {
+    qDebug("connected to core ipc server");
+    pushFileTransferSettingsIfEnabled();
+  });
+  connect(m_coreIpcClient, &ipc::CoreIpcClient::connectionFailed, this, [] {
+    qWarning("failed to establish core ipc connection");
+  });
+  connect(m_coreIpcClient, &ipc::CoreIpcClient::serverShutdown, this, [this, client = m_coreIpcClient] {
+    qDebug("core ipc server shut down cleanly");
+    client->deleteLater();
+    if (m_coreIpcClient == client)
+      m_coreIpcClient = nullptr;
+  });
+}
+
+void CoreProcess::pushFileTransferSettings()
+{
+  if (!m_coreIpcClient) {
+    qDebug("not sending file transfer settings, no core ipc client");
+    return;
+  }
+
+  // the base client refuses to send while it is not connected
+  m_coreIpcClient->sendFileSettings(fileTransferSettings());
+}
+
+void CoreProcess::pushFileTransferSettingsIfEnabled()
+{
+  // the core starts with the feature off, so an off switch needs no message on (re)connect
+  if (!Settings::value(Settings::FileTransfer::Enabled).toBool()) {
+    qDebug("not sending file transfer settings, feature is off");
+    return;
+  }
+
+  pushFileTransferSettings();
 }
 
 void CoreProcess::onProcessReadyReadStandardOutput()
@@ -457,32 +545,7 @@ void CoreProcess::start(std::optional<ProcessMode> processModeOption)
             return;
           }
 
-          if (m_coreIpcClient) {
-            m_coreIpcClient->disconnectFromServer();
-            m_coreIpcClient->deleteLater();
-            m_coreIpcClient = nullptr;
-          }
-
-          m_coreIpcClient = new ipc::CoreIpcClient(this);
-
-          // queued so a modal dialog opened by a handler can't block readyRead and strand later messages
-          connect(
-              m_coreIpcClient, &ipc::CoreIpcClient::commandReceived, this, &CoreProcess::onCoreIpcMessageReceived,
-              Qt::QueuedConnection
-          );
-          connect(m_coreIpcClient, &ipc::CoreIpcClient::connected, this, [] {
-            qDebug("connected to core ipc server");
-          });
-          connect(m_coreIpcClient, &ipc::CoreIpcClient::connectionFailed, this, [] {
-            qWarning("failed to establish core ipc connection");
-          });
-          connect(m_coreIpcClient, &ipc::CoreIpcClient::serverShutdown, this, [this, client = m_coreIpcClient] {
-            qDebug("core ipc server shut down cleanly");
-            client->deleteLater();
-            if (m_coreIpcClient == client)
-              m_coreIpcClient = nullptr;
-          });
-
+          connectCoreIpcClient();
           m_coreIpcClient->connectToServer();
         });
       },

@@ -8,6 +8,7 @@
 #pragma once
 
 #include "common/Enums.h"
+#include "common/IpcPayload.h"
 #include "common/Settings.h"
 #include "gui/FileTail.h"
 #include "gui/config/ServerConfig.h"
@@ -80,6 +81,12 @@ public:
     m_mode = mode;
   }
 
+  /**
+   * @brief fileTransferSettings reads the current file transfer settings as the
+   *        payload pushed to the core after the handshake.
+   */
+  static deskflow::ipc::FileSettings fileTransferSettings();
+
 Q_SIGNALS:
   void error(deskflow::gui::CoreProcess::Error error);
   void logLine(const QString &line);
@@ -102,6 +109,19 @@ private Q_SLOTS:
   void onCoreIpcMessageReceived(const QString &command, const QString &args);
   void daemonIpcClientConnected();
 
+protected:
+  /**
+   * @brief makeCoreIpcClient creates the client that talks to the core pipe.
+   *        Overridden by tests to record the commands the process sends.
+   */
+  virtual ipc::CoreIpcClient *makeCoreIpcClient();
+
+  /**
+   * @brief connectCoreIpcClient replaces the core ipc client and wires its signals,
+   *        including the settings push after the handshake.
+   */
+  void connectCoreIpcClient();
+
 private:
   void startForegroundProcess(const QStringList &args);
   void startProcessFromDaemon();
@@ -110,6 +130,9 @@ private:
   QPair<bool, QString> persistServerConfig() const;
   void setConnectionState(ConnectionState state);
   void setProcessState(ProcessState state);
+  void pushFileTransferSettings();
+  void pushFileTransferSettingsIfEnabled();
+  static QString fileTransferReceiveDir();
   bool checkSecureSocket(const QString &line);
   void handleLogLines(const QString &text);
   QString correctedAddress(const QString &address) const;

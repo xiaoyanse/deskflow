@@ -1,0 +1,304 @@
+/*
+ * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
+ */
+
+#include "gui/core/FileTransferController.h"
+
+#include <QPair>
+#include <QSignalSpy>
+#include <QStringList>
+#include <QTest>
+#include <QVariant>
+
+namespace {
+
+using namespace deskflow::ipc;
+using deskflow::gui::FileTransferController;
+using deskflow::gui::ipc::CoreIpcClient;
+
+/**
+ * @brief isCleanArgument tells whether an argument can travel as one IPC line.
+ */
+bool isCleanArgument(const QString &argument)
+{
+  for (const auto character : argument) {
+    const auto code = character.unicode();
+    const bool isLetter = (code >= 'a' && code <= 'z') || (code >= 'A' && code <= 'Z');
+    const bool isDigit = code >= '0' && code <= '9';
+    if (!isLetter && !isDigit && code != '-' && code != '_') {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * @brief RecordingClient captures the commands instead of writing them to a pipe
+ *        and lets a test feed core messages into the controller.
+ */
+class RecordingClient : public CoreIpcClient
+{
+public:
+  RecordingClient() = default;
+
+  QList<QPair<QString, QString>> m_commands;
+
+  void feed(const QString &command, const QString &argument)
+  {
+    Q_EMIT commandReceived(command, argument);
+  }
+
+protected:
+  void sendCommand(const QString &command, const QString &argument) override
+  {
+    m_commands.append({command, argument});
+  }
+};
+
+} // namespace
+
+class FileTransferControllerTests : public QObject
+{
+  Q_OBJECT
+
+private Q_SLOTS:
+  // Tests are run in order top to bottom
+  void sendFile_encodesTargetAndPath();
+  void cancelFile_encodesTransferId();
+  void receiveReply_encodesTransferIdAndAnswer();
+  void targetsRequest_isSentWithEmptyArgument();
+  void switchPause_encodesSeconds();
+  void transferState_isDecodedIntoStatus();
+  void transferState_secondUpdateReplacesTheFirst();
+  void targets_areDecodedIntoProperties();
+  void receiveRequest_isDecodedIntoProperties();
+  void switchPauseState_isDecodedIntoProperties();
+  void malformedMessages_areDropped();
+  void unknownCommands_areIgnored();
+};
+
+void FileTransferControllerTests::sendFile_encodesTargetAndPath()
+{
+  RecordingClient client;
+  FileTransferController controller(&client);
+
+  controller.sendFile(QStringLiteral("书房=电脑"), QStringLiteral("C:/用户/报告 = 最终 版/a=b.txt"));
+
+  QCOMPARE(client.m_commands.size(), 1);
+  const auto &sent = client.m_commands.constFirst();
+  QCOMPARE(sent.first, Commands::FileSend);
+  QVERIFY2(isCleanArgument(sent.second), qPrintable(sent.second));
+
+  const auto file = decodePayload<FileSend>(sent.second);
+  QVERIFY(file.has_value());
+  QCOMPARE(file->target, QStringLiteral("书房=电脑"));
+  QCOMPARE(file->path, QStringLiteral("C:/用户/报告 = 最终 版/a=b.txt"));
+}
+
+void FileTransferControllerTests::cancelFile_encodesTransferId()
+{
+  RecordingClient client;
+  FileTransferController controller(&client);
+
+  controller.cancelFile(42);
+
+  QCOMPARE(client.m_commands.size(), 1);
+  const auto &sent = client.m_commands.constFirst();
+  QCOMPARE(sent.first, Commands::FileCancel);
+  QVERIFY2(isCleanArgument(sent.second), qPrintable(sent.second));
+
+  const auto cancel = decodePayload<FileCancel>(sent.second);
+  QVERIFY(cancel.has_value());
+  QCOMPARE(cancel->id, 42u);
+}
+
+void FileTransferControllerTests::receiveReply_encodesTransferIdAndAnswer()
+{
+  RecordingClient client;
+  FileTransferController controller(&client);
+
+  controller.replyFileReceive(42, true);
+  controller.replyFileReceive(43, false);
+
+  QCOMPARE(client.m_commands.size(), 2);
+
+  const auto accept = decodePayload<FileReceiveReply>(client.m_commands.at(0).second);
+  QVERIFY(accept.has_value());
+  QCOMPARE(client.m_commands.at(0).first, Commands::FileReceiveReply);
+  QCOMPARE(accept->id, 42u);
+  QCOMPARE(accept->accept, true);
+
+  const auto decline = decodePayload<FileReceiveReply>(client.m_commands.at(1).second);
+  QVERIFY(decline.has_value());
+  QCOMPARE(client.m_commands.at(1).first, Commands::FileReceiveReply);
+  QCOMPARE(decline->id, 43u);
+  QCOMPARE(decline->accept, false);
+}
+
+void FileTransferControllerTests::targetsRequest_isSentWithEmptyArgument()
+{
+  RecordingClient client;
+  FileTransferController controller(&client);
+
+  controller.requestFileTargets();
+
+  QCOMPARE(client.m_commands.size(), 1);
+  QCOMPARE(client.m_commands.constFirst().first, Commands::FileTargetsRequest);
+  QCOMPARE(client.m_commands.constFirst().second, QString());
+}
+
+void FileTransferControllerTests::switchPause_encodesSeconds()
+{
+  RecordingClient client;
+  FileTransferController controller(&client);
+
+  controller.setSwitchPause(30);
+  controller.setSwitchPause(0);
+
+  QCOMPARE(client.m_commands.size(), 2);
+
+  const auto pause = decodePayload<SwitchPause>(client.m_commands.at(0).second);
+  QVERIFY(pause.has_value());
+  QCOMPARE(client.m_commands.at(0).first, Commands::SwitchPause);
+  QCOMPARE(pause->seconds, 30);
+
+  const auto release = decodePayload<SwitchPause>(client.m_commands.at(1).second);
+  QVERIFY(release.has_value());
+  QCOMPARE(release->seconds, 0);
+}
+
+void FileTransferControllerTests::transferState_isDecodedIntoStatus()
+{
+  RecordingClient client;
+  FileTransferController controller(&client);
+
+  QSignalSpy spy(&controller, &FileTransferController::transferStatusUpdated);
+  client.feed(
+      Commands::FileTransferState, encodePayload(FileTransferState{7, QStringLiteral("running"), 4096, 8192, QString()})
+  );
+
+  QCOMPARE(spy.size(), 1);
+  QCOMPARE(spy.first().at(0).value<quint32>(), 7u);
+  QCOMPARE(spy.first().at(1).toString(), QStringLiteral("running"));
+  QCOMPARE(spy.first().at(2).value<qint64>(), qint64(4096));
+  QCOMPARE(spy.first().at(3).value<qint64>(), qint64(8192));
+  QCOMPARE(spy.first().at(4).toString(), QString());
+
+  QCOMPARE(controller.transferIds(), QList<quint32>{7});
+  const auto status = controller.transferStatus(7);
+  QCOMPARE(status.id, 7u);
+  QCOMPARE(status.state, QStringLiteral("running"));
+  QCOMPARE(status.transferred, qint64(4096));
+  QCOMPARE(status.size, qint64(8192));
+  QCOMPARE(status.error, QString());
+}
+
+void FileTransferControllerTests::transferState_secondUpdateReplacesTheFirst()
+{
+  RecordingClient client;
+  FileTransferController controller(&client);
+
+  client.feed(
+      Commands::FileTransferState, encodePayload(FileTransferState{7, QStringLiteral("running"), 1, 8192, QString()})
+  );
+  client.feed(
+      Commands::FileTransferState, encodePayload(FileTransferState{7, QStringLiteral("done"), 8192, 8192, QString()})
+  );
+
+  QCOMPARE(controller.transferIds(), QList<quint32>{7});
+  const auto status = controller.transferStatus(7);
+  QCOMPARE(status.state, QStringLiteral("done"));
+  QCOMPARE(status.transferred, qint64(8192));
+}
+
+void FileTransferControllerTests::targets_areDecodedIntoProperties()
+{
+  RecordingClient client;
+  FileTransferController controller(&client);
+
+  QSignalSpy spy(&controller, &FileTransferController::fileTargetsReceived);
+  const QStringList targets{QStringLiteral("书房电脑"), QStringLiteral("laptop")};
+  client.feed(Commands::FileTargets, encodePayload(FileTargets{targets, 5}));
+
+  QCOMPARE(spy.size(), 1);
+  QCOMPARE(spy.first().at(0).toStringList(), targets);
+  QCOMPARE(spy.first().at(1).toInt(), 5);
+  QCOMPARE(controller.fileTargets(), targets);
+  QCOMPARE(controller.targetEdges(), 5);
+}
+
+void FileTransferControllerTests::receiveRequest_isDecodedIntoProperties()
+{
+  RecordingClient client;
+  FileTransferController controller(&client);
+
+  QSignalSpy spy(&controller, &FileTransferController::fileReceiveRequested);
+  client.feed(Commands::FileReceiveRequest, encodePayload(FileReceiveRequest{9, QStringLiteral("报告.pdf"), 2048}));
+
+  QCOMPARE(spy.size(), 1);
+  QCOMPARE(spy.first().at(0).value<quint32>(), 9u);
+  QCOMPARE(spy.first().at(1).toString(), QStringLiteral("报告.pdf"));
+  QCOMPARE(spy.first().at(2).value<qint64>(), qint64(2048));
+
+  const auto request = controller.receiveRequest();
+  QCOMPARE(request.id, 9u);
+  QCOMPARE(request.name, QStringLiteral("报告.pdf"));
+  QCOMPARE(request.size, qint64(2048));
+}
+
+void FileTransferControllerTests::switchPauseState_isDecodedIntoProperties()
+{
+  RecordingClient client;
+  FileTransferController controller(&client);
+
+  QSignalSpy spy(&controller, &FileTransferController::switchPauseUpdated);
+  client.feed(Commands::SwitchPauseState, encodePayload(SwitchPauseState{true, 17}));
+
+  QCOMPARE(spy.size(), 1);
+  QCOMPARE(spy.first().at(0).toBool(), true);
+  QCOMPARE(spy.first().at(1).toInt(), 17);
+  QCOMPARE(controller.isSwitchPaused(), true);
+  QCOMPARE(controller.switchPauseSecondsLeft(), 17);
+}
+
+void FileTransferControllerTests::malformedMessages_areDropped()
+{
+  RecordingClient client;
+  FileTransferController controller(&client);
+
+  QSignalSpy statusSpy(&controller, &FileTransferController::transferStatusUpdated);
+  QSignalSpy targetsSpy(&controller, &FileTransferController::fileTargetsReceived);
+  QSignalSpy requestSpy(&controller, &FileTransferController::fileReceiveRequested);
+  QSignalSpy pauseSpy(&controller, &FileTransferController::switchPauseUpdated);
+
+  // not base64url, valid base64url of a non-object, and a payload with a missing field
+  client.feed(Commands::FileTransferState, QStringLiteral("not base64!"));
+  client.feed(Commands::FileTargets, encodePayload(FileSend{QStringLiteral("a"), QStringLiteral("b")}));
+  client.feed(Commands::FileReceiveRequest, encodePayload(FileReceiveRequest{9, QString(), 1}));
+
+  QCOMPARE(statusSpy.size(), 0);
+  QCOMPARE(targetsSpy.size(), 0);
+  QCOMPARE(requestSpy.size(), 0);
+  QCOMPARE(pauseSpy.size(), 0);
+  QVERIFY(controller.transferIds().isEmpty());
+  QVERIFY(controller.fileTargets().isEmpty());
+  QCOMPARE(controller.receiveRequest().id, 0u);
+}
+
+void FileTransferControllerTests::unknownCommands_areIgnored()
+{
+  RecordingClient client;
+  FileTransferController controller(&client);
+
+  QSignalSpy statusSpy(&controller, &FileTransferController::transferStatusUpdated);
+  client.feed(QStringLiteral("connectionState"), QStringLiteral("connected"));
+
+  QCOMPARE(statusSpy.size(), 0);
+  QVERIFY(controller.transferIds().isEmpty());
+}
+
+QTEST_GUILESS_MAIN(FileTransferControllerTests)
+
+#include "FileTransferControllerTests.moc"
