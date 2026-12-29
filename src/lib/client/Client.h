@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "client/UpstreamInput.h"
 #include "deskflow/IClient.h"
 
 #include "base/Event.h"
@@ -26,6 +27,7 @@ namespace deskflow {
 class Computer;
 }
 class ServerProxy;
+class ServerProxy1_9;
 
 // full definition in deskflow/IPlatformComputer.h
 enum class LocalMode : std::uint8_t;
@@ -232,7 +234,12 @@ private:
   void bindNetworkInterface(IDataSocket *socket) const;
 
 private:
+  // the client tests reach the stream and the proxy setup directly
   friend class ServerProxyTests;
+  friend class ClientEdgeSendTests;
+
+  // local input and edge hits sent upstream (protocol 1.9 and later)
+  UpstreamInput m_upstreamInput;
 
   std::string m_name;
   NetworkAddress m_serverAddress;
