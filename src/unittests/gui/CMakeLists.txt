@@ -47,6 +47,13 @@ create_test(
 )
 
 create_test(
+  NAME SettingsDialogBidirectionalTests
+  DEPENDS gui
+  SOURCE SettingsDialogBidirectionalTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+
+create_test(
   NAME DropWindowPauseTests
   DEPENDS gui
   SOURCE DropWindowPauseTests.cpp

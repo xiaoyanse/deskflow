@@ -567,6 +567,16 @@
         </layout>
        </item>
        <item>
+        <widget class="QCheckBox" name="cbBidirectionalControl">
+         <property name="toolTip">
+          <string>Lets clients control this computer and the other clients. Only applies when this computer runs as the server. Takes effect after the core process restarts (saving restarts a running core).</string>
+         </property>
+         <property name="text">
+          <string>Allow clients to control this computer (experimental)</string>
+         </property>
+        </widget>
+       </item>
+       <item>
         <widget class="QGroupBox" name="groupSecurity">
          <property name="sizePolicy">
           <sizepolicy hsizetype="Preferred" vsizetype="Maximum">
