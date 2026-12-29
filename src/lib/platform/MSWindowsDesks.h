@@ -107,6 +107,12 @@ public:
   */
   void updateKeys();
 
+  /*!
+  Makes every desk thread install the hooks from now on, whatever \p useHooks said.
+  Call it only after the hook library has been loaded and its zone and mode set.
+  */
+  void installHooks();
+
   //! Tell desk about new size
   /*!
   This tells the desks that the display size has changed.
@@ -220,6 +226,7 @@ private:
   // communication with desk threads
   void waitForDesk() const;
   void sendMessage(UINT, WPARAM, LPARAM) const;
+  void enableDeskWindow(Desk *desk) const;
 
   // work around for messed up keyboard events from low-level hooks
   HWND getForegroundWindow() const;
