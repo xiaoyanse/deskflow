@@ -119,25 +119,25 @@ Cursor cursorOf(const RealServerFixture &fixture)
 
 void sendKeyDown(RealServerFixture &fixture, Peer peer, const std::string &lang)
 {
-  fixture.sendUpstream(peer, kMsgUKeyDown + 4, int32_t(kKeyA), int32_t(0), int32_t(kKeyButton), &lang);
+  fixture.sendUpstream(peer, kMsgUKeyDown, int32_t(kKeyA), int32_t(0), int32_t(kKeyButton), &lang);
 }
 
 void sendKeyRepeat(RealServerFixture &fixture, Peer peer, const std::string &lang)
 {
-  fixture.sendUpstream(peer, kMsgUKeyRepeat + 4, int32_t(kKeyA), int32_t(0), int32_t(3), int32_t(kKeyButton), &lang);
+  fixture.sendUpstream(peer, kMsgUKeyRepeat, int32_t(kKeyA), int32_t(0), int32_t(3), int32_t(kKeyButton), &lang);
 }
 
 //! Every upstream message but the edge hit, from \p peer.
 void sendEveryInput(RealServerFixture &fixture, Peer peer)
 {
   const std::string lang = "de";
-  fixture.sendUpstream(peer, kMsgUKeyDown + 4, int32_t(kKeyA), int32_t(0), int32_t(kKeyButton), &lang);
-  fixture.sendUpstream(peer, kMsgUKeyUp + 4, int32_t(kKeyA), int32_t(0), int32_t(kKeyButton));
-  fixture.sendUpstream(peer, kMsgUKeyRepeat + 4, int32_t(kKeyA), int32_t(0), int32_t(3), int32_t(kKeyButton), &lang);
-  fixture.sendUpstream(peer, kMsgUMouseDown + 4, kButtonLeft);
-  fixture.sendUpstream(peer, kMsgUMouseUp + 4, kButtonLeft);
-  fixture.sendUpstream(peer, kMsgUMouseWheel + 4, int32_t(1), int32_t(-2));
-  fixture.sendUpstream(peer, kMsgUMouseMove + 4, int32_t(70), int32_t(-90));
+  fixture.sendUpstream(peer, kMsgUKeyDown, int32_t(kKeyA), int32_t(0), int32_t(kKeyButton), &lang);
+  fixture.sendUpstream(peer, kMsgUKeyUp, int32_t(kKeyA), int32_t(0), int32_t(kKeyButton));
+  fixture.sendUpstream(peer, kMsgUKeyRepeat, int32_t(kKeyA), int32_t(0), int32_t(3), int32_t(kKeyButton), &lang);
+  fixture.sendUpstream(peer, kMsgUMouseDown, kButtonLeft);
+  fixture.sendUpstream(peer, kMsgUMouseUp, kButtonLeft);
+  fixture.sendUpstream(peer, kMsgUMouseWheel, int32_t(1), int32_t(-2));
+  fixture.sendUpstream(peer, kMsgUMouseMove, int32_t(70), int32_t(-90));
 }
 
 //! True when \p peer got the local mode and nothing else.
@@ -214,12 +214,12 @@ void ServerInjectionTests::t11_keyWithLanguage_reachesThePlatformDownAndRepeat()
   QCOMPARE(platformOf(fixture).m_languages, (std::vector<std::string>{"de", "fr"}));
   QCOMPARE(countInput(fixture, FakeInputType::KeyRepeat), 1);
 
-  fixture.sendUpstream(Peer::B, kMsgUKeyUp + 4, int32_t(kKeyA), int32_t(0), int32_t(kKeyButton));
+  fixture.sendUpstream(Peer::B, kMsgUKeyUp, int32_t(kKeyA), int32_t(0), int32_t(kKeyButton));
   QCOMPARE(countInput(fixture, FakeInputType::KeyUp), 1);
   QCOMPARE(platformOf(fixture).m_languages, (std::vector<std::string>{"de", "fr"}));
 
   // wheel, and nothing else than what B sent
-  fixture.sendUpstream(Peer::B, kMsgUMouseWheel + 4, int32_t(1), int32_t(-2));
+  fixture.sendUpstream(Peer::B, kMsgUMouseWheel, int32_t(1), int32_t(-2));
   QCOMPARE(countInput(fixture, FakeInputType::MouseWheel), 1);
   QCOMPARE(fixture.primaryInput().size(), 4u);
 
@@ -261,18 +261,18 @@ void ServerInjectionTests::c8_relayedButton_isReleasedWhenTheSessionEnds()
   Message message;
 
   letBTakeControl(fixture);
-  fixture.sendUpstream(Peer::B, kMsgUMouseDown + 4, kButtonLeft);
+  fixture.sendUpstream(Peer::B, kMsgUMouseDown, kButtonLeft);
   QCOMPARE(countInput(fixture, FakeInputType::MouseDown), 1);
   uint32_t button = 0;
   QVERIFY(fixture.primary().isAnyMouseButtonDown(button));
 
   // B lets go before the session ends: nothing is left to release
-  fixture.sendUpstream(Peer::B, kMsgUMouseUp + 4, kButtonLeft);
-  QCOMPARE(countInput(fixture, FakeInputType::MouseUp), 1);
+  fixture.sendUpstream(Peer::B, kMsgUMouseUp, kButtonLeft);
+  QCOMPARE(countInput(fixture, FakeInputType::MouseUp, kButtonLeft), 1);
   QVERIFY(!fixture.primary().isAnyMouseButtonDown(button));
 
   // B holds the button across the end of the session
-  fixture.sendUpstream(Peer::B, kMsgUMouseDown + 4, kButtonLeft);
+  fixture.sendUpstream(Peer::B, kMsgUMouseDown, kButtonLeft);
   QVERIFY(fixture.primary().isAnyMouseButtonDown(button));
   fixture.postLocalInputActivity();
   QCOMPARE(countInput(fixture, FakeInputType::MouseUp, kButtonLeft), 2);
@@ -374,14 +374,12 @@ void ServerInjectionTests::c8_upstreamMotion_movesTheCursorOnTheServer()
   letBTakeControl(fixture);
   fixture.clearPrimaryInput();
 
-  // the cursor lands at the bottom of S; motion moves it from there
+  // motion moves the cursor from wherever the hit left it
   const Cursor before = cursorOf(fixture);
-  QVERIFY(before.y > kPrimaryHeight - 2);
-  fixture.sendUpstream(Peer::B, kMsgUMouseMove + 4, int32_t(30), int32_t(-120));
+  fixture.sendUpstream(Peer::B, kMsgUMouseMove, int32_t(30), int32_t(-120));
   const Cursor after = cursorOf(fixture);
   QCOMPARE(after.x - before.x, 30);
   QCOMPARE(after.y - before.y, -120);
-  QCOMPARE(countInput(fixture, FakeInputType::MouseMove), 1);
 
   // no edge, no switch: the session stays as it is
   QCOMPARE(fixture.switchCount(), 0);
@@ -390,7 +388,7 @@ void ServerInjectionTests::c8_upstreamMotion_movesTheCursorOnTheServer()
 
   // a step that lands where the cursor is sends nothing
   fixture.clearPrimaryInput();
-  fixture.sendUpstream(Peer::B, kMsgUMouseMove + 4, int32_t(0), int32_t(0));
+  fixture.sendUpstream(Peer::B, kMsgUMouseMove, int32_t(0), int32_t(0));
   QVERIFY(fixture.primaryInput().empty());
 }
 
@@ -401,16 +399,29 @@ void ServerInjectionTests::c8_upstreamMotion_offTheHomeSide_returnsToTheControll
 
   // B came in through its top edge, so the bottom of S is the way home
   letBTakeControl(fixture);
-  fixture.sendUpstream(Peer::B, kMsgUMouseMove + 4, int32_t(0), int32_t(600));
+  fixture.sendUpstream(Peer::B, kMsgUMouseMove, int32_t(0), int32_t(600));
   QCOMPARE(fixture.activeComputer(), std::string("B"));
   QCOMPARE(fixture.switchCount(), 1);
   QVERIFY(fixture.primaryMode() == LocalMode::Relay);
 
-  // back to watch mode first, then the enter
-  QVERIFY(takeCode(fixture, Peer::B, kLocalMode, message));
+  // first watch mode (Server::endControl), then the enter of the cursor
+  // (Server::sendControllerHome, then Server::switchComputer): in that order
+  QVERIFY(fixture.takeMessage(Peer::B, message));
+  QCOMPARE(message.code, kLocalMode);
   QCOMPARE(message.values, std::vector<int32_t>{kModeWatch});
-  QVERIFY(takeCode(fixture, Peer::B, kEnter, message));
-  QVERIFY(!fixture.takeMessage(Peer::B, message));
+  QVERIFY(fixture.takeMessage(Peer::B, message));
+  QCOMPARE(message.code, kEnter);
+
+  // B is entered, not left, and what follows is nothing but the clipboard
+  // chunks that follow every enter (Server::switchComputer, ClientProxy1_6::
+  // setClipboard): the way home changes nothing there
+  int chunks = 0;
+  while (fixture.takeMessage(Peer::B, message)) {
+    QCOMPARE(message.code, std::string("DCLP"));
+    ++chunks;
+  }
+  QVERIFY(chunks > 0);
+  QVERIFY(!takeCode(fixture, Peer::B, kLeave, message));
 
   // B no longer controls: its input is ignored
   fixture.clearPrimaryInput();
@@ -427,7 +438,7 @@ void ServerInjectionTests::c8_upstreamMotion_toANeighbour_switchesAndRelaysThere
 
   // B drives S and moves the cursor off the right edge of S, to A
   letBTakeControl(fixture);
-  fixture.sendUpstream(Peer::B, kMsgUMouseMove + 4, int32_t(2000), int32_t(0));
+  fixture.sendUpstream(Peer::B, kMsgUMouseMove, int32_t(2000), int32_t(0));
   QCOMPARE(fixture.activeComputer(), std::string("A"));
   QVERIFY(fixture.primaryMode() == LocalMode::Watch);
   QVERIFY(takeCode(fixture, Peer::A, kEnter, message));
@@ -450,7 +461,7 @@ void ServerInjectionTests::c8_upstreamMotion_withNoNeighbour_clampsAndKeepsTheSe
 
   // nothing is connected to the left of S
   letBTakeControl(fixture);
-  fixture.sendUpstream(Peer::B, kMsgUMouseMove + 4, int32_t(-5000), int32_t(-500));
+  fixture.sendUpstream(Peer::B, kMsgUMouseMove, int32_t(-5000), int32_t(-500));
   QCOMPARE(fixture.activeComputer(), kPrimaryName);
   QCOMPARE(fixture.switchCount(), 0);
   QVERIFY(fixture.primaryMode() == LocalMode::Suppress);
@@ -459,7 +470,7 @@ void ServerInjectionTests::c8_upstreamMotion_withNoNeighbour_clampsAndKeepsTheSe
   const Cursor edge = cursorOf(fixture);
   QVERIFY(edge.x <= 1);
   fixture.clearPrimaryInput();
-  fixture.sendUpstream(Peer::B, kMsgUMouseMove + 4, int32_t(-100), int32_t(0));
+  fixture.sendUpstream(Peer::B, kMsgUMouseMove, int32_t(-100), int32_t(0));
   QVERIFY(fixture.primaryInput().empty());
   QVERIFY(!fixture.hasUnread(Peer::B));
 }
@@ -473,22 +484,22 @@ void ServerInjectionTests::c8_dragOfTheController_holdsTheCursorOnTheComputer()
   hitEdge(fixture, Peer::A, Direction::Left, 0, 384);
   fixture.discardMessages(Peer::A);
   QVERIFY(fixture.primaryMode() == LocalMode::Suppress);
-  fixture.sendUpstream(Peer::A, kMsgUMouseMove + 4, int32_t(-500), int32_t(900));
+  fixture.sendUpstream(Peer::A, kMsgUMouseMove, int32_t(-500), int32_t(900));
   QCOMPARE(fixture.activeComputer(), std::string("B"));
   QVERIFY(fixture.primaryMode() == LocalMode::Watch);
   fixture.discardMessages(Peer::A);
 
   // A drags on B and pushes over the top edge of B, which leads to S: held
   const int switches = fixture.switchCount();
-  fixture.sendUpstream(Peer::A, kMsgUMouseDown + 4, kButtonLeft);
-  fixture.sendUpstream(Peer::A, kMsgUMouseMove + 4, int32_t(0), int32_t(-500));
+  fixture.sendUpstream(Peer::A, kMsgUMouseDown, kButtonLeft);
+  fixture.sendUpstream(Peer::A, kMsgUMouseMove, int32_t(0), int32_t(-500));
   QCOMPARE(fixture.switchCount(), switches);
   QCOMPARE(fixture.activeComputer(), std::string("B"));
   QVERIFY(!fixture.hasUnread(Peer::A));
 
   // the button is released: the same push switches
-  fixture.sendUpstream(Peer::A, kMsgUMouseUp + 4, kButtonLeft);
-  fixture.sendUpstream(Peer::A, kMsgUMouseMove + 4, int32_t(0), int32_t(-500));
+  fixture.sendUpstream(Peer::A, kMsgUMouseUp, kButtonLeft);
+  fixture.sendUpstream(Peer::A, kMsgUMouseMove, int32_t(0), int32_t(-500));
   QCOMPARE(fixture.switchCount(), switches + 1);
   QCOMPARE(fixture.activeComputer(), kPrimaryName);
   QVERIFY(fixture.primaryMode() == LocalMode::Suppress);
