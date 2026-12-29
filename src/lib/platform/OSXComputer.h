@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "deskflow/EdgeZone.h"
 #include "deskflow/PlatformComputer.h"
 #include "platform/OSXClipboard.h"
 #include "platform/OSXPowerManager.h"
@@ -19,6 +20,7 @@
 #include <mach/mach_interface.h>
 #include <mach/mach_port.h>
 
+#include <atomic>
 #include <bitset>
 #include <map>
 #include <memory>
@@ -114,7 +116,10 @@ private:
   void sendClipboardEvent(EventTypes type, ClipboardID id) const;
 
   // message handlers
-  bool onMouseMove(CGEventRef event);
+  // frozen is true when the cursor does not follow the mouse, so the raw deltas are read
+  bool onMouseMove(CGEventRef event, bool frozen);
+  // reports the edges the local cursor is in the jump zone of (event data: EdgeHitInfo)
+  void onLocalMotion(CGEventRef event) const;
   // mouse button handler.  pressed is true if this is a mousedown
   // event, false if it is a mouseup event.  macButton is the index
   // of the button pressed using the mac button mapping.
@@ -168,11 +173,14 @@ private:
 
   // Quartz event tap support
   static CGEventRef handleCGInputEvent(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon);
-  static CGEventRef
-  handleCGInputEventSecondary(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon);
 
   // convert CFString to char*
   static char *CFStringRefToUTF8String(CFStringRef aString);
+
+  // local modes, event thread only
+  void captureLocalCursor();
+  void releaseLocalCursor();
+  void parkLocalCursor();
 
 private:
   struct HotKeyItem
@@ -222,8 +230,8 @@ private:
   // true if screen is being used as a primary screen, false otherwise
   bool m_isPrimary;
 
-  // true if mouse has entered the screen
-  bool m_isOnComputer;
+  // true if mouse has entered the screen; written on the event thread, read by the event tap
+  std::atomic<bool> m_isOnComputer;
 
   // the display
   CGDirectDisplayID m_displayID;
@@ -233,6 +241,13 @@ private:
   int32_t m_x, m_y;
   int32_t m_w, m_h;
   int32_t m_xCenter, m_yCenter;
+
+  // local mode and computer shape, written on the event thread and read by the event tap
+  std::atomic<LocalMode> m_localMode{LocalMode::Off};
+  std::atomic<EdgeZoneShape> m_zoneShape;
+
+  // true while the local mouse is split from the cursor (relay), event thread only
+  bool m_localCursorCaptured = false;
 
   // mouse state
   mutable int32_t m_xCursor, m_yCursor;

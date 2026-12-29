@@ -40,6 +40,7 @@
 #include <libproc.h>
 #include <mach-o/dyld.h>
 #include <math.h>
+#include <unistd.h>
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -69,6 +70,12 @@ static inline bool needsEventNumber()
 
 int getSecureInputEventPID();
 std::string getProcessName(int pid);
+
+// input posted by this process carries its own process id
+static bool isOwnInjected(CGEventRef event)
+{
+  return CGEventGetIntegerValueField(event, kCGEventSourceUnixProcessID) == getpid();
+}
 
 // TODO: upgrade deprecated function usage in these functions.
 void setZeroSuppressionInterval();
@@ -716,8 +723,8 @@ void OSXComputer::enable()
     // not on the primary display (acting as a client). This way, if a local event comes in
     // (either keyboard or mouse), we can make sure to show the cursor if we've hidden it.
     m_eventTapPort = CGEventTapCreate(
-        kCGHIDEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault, kCGEventMaskForAllEvents,
-        handleCGInputEventSecondary, this
+        kCGHIDEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault, kCGEventMaskForAllEvents, handleCGInputEvent,
+        this
     );
   }
 
@@ -749,6 +756,10 @@ void OSXComputer::enable()
 void OSXComputer::disable()
 {
   showCursor();
+
+  // every session starts from Off, with the local mouse driving the cursor again
+  m_localMode = LocalMode::Off;
+  m_localCursorCaptured = false;
 
   // FIXME -- stop watching jump zones, stop capturing input
 
@@ -827,6 +838,9 @@ void OSXComputer::leave()
     // a client (onMouseMove reads raw deltas instead). must follow hideCursor(),
     // which re-associates. re-coupled in enter()/disable().
     CGAssociateMouseAndMouseCursorPosition(false);
+  } else if (m_localCursorCaptured) {
+    // hideCursor() re-associated; a secondary relaying keeps its cursor frozen
+    CGAssociateMouseAndMouseCursorPosition(false);
   }
 
   // now off computer
@@ -896,9 +910,69 @@ bool OSXComputer::isPrimary() const
   return m_isPrimary;
 }
 
-void OSXComputer::setLocalMode(LocalMode)
+void OSXComputer::setLocalMode(LocalMode mode)
 {
-  // Reverse control behaviour is added by a later change.
+  const LocalMode previous = m_localMode.exchange(mode);
+  if (previous == mode) {
+    return;
+  }
+
+  // runs on the event thread, so the cursor may be touched here but no event may be sent
+  if (previous == LocalMode::Relay) {
+    releaseLocalCursor();
+  }
+
+  switch (mode) {
+  case LocalMode::Relay:
+    captureLocalCursor();
+    break;
+
+  case LocalMode::Watch:
+    // Off is left through enter(), which has just shown the cursor
+    if (previous != LocalMode::Off) {
+      parkLocalCursor();
+    }
+    break;
+
+  case LocalMode::Off:
+  case LocalMode::Suppress:
+    break;
+  }
+}
+
+void OSXComputer::captureLocalCursor()
+{
+  hideCursor();
+
+  // hideCursor() re-associates, so the capture must follow it (as in leave())
+  CGAssociateMouseAndMouseCursorPosition(false);
+  m_localCursorCaptured = true;
+
+  warpCursor(m_xCenter, m_yCenter);
+}
+
+void OSXComputer::releaseLocalCursor()
+{
+  m_localCursorCaptured = false;
+
+  if (m_isOnComputer) {
+    showCursor();
+  } else {
+    // the cursor stays hidden, as for any computer the cursor has left
+    CGAssociateMouseAndMouseCursorPosition(true);
+  }
+}
+
+void OSXComputer::parkLocalCursor()
+{
+  // a cursor left in the jump zone would report a hit again on the next move
+  int32_t x, y;
+  getCursorPos(x, y);
+  const auto shape = m_zoneShape.load();
+  const bool inside = (x >= shape.x && x < shape.x + shape.width && y >= shape.y && y < shape.y + shape.height);
+  if (!inside || getEdgeZoneHit(x, y, shape, getJumpZoneSize()).isOnEdge()) {
+    warpCursor(m_xCenter, m_yCenter);
+  }
 }
 
 void OSXComputer::sendEvent(EventTypes type, void *data) const
@@ -990,9 +1064,9 @@ void OSXComputer::handleSystemEvent(const Event &event)
   }
 }
 
-bool OSXComputer::onMouseMove(CGEventRef event)
+bool OSXComputer::onMouseMove(CGEventRef event, bool frozen)
 {
-  if (m_isOnComputer) {
+  if (!frozen) {
     // motion on primary computer.  the event may have been queued a while, so
     // query the live cursor position rather than the stale event position.
     CGEventRef posEvent = CGEventCreate(NULL);
@@ -1028,6 +1102,20 @@ bool OSXComputer::onMouseMove(CGEventRef event)
   }
 
   return true;
+}
+
+void OSXComputer::onLocalMotion(CGEventRef event) const
+{
+  const CGPoint pos = CGEventGetLocation(event);
+
+  // reported on every move: no direction means the cursor left the zone
+  const EdgeZoneHit hit = getEdgeZoneHit((int32_t)pos.x, (int32_t)pos.y, m_zoneShape.load(), getJumpZoneSize());
+
+  auto *info = (deskflow::EdgeHitInfo *)malloc(sizeof(deskflow::EdgeHitInfo));
+  info->direction = hit.direction();
+  info->x = (int32_t)pos.x;
+  info->y = (int32_t)pos.y;
+  sendEvent(EventTypes::LocalEdgeHit, info);
 }
 
 bool OSXComputer::onMouseButton(bool pressed, uint16_t macButton)
@@ -1355,6 +1443,8 @@ bool OSXComputer::updateComputerShape()
   m_xCenter = (rect.origin.x + rect.size.width) / 2;
   m_yCenter = (rect.origin.y + rect.size.height) / 2;
 
+  m_zoneShape.store(EdgeZoneShape{m_x, m_y, m_w, m_h});
+
   delete[] displays;
   // We want to notify the peer computer whether we are primary computer or not
   sendEvent(EventTypes::ComputerShapeChanged);
@@ -1655,71 +1745,92 @@ bool OSXComputer::HotKeyItem::operator<(const HotKeyItem &x) const
   return (m_keycode < x.m_keycode || (m_keycode == x.m_keycode && m_mask < x.m_mask));
 }
 
-// Quartz event tap support for the secondary display. This makes sure that we
-// will show the cursor if a local event comes in while deskflow has the cursor
-// off the computer.
-CGEventRef
-OSXComputer::handleCGInputEventSecondary(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon)
-{
-  // this fix is really screwing with the correct show/hide behavior. it
-  // should be tested better before reintroducing.
-  return event;
-
-  OSXComputer *computer = (OSXComputer *)refcon;
-  if (computer->m_cursorHidden && type == kCGEventMouseMoved) {
-
-    CGPoint pos = CGEventGetLocation(event);
-    if (pos.x != computer->m_xCenter || pos.y != computer->m_yCenter) {
-
-      LOG_DEBUG("show cursor on secondary, type=%d pos=%d,%d", type, pos.x, pos.y);
-      computer->showCursor();
-    }
-  }
-  return event;
-}
-
-// Quartz event tap support
+// Quartz event tap support. The tap runs on its own thread: it only reads the local mode,
+// decides pass or consume and posts events; the cursor itself is changed on the event thread.
 CGEventRef OSXComputer::handleCGInputEvent(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon)
 {
   OSXComputer *computer = (OSXComputer *)refcon;
+  const LocalMode mode = computer->m_localMode.load();
+
+  // a secondary that takes no part passes everything through
+  if (mode == LocalMode::Off && !computer->m_isPrimary) {
+    return event;
+  }
+
+  // input injected by this process must neither be consumed nor reported, or it would
+  // echo through the tap and count as local input
+  if (mode != LocalMode::Off && event != nullptr && isOwnInjected(event)) {
+    return event;
+  }
+
+  // input is forwarded to the server (Off here means the primary without reverse control)
+  const bool relay = (mode == LocalMode::Relay || mode == LocalMode::Off);
+  const bool suppress = (mode == LocalMode::Suppress);
 
   switch (type) {
   case kCGEventLeftMouseDown:
   case kCGEventRightMouseDown:
   case kCGEventOtherMouseDown:
-    computer->onMouseButton(true, CGEventGetIntegerValueField(event, kCGMouseEventButtonNumber) + 1);
+    if (suppress) {
+      computer->sendEvent(EventTypes::LocalInputActivity);
+    } else if (relay || computer->m_isPrimary) {
+      computer->onMouseButton(true, CGEventGetIntegerValueField(event, kCGMouseEventButtonNumber) + 1);
+    }
     break;
   case kCGEventLeftMouseUp:
   case kCGEventRightMouseUp:
   case kCGEventOtherMouseUp:
-    computer->onMouseButton(false, CGEventGetIntegerValueField(event, kCGMouseEventButtonNumber) + 1);
+    if (suppress) {
+      computer->sendEvent(EventTypes::LocalInputActivity);
+    } else if (relay || computer->m_isPrimary) {
+      computer->onMouseButton(false, CGEventGetIntegerValueField(event, kCGMouseEventButtonNumber) + 1);
+    }
     break;
   case kCGEventLeftMouseDragged:
   case kCGEventRightMouseDragged:
   case kCGEventOtherMouseDragged:
   case kCGEventMouseMoved:
-    // off-computer the cursor is frozen (see leave()), so fall through to consume
-    // the move below instead of returning (leaking) it to local apps.
-    computer->onMouseMove(event);
+    if (suppress) {
+      computer->sendEvent(EventTypes::LocalInputActivity);
+    } else if (relay) {
+      // the cursor is frozen while relaying (see leave() and captureLocalCursor()), so
+      // onMouseMove reads the raw deltas instead of leaking the move to local apps.
+      computer->onMouseMove(event, true);
+    } else if (computer->m_isPrimary) {
+      computer->onMouseMove(event, false);
+    } else {
+      computer->onLocalMotion(event);
+    }
     break;
   case kCGEventScrollWheel:
-    computer->onMouseWheel(
-        computer->mapScrollWheelToDeskflow(CGEventGetIntegerValueField(event, kCGScrollWheelEventDeltaAxis2)),
-        computer->mapScrollWheelToDeskflow(CGEventGetIntegerValueField(event, kCGScrollWheelEventDeltaAxis1))
-    );
+    if (suppress) {
+      computer->sendEvent(EventTypes::LocalInputActivity);
+    } else if (relay || computer->m_isPrimary) {
+      computer->onMouseWheel(
+          computer->mapScrollWheelToDeskflow(CGEventGetIntegerValueField(event, kCGScrollWheelEventDeltaAxis2)),
+          computer->mapScrollWheelToDeskflow(CGEventGetIntegerValueField(event, kCGScrollWheelEventDeltaAxis1))
+      );
+    }
     break;
   case kCGEventKeyDown:
   case kCGEventKeyUp:
   case kCGEventFlagsChanged:
-    computer->onKey(event);
+    if (suppress) {
+      computer->sendEvent(EventTypes::LocalInputActivity);
+    } else if (relay || computer->m_isPrimary) {
+      computer->onKey(event);
+    }
     break;
-  case kCGEventTapDisabledByTimeout:
-    // Re-enable our event-tap if we still have accessibility permissions
-    if (computer->checkAXPermissions()) {
+  case kCGEventTapDisabledByTimeout: {
+    // Re-enable our event-tap if we still have accessibility permissions. A secondary only
+    // tests the permission: disable() joins this thread, so it must not run here.
+    const bool trusted = computer->m_isPrimary ? computer->checkAXPermissions() : AXIsProcessTrusted();
+    if (trusted) {
       CGEventTapEnable(computer->m_eventTapPort, true);
       LOG_INFO("quartz event tap was disabled by timeout, re-enabling");
     }
     break;
+  }
   case kCGEventTapDisabledByUserInput:
     LOG_ERR("quartz event tap was disabled by user input");
     break;
@@ -1729,10 +1840,13 @@ CGEventRef OSXComputer::handleCGInputEvent(CGEventTapProxy proxy, CGEventType ty
     if (type == NX_SYSDEFINED) {
       if (isMediaKeyEvent(event)) {
         LOG_VERBOSE("detected media key event");
-        computer->onMediaKey(event);
+        if (suppress) {
+          computer->sendEvent(EventTypes::LocalInputActivity);
+        } else if (relay || computer->m_isPrimary) {
+          computer->onMediaKey(event);
+        }
       } else {
         LOG_VERBOSE("ignoring unknown system defined event");
-        return event;
       }
       break;
     }
@@ -1740,7 +1854,8 @@ CGEventRef OSXComputer::handleCGInputEvent(CGEventTapProxy proxy, CGEventType ty
     LOG_VERBOSE("unknown quartz event type: 0x%02x", type);
   }
 
-  if (computer->m_isOnComputer) {
+  // in Off the primary passes input only while the cursor is on it, as before
+  if (mode == LocalMode::Watch || (mode == LocalMode::Off && computer->m_isOnComputer)) {
     return event;
   } else {
     return nullptr;
