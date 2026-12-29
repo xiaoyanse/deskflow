@@ -21,6 +21,7 @@
 #include "deskflow/ClientApp.h"
 #include "deskflow/Clipboard.h"
 #include "deskflow/DisplayException.h"
+#include "deskflow/EdgeZone.h"
 #include "deskflow/KeyMap.h"
 #include "platform/MSWindowsClipboard.h"
 #include "platform/MSWindowsDesks.h"
@@ -31,6 +32,7 @@
 #include <Shlobj.h>
 #include <algorithm>
 #include <comutil.h>
+#include <cstdlib>
 #include <string.h>
 
 // suppress warning about GetVersionEx, which is used indirectly in this
@@ -191,12 +193,12 @@ void MSWindowsComputer::enable()
   // track the active desk and (re)install the hooks
   m_desks->enable();
 
-  if (m_isPrimary) {
+  if (m_isPrimary || m_hooksLoaded) {
     // set jump zones
     m_hook.setZone(m_x, m_y, m_w, m_h, getJumpZoneSize());
 
     // watch jump zones
-    m_hook.setMode(kHOOK_WATCH_JUMP_ZONE);
+    updateHookMode();
   }
 }
 
@@ -208,10 +210,16 @@ void MSWindowsComputer::disable()
   // stop tracking the active desk
   m_desks->disable();
 
-  if (m_isPrimary) {
+  // the local mode ends with the connection
+  m_localMode = LocalMode::Off;
+  MSWindowsHook::setLocalModeActive(false);
+
+  if (m_isPrimary || m_hooksLoaded) {
     // disable hooks
     m_hook.setMode(kHOOK_DISABLE);
+  }
 
+  if (m_isPrimary) {
     // enable special key sequences on win95 family
     enableSpecialKeys(true);
   }
@@ -261,6 +269,12 @@ void MSWindowsComputer::enter()
 
   // now on computer
   m_isOnComputer = true;
+
+  // a secondary relays its input until it is told otherwise
+  if (!m_isPrimary && m_localMode == LocalMode::Relay) {
+    nextMark();
+  }
+  updateHookMode();
   setupMouseKeys();
 }
 
@@ -316,6 +330,13 @@ void MSWindowsComputer::leave()
 
   // now off computer
   m_isOnComputer = false;
+
+  // all messages prior to now are invalid, and motion is measured from the centre
+  if (!m_isPrimary && m_localMode == LocalMode::Relay) {
+    nextMark();
+    saveMousePosition(m_xCenter, m_yCenter);
+  }
+  updateHookMode();
 }
 
 bool MSWindowsComputer::setClipboard(ClipboardID, const IClipboard *src)
@@ -413,9 +434,74 @@ bool MSWindowsComputer::isPrimary() const
   return m_isPrimary;
 }
 
-void MSWindowsComputer::setLocalMode(LocalMode)
+void MSWindowsComputer::setLocalMode(LocalMode mode)
 {
-  // Reverse control behaviour is added by a later change.
+  if (mode != LocalMode::Off && !m_hooksLoaded) {
+    // without the hooks nothing can be watched, captured or suppressed
+    if (!loadHooks()) {
+      mode = LocalMode::Off;
+    }
+  }
+  const LocalMode oldMode = m_localMode;
+  m_localMode = mode;
+  m_onLocalEdge = false;
+  MSWindowsHook::setLocalModeActive(mode != LocalMode::Off);
+  if (m_isEnabled) {
+    updateHookMode();
+    // the desk threads install the hooks only once asked, whatever core/useHooks says
+    if (!m_useHooks && !m_hookInstalled) {
+      m_desks->installHooks();
+      m_hookInstalled = true;
+    }
+    // back from relaying to local use without an enter: show the cursor again
+    if (mode == LocalMode::Watch && !m_isPrimary && !m_isOnComputer) {
+      m_desks->enter();
+    }
+  }
+  LOG_DEBUG("local mode %d (was %d)", static_cast<int>(mode), static_cast<int>(oldMode));
+}
+
+bool MSWindowsComputer::loadHooks()
+{
+  try {
+    m_hook.loadLibrary();
+  } catch (...) {
+    LOG_ERR("failed to load the hook library, reverse control is unavailable on this computer");
+    return false;
+  }
+
+  m_hooksLoaded = true;
+
+  // loading has reset the zone, the sides and the mode
+  m_hook.setZone(m_x, m_y, m_w, m_h, getJumpZoneSize());
+  m_hook.setSides(m_activeSides);
+  return true;
+}
+
+void MSWindowsComputer::updateHookMode()
+{
+  switch (m_localMode) {
+  case LocalMode::Watch:
+    m_hook.setMode(kHOOK_WATCH_JUMP_ZONE);
+    break;
+
+  case LocalMode::Relay:
+    m_hook.setMode(kHOOK_RELAY_EVENTS);
+    break;
+
+  case LocalMode::Suppress:
+    m_hook.setMode(kHOOK_SUPPRESS_EVENTS);
+    break;
+
+  case LocalMode::Off:
+    // as without reverse control
+    if (!m_isPrimary) {
+      m_hook.setMode(kHOOK_DISABLE);
+    } else {
+      m_hook.setMode(m_isOnComputer ? kHOOK_WATCH_JUMP_ZONE : kHOOK_RELAY_EVENTS);
+    }
+    break;
+  }
 }
 
 void *MSWindowsComputer::getEventTarget() const
@@ -512,6 +598,7 @@ void MSWindowsComputer::reconfigure(uint32_t activeSides)
   assert(m_isPrimary);
   const static auto sidesText = sidesMaskToString(activeSides);
   LOG_DEBUG("active sides: %s (0x%02x)", sidesText.c_str(), activeSides);
+  m_activeSides = activeSides;
   m_hook.setSides(activeSides);
 }
 
@@ -876,13 +963,56 @@ bool MSWindowsComputer::onPreDispatch(HWND hwnd, UINT message, WPARAM wParam, LP
   case DESKFLOW_MSG_DEBUG:
     LOG_VERBOSE("hook: 0x%08x 0x%08x", wParam, lParam);
     return true;
+
+  case DESKFLOW_MSG_INPUT_ACTIVITY:
+    // one message per physical event that the hook dropped
+    if (m_localMode == LocalMode::Suppress) {
+      sendEvent(EventTypes::LocalInputActivity);
+    }
+    return true;
   }
 
-  if (m_isPrimary) {
+  // a secondary in Relay is treated as the primary is when it relays its own input, but
+  // only once the cursor has left it; until then the server is about to change the state
+  if (m_isPrimary || (m_localMode == LocalMode::Relay && !m_isOnComputer)) {
     return onPreDispatchPrimary(hwnd, message, wParam, lParam);
+  }
+  if (m_localMode == LocalMode::Watch) {
+    return onPreDispatchSecondary(hwnd, message, wParam, lParam);
   }
 
   return false;
+}
+
+bool MSWindowsComputer::onPreDispatchSecondary(HWND, UINT message, WPARAM wParam, LPARAM lParam)
+{
+  // in Watch the local input acts on this computer as usual; only the cursor is watched
+  if (message != DESKFLOW_MSG_MOUSE_MOVE) {
+    return false;
+  }
+
+  const int32_t x = static_cast<int32_t>(wParam);
+  const int32_t y = static_cast<int32_t>(lParam);
+  const EdgeZoneShape shape{m_x, m_y, m_w, m_h};
+  const EdgeZoneHit hit = getEdgeZoneHit(x, y, shape, getJumpZoneSize());
+
+  // report entering the jump zone and leaving it, not every move inside it
+  if (hit.isOnEdge() != m_onLocalEdge) {
+    m_onLocalEdge = hit.isOnEdge();
+
+    // the event queue frees the data of an event with free()
+    auto *info = static_cast<deskflow::EdgeHitInfo *>(malloc(sizeof(deskflow::EdgeHitInfo)));
+    if (info == nullptr) {
+      LOG_ERR("malloc failed on %s:%s", __FILE__, __LINE__);
+      return true;
+    }
+    info->direction = hit.isOnEdge() ? hit.direction() : Direction::NoDirection;
+    info->x = x;
+    info->y = y;
+    sendEvent(EventTypes::LocalEdgeHit, info);
+  }
+
+  return true;
 }
 
 bool MSWindowsComputer::onPreDispatchPrimary(HWND, UINT message, WPARAM wParam, LPARAM lParam)
@@ -1338,6 +1468,8 @@ bool MSWindowsComputer::onDisplayChange()
       else {
         m_hook.setZone(m_x, m_y, m_w, m_h, getJumpZoneSize());
       }
+    } else if (m_hooksLoaded) {
+      m_hook.setZone(m_x, m_y, m_w, m_h, getJumpZoneSize());
     }
 
     // send new computer info

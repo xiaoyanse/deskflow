@@ -44,6 +44,7 @@ static std::mutex g_keyStateMutex;
 static DWORD g_hookThread = 0;
 static bool g_fakeServerInput = false;
 static BOOL g_isPrimary = TRUE;
+static bool g_localModeActive = false;
 
 MSWindowsHook::~MSWindowsHook()
 {
@@ -147,6 +148,23 @@ void MSWindowsHook::setMode(EHookMode mode)
     return;
   }
   g_mode = mode;
+}
+
+void MSWindowsHook::setLocalModeActive(bool active)
+{
+  g_localModeActive = active;
+}
+
+// Injected input is this computer passing on input from another computer, but only
+// while reverse control is in use. Otherwise it is treated as any other event.
+static bool isInjectedExempt(bool injected)
+{
+  return injected && (g_localModeActive || g_mode == kHOOK_SUPPRESS_EVENTS);
+}
+
+static void postLocalInputActivity()
+{
+  PostThreadMessage(g_threadID, DESKFLOW_MSG_INPUT_ACTIVITY, 0, 0);
 }
 
 bool MSWindowsHook::getPhysicalKeyState(BYTE keys[MSWindowsHook::kVirtualKeyCount])
@@ -332,7 +350,7 @@ static WPARAM mapKeyDown(
   return charAndVirtKey;
 }
 
-static bool keyboardHookHandler(WPARAM wParam, LPARAM lParam)
+static bool keyboardHookHandler(WPARAM wParam, LPARAM lParam, bool injected)
 {
   DWORD vkCode = static_cast<DWORD>(wParam);
   bool kf_up = (lParam & (KF_UP << 16)) != 0;
@@ -355,6 +373,15 @@ static bool keyboardHookHandler(WPARAM wParam, LPARAM lParam)
   if (g_fakeServerInput) {
     PostThreadMessage(g_threadID, DESKFLOW_MSG_DEBUG, 0xfe000000u | wParam, lParam);
     return false;
+  }
+
+  if (isInjectedExempt(injected)) {
+    return false;
+  }
+
+  if (g_mode == kHOOK_SUPPRESS_EVENTS) {
+    postLocalInputActivity();
+    return true;
   }
 
   // VK_RSHIFT may be sent with an extended scan code but right shift
@@ -503,8 +530,8 @@ static LRESULT CALLBACK keyboardLLHook(int code, WPARAM wParam, LPARAM lParam)
     // we don't know that info.  as a result we'll never generate
     // key repeat events.
 
-    // handle the message
-    if (keyboardHookHandler(wParam, lParam)) {
+    // handle the message; the fake input marker is injected and must be recognised first
+    if (keyboardHookHandler(wParam, lParam, injected)) {
       return 1;
     }
   }
@@ -520,6 +547,11 @@ static LRESULT CALLBACK keyboardLLHook(int code, WPARAM wParam, LPARAM lParam)
 
 static bool mouseHookHandler(WPARAM wParam, int32_t x, int32_t y, int32_t data)
 {
+  if (g_mode == kHOOK_SUPPRESS_EVENTS) {
+    postLocalInputActivity();
+    return true;
+  }
+
   switch (wParam) {
   case WM_LBUTTONDOWN:
   case WM_MBUTTONDOWN:
@@ -630,7 +662,7 @@ static LRESULT CALLBACK mouseLLHook(int code, WPARAM wParam, LPARAM lParam)
     MSLLHOOKSTRUCT *info = reinterpret_cast<MSLLHOOKSTRUCT *>(lParam);
 
     bool const injected = info->flags & LLMHF_INJECTED;
-    if (!g_isPrimary && injected) {
+    if (isInjectedExempt(injected) || (!g_isPrimary && injected)) {
       return CallNextHookEx(g_mouseLL, code, wParam, lParam);
     }
 

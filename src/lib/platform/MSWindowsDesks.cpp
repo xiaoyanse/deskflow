@@ -204,6 +204,31 @@ void MSWindowsDesks::updateKeys()
   sendMessage(DESKFLOW_MSG_SYNC_KEYS, 0, 0);
 }
 
+void MSWindowsDesks::installHooks()
+{
+  m_useHooks = true;
+
+  // a desk thread installs the hooks only on DESKFLOW_MSG_SWITCH, which a desk change
+  // sends to the active desk alone. The other desks go first so that the active desk,
+  // which receives the input, ends up owning the hooks.
+  for (const auto &entry : m_desks) {
+    if (entry.second != m_activeDesk) {
+      PostThreadMessage(entry.second->m_threadID, DESKFLOW_MSG_SWITCH, 0, 0);
+    }
+  }
+  sendMessage(DESKFLOW_MSG_SWITCH, 0, 0);
+}
+
+// A window on the primary computer with low-level hooks should never activate. A
+// secondary keeps its hider window enabled, as it is without hooks, so that it still
+// hides on local motion.
+void MSWindowsDesks::enableDeskWindow(Desk *desk) const
+{
+  if (desk->m_window != nullptr) {
+    EnableWindow(desk->m_window, (m_isPrimary && desk->m_lowLevel) ? FALSE : TRUE);
+  }
+}
+
 void MSWindowsDesks::setShape(
     int32_t x, int32_t y, int32_t width, int32_t height, int32_t xCenter, int32_t yCenter, bool isMultimon
 )
@@ -555,8 +580,8 @@ void MSWindowsDesks::deskEnter(Desk *desk)
   AttachThreadInput(thatThread, thisThread, TRUE);
   SetForegroundWindow(desk->m_foregroundWindow);
   AttachThreadInput(thatThread, thisThread, FALSE);
-  EnableWindow(desk->m_window, desk->m_lowLevel ? FALSE : TRUE);
   desk->m_foregroundWindow = nullptr;
+  enableDeskWindow(desk);
 }
 
 void MSWindowsDesks::deskLeave(Desk *desk, HKL keyLayout)
@@ -705,10 +730,7 @@ void MSWindowsDesks::deskThread(const void *vdesk)
           break;
         }
 
-        // a window on the primary computer with low-level hooks
-        // should never activate.
-        if (desk->m_window)
-          EnableWindow(desk->m_window, desk->m_lowLevel ? FALSE : TRUE);
+        enableDeskWindow(desk);
       }
       break;
 

@@ -123,6 +123,12 @@ public:
   std::string getSecureInputApp() const override;
   void setLocalMode(LocalMode mode) override;
 
+private:
+  // load the hook library now that reverse control needs it; true on success
+  bool loadHooks();
+  // make the hook mode follow the local mode, and the cursor state when the mode is Off
+  void updateHookMode();
+
 protected:
   // IPlatformComputer overrides
   void handleSystemEvent(const Event &event) override;
@@ -253,6 +259,16 @@ private:
 
   // true if hooks are not to be installed (useful for debugging)
   bool m_useHooks;
+  // the local mode set by the server
+  LocalMode m_localMode = LocalMode::Off;
+  // true once the hook library was loaded for reverse control
+  bool m_hooksLoaded = false;
+  // true once the desk threads were told to install the hooks
+  bool m_hookInstalled = false;
+  // true while the local cursor is in the jump zone, for the secondary edge report
+  bool m_onLocalEdge = false;
+  // the sides with a neighbour, restored after the hook library is loaded
+  uint32_t m_activeSides = 0;
 
   // true if mouse has entered the computer
   bool m_isOnComputer;
