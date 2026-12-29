@@ -13,6 +13,7 @@
 
 #include "common/I18N.h"
 #include "common/Settings.h"
+#include "deskflow/filetransfer/FileSettings.h"
 #include "gui/TlsUtility.h"
 #include "gui/core/NetworkMonitor.h"
 #include "gui/widgets/SettingsDialogButtonBox.h"
@@ -38,6 +39,12 @@ SettingsDialog::SettingsDialog(QWidget *parent, const ServerConfig &serverConfig
   // these are enabled by the control next to them
   ui->lineCommandEnter->setEnabled(false);
   ui->lineCommandExit->setEnabled(false);
+
+  // the bounds come from the single source shared with the core
+  ui->sbMaxSizeMb->setRange(deskflow::filetransfer::kMaxSizeMbMin, deskflow::filetransfer::kMaxSizeMbMax);
+  ui->sbWindowAutoHideSeconds->setRange(
+      deskflow::filetransfer::kWindowAutoHideSecondsMin, deskflow::filetransfer::kWindowAutoHideSecondsMax
+  );
 
   // set up the language combo
   I18N::reDetectLanguages();

@@ -960,15 +960,6 @@
             <property name="suffix">
              <string> MiB</string>
             </property>
-            <property name="minimum">
-             <number>1</number>
-            </property>
-            <property name="maximum">
-             <number>1048576</number>
-            </property>
-            <property name="value">
-             <number>2048</number>
-            </property>
            </widget>
           </item>
           <item row="3" column="0">
@@ -985,15 +976,6 @@
             </property>
             <property name="suffix">
              <string> s</string>
-            </property>
-            <property name="minimum">
-             <number>1</number>
-            </property>
-            <property name="maximum">
-             <number>600</number>
-            </property>
-            <property name="value">
-             <number>10</number>
             </property>
            </widget>
           </item>
