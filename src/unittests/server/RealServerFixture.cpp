@@ -186,7 +186,7 @@ private:
   RealServerFixture &m_owner;
 };
 
-RealServerFixture::RealServerFixture(const Options &options)
+RealServerFixture::RealServerFixture(const Options &options, Layout layout)
     : m_events(std::make_unique<FixtureEventQueue>(*this)),
       m_config(m_events.get()),
       m_peers(std::make_unique<Secondary[]>(kPeerCount))
@@ -199,8 +199,13 @@ RealServerFixture::RealServerFixture(const Options &options)
   // connected in both directions.
   m_config.connect(kPrimaryName, Direction::Right, 0.0f, 1.0f, kPeerA, 0.0f, 1.0f);
   m_config.connect(kPeerA, Direction::Left, 0.0f, 1.0f, kPrimaryName, 0.0f, 1.0f);
-  m_config.connect(kPrimaryName, Direction::Bottom, 0.0f, 1.0f, kPeerB, 0.0f, 1.0f);
-  m_config.connect(kPeerB, Direction::Top, 0.0f, 1.0f, kPrimaryName, 0.0f, 1.0f);
+  if (layout == Layout::Chain) {
+    // B is right of A and leads there; A's right edge has no link
+    m_config.connect(kPeerB, Direction::Left, 0.0f, 1.0f, kPeerA, 0.0f, 1.0f);
+  } else {
+    m_config.connect(kPrimaryName, Direction::Bottom, 0.0f, 1.0f, kPeerB, 0.0f, 1.0f);
+    m_config.connect(kPeerB, Direction::Top, 0.0f, 1.0f, kPrimaryName, 0.0f, 1.0f);
+  }
 
   for (const auto &[id, value] : options.global) {
     m_config.addOption("", id, value);

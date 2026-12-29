@@ -40,6 +40,19 @@ constexpr int kPeerCount = 2;
 //! Name of the primary computer in the layout.
 constexpr char kPrimaryName[] = "S";
 
+//! How the computers are linked.
+enum class Layout : uint8_t
+{
+  Default, ///< The layout drawn below
+
+  /*!
+  A row, S | A | B, with the same sizes.  S and A are linked both ways as
+  below.  B's left edge leads to A, but A's right edge leads nowhere: the
+  link exists in one direction only.
+  */
+  Chain
+};
+
 /*!
 The real server on fakes: a FakeEventQueue, a Computer over a
 FakePlatformComputer set as primary, a PrimaryClient, a Config layout and a
@@ -56,7 +69,8 @@ Layout, with the sizes fed to the proxies:
     |   B   |                 B: 800x600
     +-------+
 
-The left and top edges of S have no neighbour.
+The left and top edges of S have no neighbour.  Layout::Chain puts B to the
+right of A instead, see Layout.
 
 One fixture is one server; a test builds its own. The test object owns one
 Arch, one Log and one FakeAppUtil and calls Arch::init() before the first
@@ -84,7 +98,8 @@ public:
     std::string text;            ///< String argument, empty when there is none
   };
 
-  explicit RealServerFixture(const Options &options = Options());
+  //! \p layout selects the links between the computers.
+  explicit RealServerFixture(const Options &options = Options(), Layout layout = Layout::Default);
   ~RealServerFixture();
 
   RealServerFixture(const RealServerFixture &) = delete;

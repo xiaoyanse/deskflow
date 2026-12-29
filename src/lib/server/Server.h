@@ -444,6 +444,38 @@ private:
   // puts the server in the local mode that matches cursor and controller
   void settlePrimary();
 
+  // the computer whose slot decides controller motion: the controller, or the
+  // server while nobody controls
+  BaseClientProxy *motionController() const;
+
+  // true when motion leaves the cursor computer on the side opposite to the
+  // entry record: the way back to the controller
+  bool isHomeSide(Direction dir) const;
+
+  // ends the session and enters the controller: M1
+  void sendControllerHome(Direction side, int32_t x, int32_t y);
+
+  // asks the slot of the controller about motion that leaves the cursor
+  // computer towards \p neighbour: M2.  True when the caller switches
+  bool decideMotionSwitch(Direction dir, BaseClientProxy *neighbour, int32_t xc, int32_t yc);
+
+  // starts the delay timer of a waiting motion hit.  True when the delay is
+  // already over and the caller switches
+  bool startMotionWait(Direction dir, BaseClientProxy *neighbour);
+
+  // the cursor left the edge or the hit was refused: what a leave message does
+  // to the slot of \p controller
+  void leaveMotionEdge(const std::string &controller);
+
+  // drops the delay timer of a motion hit, if any
+  void cancelMotionWait();
+
+  // the delay timer of a motion hit fired
+  void handleMotionWaitTimeout();
+
+  // switches by controller motion and settles the server afterwards
+  void switchByMotion(BaseClientProxy *neighbour, int32_t x, int32_t y);
+
   // hands the switch delay and the double tap window to the arbiter
   void syncEdgeArbiter();
 
@@ -571,12 +603,32 @@ private:
     int32_t y = 0;
   };
 
-  // How the controller entered the cursor computer.  Empty without a session
+  // How the controller entered: the controller and the side of its own edge
+  // the hit came from.  Motion off the opposite side of the cursor computer is
+  // the way back home.  Empty without a session, and while the server
+  // forwards control
   struct EntryRecord
   {
     BaseClientProxy *computer = nullptr;
     Direction side = Direction::NoDirection;
   };
+
+  // The delay timer of one motion hit of the controller and the switch it waits
+  // for; also the event target of the timer
+  struct MotionWait
+  {
+    EventQueueTimer *timer = nullptr;
+    BaseClientProxy *controller = nullptr;
+    BaseClientProxy *computer = nullptr;
+    BaseClientProxy *neighbour = nullptr;
+    Direction side = Direction::NoDirection;
+    int32_t x = 0;
+    int32_t y = 0;
+  };
+
+  // side of the last motion hit that did not switch; NoDirection once the
+  // cursor left that edge
+  Direction m_motionSide = Direction::NoDirection;
 
   bool m_bidirectionalControl = false;
   deskflow::server::EdgeSwitchArbiter m_arbiter;
@@ -588,4 +640,5 @@ private:
   // forwards control, none after endControl()
   BaseClientProxy *m_controller = nullptr;
   EntryRecord m_entry;
+  MotionWait m_motionWait;
 };

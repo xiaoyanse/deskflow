@@ -39,6 +39,46 @@
 
 using namespace deskflow::server;
 
+namespace {
+
+//! the side of a computer that faces the computer it reaches on \p dir
+Direction oppositeSide(Direction dir)
+{
+  switch (dir) {
+    using enum Direction;
+  case Left:
+    return Right;
+  case Right:
+    return Left;
+  case Top:
+    return Bottom;
+  case Bottom:
+    return Top;
+  default:
+    return NoDirection;
+  }
+}
+
+//! true when \p x, \p y is off the edge band of \p side of a computer
+bool isAwayFromEdge(Direction side, int32_t x, int32_t y, int32_t ax, int32_t ay, int32_t aw, int32_t ah, int32_t zone)
+{
+  switch (side) {
+    using enum Direction;
+  case Left:
+    return (x >= ax + zone);
+  case Right:
+    return (x <= ax + aw - 1 - zone);
+  case Top:
+    return (y >= ay + zone);
+  case Bottom:
+    return (y <= ay + ah - 1 + zone);
+  default:
+    return false;
+  }
+}
+
+} // namespace
+
 //
 // Server
 //
@@ -127,6 +167,7 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
     m_primaryClient->fakeInputEnd();
   });
   m_events->addHandler(EventTypes::Timer, &m_edgeWaits, [this](const auto &e) { handleEdgeWaitTimeout(e); });
+  m_events->addHandler(EventTypes::Timer, &m_motionWait, [this](const auto &) { handleMotionWaitTimeout(); });
 
   // add connection
   addClient(m_primaryClient);
@@ -180,6 +221,8 @@ Server::~Server()
     m_events->deleteTimer(wait.second.timer);
   }
   m_edgeWaits.clear();
+  m_events->removeHandler(Timer, &m_motionWait);
+  cancelMotionWait();
   stopSwitch();
 
   try {
@@ -754,11 +797,8 @@ BaseClientProxy *Server::mapToNeighbor(BaseClientProxy *src, Direction srcSide, 
 
 void Server::avoidJumpZone(const BaseClientProxy *dst, Direction dir, int32_t &x, int32_t &y) const
 {
-  // we only need to avoid jump zones on the primary computer
-  if (dst != m_primaryClient) {
-    return;
-  }
-
+  // a secondary reports no jump zone until it watches its own edges, so
+  // this is the same for every computer
   const std::string dstName(getName(dst));
   int32_t dx;
   int32_t dy;
@@ -1830,6 +1870,18 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
       newComputer = m_active;
       jump = false;
 
+      if (m_bidirectionalControl) {
+        // the cursor is off the edge: what a leave message does to the slot
+        // of the controller
+        if (m_motionSide != Direction::NoDirection &&
+            isAwayFromEdge(m_motionSide, m_x, m_y, ax, ay, aw, ah, m_primaryClient->getJumpZoneSize())) {
+          leaveMotionEdge(getName(motionController()));
+        }
+
+        // skip rest of block
+        break;
+      }
+
       // if waiting and mouse is not on the border we're waiting
       // on then stop waiting.  also if it's not on the border
       // then arm the double tap.
@@ -1867,11 +1919,23 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
       break;
     }
 
+    if (m_bidirectionalControl && isHomeSide(dir)) {
+      // M1: the way the controller came in is the way home
+      sendControllerHome(dir, m_x, m_y);
+      return;
+    }
+
     // try to switch computer.  get the neighbor.
     newComputer = mapToNeighbor(m_active, dir, m_x, m_y);
 
     // see if we should switch
-    if (!isSwitchOkay(newComputer, dir, m_x, m_y, xc, yc)) {
+    if (m_bidirectionalControl) {
+      // M2: decided by the slot of the controller
+      if (!decideMotionSwitch(dir, newComputer, xc, yc)) {
+        newComputer = m_active;
+        jump = false;
+      }
+    } else if (!isSwitchOkay(newComputer, dir, m_x, m_y, xc, yc)) {
       newComputer = m_active;
       jump = false;
     }
@@ -1882,7 +1946,11 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
     int32_t newY = m_y;
 
     // switch computers
-    switchComputer(newComputer, newX, newY, false);
+    if (m_bidirectionalControl) {
+      switchByMotion(newComputer, newX, newY);
+    } else {
+      switchComputer(newComputer, newX, newY, false);
+    }
   } else {
     // same computer.  clamp mouse to edge.
     m_x = xOld + dx;
@@ -2321,6 +2389,13 @@ void Server::forgetEdgeSource(BaseClientProxy *client)
   cancelEdgeWait(name);
   m_arbiter.clear(name);
 
+  // a pending motion hit waits for one of these computers: without its timer
+  // it would never fire
+  if (m_motionWait.timer != nullptr &&
+      (client == m_motionWait.controller || client == m_motionWait.computer || client == m_motionWait.neighbour)) {
+    leaveMotionEdge(getName(motionController()));
+  }
+
   if (client == m_controller && client != m_primaryClient) {
     // its stream is closing, so it gets no message; the rest of the removal
     // is the disconnect row of the state machine
@@ -2384,6 +2459,196 @@ void Server::settlePrimary()
     break;
   }
   m_computer->setLocalMode(target);
+}
+
+BaseClientProxy *Server::motionController() const
+{
+  // with no session the server operates the cursor, as in forward control
+  return m_controller != nullptr ? m_controller : m_primaryClient;
+}
+
+bool Server::isHomeSide(Direction dir) const
+{
+  // the entry record names the edge of the controller; the way back is the
+  // side opposite to it
+  return m_entry.computer != nullptr && dir == oppositeSide(m_entry.side);
+}
+
+void Server::sendControllerHome(Direction side, int32_t x, int32_t y)
+{
+  BaseClientProxy *const controller = m_controller;
+  int32_t ax;
+  int32_t ay;
+  int32_t aw;
+  int32_t ah;
+  m_active->getShape(ax, ay, aw, ah);
+
+  // the cursor left right behind the edge, wherever the motion went on to
+  switch (side) {
+    using enum Direction;
+  case Left:
+    x = ax - 1;
+    break;
+  case Right:
+    x = ax + aw;
+    break;
+  case Top:
+    y = ay - 1;
+    break;
+  case Bottom:
+    y = ay + ah;
+    break;
+  case NoDirection:
+    return;
+  }
+
+  // the entry record is the way home even where the layout has no way back
+  BaseClientProxy *neighbour = mapToNeighbor(m_active, side, x, y);
+  if (neighbour != controller) {
+    // no link leads there: the position is carried over onto the edge of the
+    // controller that faces this computer
+    int32_t cx;
+    int32_t cy;
+    int32_t cw;
+    int32_t ch;
+    controller->getShape(cx, cy, cw, ch);
+    const float t = mapToFraction(m_active, side, x, y);
+    mapToPixel(controller, side, t, x, y);
+    switch (side) {
+      using enum Direction;
+    case Left:
+      x = cx + cw - 1;
+      break;
+    case Right:
+      x = cx;
+      break;
+    case Top:
+      y = cy + ch - 1;
+      break;
+    case Bottom:
+      y = cy;
+      break;
+    case NoDirection:
+      break;
+    }
+    avoidJumpZone(controller, side, x, y);
+  }
+
+  LOG_INFO("motion returns from \"%s\" to controller \"%s\"", getName(m_active).c_str(), getName(controller).c_str());
+  m_motionSide = Direction::NoDirection;
+  cancelMotionWait();
+  endControl();
+  m_arbiter.clear(getName(controller));
+  switchComputer(controller, x, y, false);
+  settlePrimary();
+}
+
+bool Server::decideMotionSwitch(Direction dir, BaseClientProxy *neighbour, int32_t xc, int32_t yc)
+{
+  m_motionSide = dir;
+  const std::string controller = getName(motionController());
+  LOG_VERBOSE("try to leave \"%s\" on %s", getName(m_active).c_str(), Config::dirName(dir));
+  if (neighbour == nullptr) {
+    // nothing to switch to and nothing to try later
+    LOG_VERBOSE("no neighbor %s", Config::dirName(dir));
+    leaveMotionEdge(controller);
+    return false;
+  }
+
+  // the delay and the double tap come from the slot of the controller, the
+  // corner lock from the computer the cursor is on
+  m_arbiter.setLockToComputer(isLockedToComputer());
+  const bool cornerLocked = isCornerLocked(m_active, xc, yc);
+  const Decision decision = m_arbiter.hit(controller, dir, cornerLocked, Arch::time());
+  switch (decision) {
+    using enum Decision;
+  case SwitchNow:
+    return true;
+  case Wait:
+    return startMotionWait(dir, neighbour);
+  case Armed:
+    LOG_VERBOSE("waiting for second tap");
+    return false;
+  case Refuse:
+    LOG_VERBOSE(cornerLocked ? "locked in corner" : "locked to computer");
+    leaveMotionEdge(controller);
+    return false;
+  }
+  return false;
+}
+
+bool Server::startMotionWait(Direction dir, BaseClientProxy *neighbour)
+{
+  if (m_motionWait.timer != nullptr && m_motionWait.side == dir) {
+    // a repeated hit on the waiting side does not restart the delay
+    return false;
+  }
+  cancelMotionWait();
+  m_motionWait.controller = motionController();
+  m_motionWait.computer = m_active;
+  m_motionWait.neighbour = neighbour;
+  m_motionWait.side = dir;
+  // where the cursor lands, as mapToNeighbor() left it
+  m_motionWait.x = m_x;
+  m_motionWait.y = m_y;
+
+  const double remaining = m_arbiter.remainingDelay(getName(m_motionWait.controller), Arch::time());
+  if (remaining <= 0.0) {
+    // a wait that lost its timer: nothing is left to wait for
+    LOG_DEBUG("switch delay of \"%s\" is already over", getName(m_motionWait.controller).c_str());
+    m_arbiter.clear(getName(m_motionWait.controller));
+    return true;
+  }
+  m_motionWait.timer = m_events->newOneShotTimer(remaining, &m_motionWait);
+  return false;
+}
+
+void Server::leaveMotionEdge(const std::string &controller)
+{
+  cancelMotionWait();
+  m_motionSide = Direction::NoDirection;
+  m_arbiter.cancel(controller);
+}
+
+void Server::cancelMotionWait()
+{
+  if (m_motionWait.timer != nullptr) {
+    m_events->deleteTimer(m_motionWait.timer);
+    m_motionWait.timer = nullptr;
+  }
+}
+
+void Server::handleMotionWaitTimeout()
+{
+  const MotionWait wait = m_motionWait;
+  cancelMotionWait();
+
+  // the hit is stale once the cursor moved or the controller changed; the
+  // neighbour may have disconnected
+  if (!m_bidirectionalControl || wait.controller != motionController() || wait.computer != m_active ||
+      !m_clientSet.contains(wait.neighbour)) {
+    return;
+  }
+  if (isLockedToComputer()) {
+    LOG_VERBOSE("locked to computer");
+    m_arbiter.cancel(getName(wait.controller));
+    return;
+  }
+
+  // No freshness rule here: nothing repeats a motion hit, so the cursor rests
+  // on the edge until the delay is over
+  m_arbiter.clear(getName(wait.controller));
+  switchByMotion(wait.neighbour, wait.x, wait.y);
+}
+
+void Server::switchByMotion(BaseClientProxy *neighbour, int32_t x, int32_t y)
+{
+  // the entry record stays: the side it names still leads back to the
+  // controller from the new computer
+  m_motionSide = Direction::NoDirection;
+  cancelMotionWait();
+  switchComputer(neighbour, x, y, false);
+  settlePrimary();
 }
 
 bool Server::onPrimaryEdgeWhileAway(int32_t x, int32_t y)
