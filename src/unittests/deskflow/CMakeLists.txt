@@ -44,6 +44,14 @@ create_test(
   SOURCE FileMessagesTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
 )
+
+create_test(
+  NAME FileSenderTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE FileSenderTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
 create_test(
   NAME IKeyStateTests
   DEPENDS app
@@ -67,6 +75,15 @@ create_test(
   SOURCE KeyStateTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
 )
+
+create_test(
+  NAME KeyStateHoldTests
+  DEPENDS app
+  LIBS arch base mt ${extra_libs}
+  SOURCE KeyStateHoldTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+target_sources(KeyStateHoldTests PRIVATE FakeKeyState.cpp ../server/FakePlatformComputer.cpp)
 
 create_test(
   NAME KeyboardLayoutManagerTests

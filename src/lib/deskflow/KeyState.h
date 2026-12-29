@@ -64,6 +64,15 @@ public:
   void fakeAllKeysUp() override;
   bool fakeMediaKey(KeyID id) override;
 
+  //! Keep injected keys across key state updates
+  /*!
+  While \c hold is set, updateKeyState() keeps the synthesized key state
+  instead of replacing it with the polled state. Clearing it aligns the
+  physical counts with the synthesized counts and takes the modifier
+  state from the platform again.
+  */
+  void holdInjectedKeys(bool hold) override;
+
   bool isKeyDown(KeyButton) const override;
   KeyModifierMask getActiveModifiers() const override;
   // Left abstract
@@ -126,6 +135,15 @@ protected:
   */
   KeyButton getButton(KeyID id, int32_t group) const;
 
+  //! State kept for synthesized keys
+  /*!
+  Test doubles use these to check the tables that a key state update
+  must keep while injected keys are held.
+  */
+  int32_t getSyntheticKeyState(KeyButton button) const;
+  uint32_t getKeyClientData(KeyButton button) const;
+  KeyButton getServerKey(KeyButton serverID) const;
+
   //@}
 
 private:
@@ -182,6 +200,12 @@ private:
   // synthesize key events.  synthesize auto-repeat events count times.
   void fakeKeys(const Keystrokes &, uint32_t count);
 
+  // updateKeyState() while injected keys are held
+  void updateKeyStateHeld();
+
+  // collect the keys of the active modifiers
+  void updateActiveModifiers();
+
   // update key state to match changes to modifiers
   void updateModifierKeyState(KeyButton button, const ModifierToKeys &oldModifiers, const ModifierToKeys &newModifiers);
 
@@ -222,4 +246,7 @@ private:
   IEventQueue *m_events;
 
   bool m_isLangSyncEnabled;
+
+  // true while updateKeyState() must keep injected keys
+  bool m_holdInjectedKeys = false;
 };

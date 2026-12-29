@@ -101,6 +101,16 @@ public:
   */
   virtual void fakeAllKeysUp() = 0;
 
+  //! Keep injected keys across key state updates
+  /*!
+  While \c hold is set, updateKeyState() does not drop the synthesized
+  key state.  The default does nothing.
+  */
+  virtual void holdInjectedKeys(bool)
+  {
+    // do nothing
+  }
+
   //! Clear stale modifiers
   /*!
   Clears stuck modifier state in platform-specific keyboard tracking (e.g. XKB).

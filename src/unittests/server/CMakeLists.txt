@@ -22,6 +22,24 @@ create_test(
 )
 
 create_test(
+  NAME PrimaryClientTests
+  DEPENDS server
+  LIBS app arch base io ${extra_libs}
+  SOURCE PrimaryClientTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(PrimaryClientTests PRIVATE FakePlatformComputer.cpp FakeStreams.cpp)
+
+create_test(
+  NAME ClientProxy1_9HeartbeatTests
+  DEPENDS server
+  LIBS app arch base io ${extra_libs}
+  SOURCE ClientProxy1_9HeartbeatTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(ClientProxy1_9HeartbeatTests PRIVATE FakeStreams.cpp)
+
+create_test(
   NAME ServerTests
   DEPENDS server
   LIBS base arch ${extra_libs}
