@@ -8,6 +8,7 @@
 
 #include "arch/Arch.h"
 #include "base/Log.h"
+#include "deskflow/filetransfer/FileSendEndpoint.h"
 #include "deskflow/filetransfer/FileWorkerSendEngine.h"
 
 #include <QCoreApplication>
