@@ -72,6 +72,15 @@ public:
     return m_connectionState;
   }
 
+  /**
+   * @brief coreIpcClient is the client of the running core, or null while it is not started;
+   *        a restart of the core replaces it.
+   */
+  deskflow::gui::ipc::CoreIpcClient *coreIpcClient() const
+  {
+    return m_coreIpcClient;
+  }
+
   // setters
   void setAddress(const QString &address)
   {

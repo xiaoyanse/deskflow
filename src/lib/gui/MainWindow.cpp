@@ -27,7 +27,9 @@
 #include "gui/Messages.h"
 #include "gui/TlsUtility.h"
 #include "gui/core/CoreProcess.h"
+#include "gui/core/FileTransferController.h"
 #include "gui/ipc/DaemonIpcClient.h"
+#include "gui/widgets/DropWindow.h"
 #include "gui/widgets/LogDock.h"
 #include "net/FingerprintDatabase.h"
 #include "widgets/StatusBar.h"
@@ -77,6 +79,7 @@ MainWindow::MainWindow()
       m_actionQuit{new QAction(this)},
       m_actionTrayQuit{new QAction(this)},
       m_actionRestore{new QAction(this)},
+      m_actionTraySendFile{new QAction(this)},
       m_actionSettings{new QAction(this)},
       m_actionStartCore{new QAction(this)},
       m_actionRestartCore{new QAction(this)},
@@ -100,6 +103,9 @@ MainWindow::MainWindow()
 
   m_actionTrayMinimize->setIcon(QIcon::fromTheme(QStringLiteral("window-minimize-pip")));
   m_actionRestore->setIcon(QIcon::fromTheme(QStringLiteral("window-restore-pip")));
+
+  m_actionTraySendFile->setIcon(QIcon::fromTheme(QStringLiteral("document-send")));
+  m_actionTraySendFile->setMenuRole(QAction::NoRole);
 
   if (!deskflow::platform::isWindows()) {
     m_actionQuit->setShortcut(QKeySequence::Quit);
@@ -274,6 +280,7 @@ void MainWindow::connectSlots()
   connect(m_actionStartCore, &QAction::triggered, this, &MainWindow::startCore);
   connect(m_actionRestartCore, &QAction::triggered, this, &MainWindow::resetCore);
   connect(m_actionStopCore, &QAction::triggered, this, &MainWindow::stopCore);
+  connect(m_actionTraySendFile, &QAction::triggered, this, &MainWindow::showDropWindow);
   connect(m_actionShowHelp, &QAction::triggered, this, &MainWindow::showHelpViewer);
 
   // Mac os tray will only show a menu
@@ -701,15 +708,37 @@ void MainWindow::setupTrayIcon()
 {
   auto trayMenu = new QMenu(this);
   trayMenu->addActions(
-      {m_actionStartCore, m_actionRestartCore, m_actionStopCore, m_actionTrayMinimize, m_actionRestore,
-       m_actionTrayQuit}
+      {m_actionStartCore, m_actionRestartCore, m_actionStopCore, m_actionTraySendFile, m_actionTrayMinimize,
+       m_actionRestore, m_actionTrayQuit}
   );
+  trayMenu->insertSeparator(m_actionTraySendFile);
   trayMenu->insertSeparator(m_actionTrayMinimize);
   trayMenu->insertSeparator(m_actionTrayQuit);
   m_trayIcon->setContextMenu(trayMenu);
 
   setTrayIcon();
   m_trayIcon->show();
+}
+
+void MainWindow::showDropWindow()
+{
+  auto *client = m_coreProcess.coreIpcClient();
+  if (!client) {
+    qWarning("not showing drop window, core is not running");
+    return;
+  }
+
+  // a restart of the core creates a fresh client, so the window gets a fresh controller
+  if (!m_dropWindow || m_dropWindowClient != client) {
+    if (m_dropWindow) {
+      m_dropWindow->deleteLater();
+    }
+    m_fileTransferController = new FileTransferController(client, this);
+    m_dropWindow = new deskflow::gui::DropWindow(m_fileTransferController, deskflow::gui::kPauseRenewalMs, this);
+    m_dropWindowClient = client;
+  }
+
+  m_dropWindow->showAtCursor();
 }
 
 void MainWindow::applyConfig()
@@ -1105,6 +1134,7 @@ void MainWindow::updateText()
   m_actionStartCore->setText(tr("&Start"));
   m_actionRestartCore->setText(tr("Rest&art"));
   m_actionStopCore->setText(tr("S&top"));
+  m_actionTraySendFile->setText(tr("&Send file..."));
   //: %1 will be the replaced with the appname
   m_actionAbout->setText(tr("About %1...").arg(kAppName));
 
