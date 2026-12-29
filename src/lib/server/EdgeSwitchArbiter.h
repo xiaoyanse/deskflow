@@ -32,7 +32,9 @@ class EdgeSwitchArbiter
 {
 public:
   Decision hit(const std::string &source, Direction side, bool cornerLocked, double now);
-  Decision timeout(const std::string &source, bool neighbourConnected, double now);
+  //! \p needsFreshHit false for a source that reports only while its pointer
+  //! moves, such as the server: its pointer rests on the edge during the delay
+  Decision timeout(const std::string &source, bool neighbourConnected, double now, bool needsFreshHit = true);
   void cancel(const std::string &source);
   void clear(const std::string &source);
 

@@ -438,8 +438,35 @@ private:
   // drops the arbiter slot and the delay of a client that is removed
   void forgetEdgeSource(BaseClientProxy *client);
 
-  // gives every secondary back to watch mode and ends the session
-  void endControl();
+  //! why a control session ends; the order of endControl() is the same for all
+  enum class ControlEndReason : uint8_t
+  {
+    Takeover,
+    Home,
+    Reclaim,
+    Disconnect,
+    ScreenSaver
+  };
+
+  // the single exit of a session: releases the input the server relayed on S,
+  // lifts the injected-key hold, gives the controller back to watch mode and
+  // clears the controller and the entry record
+  void endControl(ControlEndReason reason);
+
+  // a client was removed: the disconnect row for its session, and its slot
+  void onClientRemoved(BaseClientProxy *client);
+
+  // physical input on S while another computer controls it: T4.  The event
+  // that reports it is dropped
+  bool suppressLocalInput();
+  void onLocalInputActivity();
+
+  // a hotkey of S: the person at S takes over before the action runs
+  void takeOverByHotkey();
+
+  // puts the server in the mode that matches cursor and controller, with the
+  // feature on only
+  void settleAfterRow();
 
   // puts the server in the local mode that matches cursor and controller
   void settlePrimary();

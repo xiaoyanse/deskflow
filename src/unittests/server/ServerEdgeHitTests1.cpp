@@ -116,6 +116,7 @@ private Q_SLOTS:
   void upstreamInputFromNonController_isIgnored();
   void leftEdge_cancelsTheDelay();
   void delayedHit_switchesWhenTheDelayIsOver();
+  void ownHitWhileCursorElsewhere_switchesWhenTheDelayIsOverThoughThePointerRests();
   void featureOff_hitsChangeNothingAndForwardControlIsUnchanged();
   void cleanupTestCase();
 
@@ -253,7 +254,8 @@ void ServerEdgeHitTests1::hitWithoutNeighbour_changesNothing()
   QVERIFY(!fixture.takeMessage(Peer::B, message));
   QCOMPARE(fixture.switchCount(), 1);
   QCOMPARE(fixture.activeComputer(), std::string("A"));
-  QVERIFY(fixture.primaryMode() == LocalMode::Off);
+  // S forwards control: it is in relay
+  QVERIFY(fixture.primaryMode() == LocalMode::Relay);
 
   // the cursor record of A is intact: walking left still gets home to S
   QVERIFY(fixture.moveRelativeInSteps(-kPeerAWidth, 0));
@@ -349,6 +351,41 @@ void ServerEdgeHitTests1::delayedHit_switchesWhenTheDelayIsOver()
   QVERIFY(receivedOnly(fixture, Peer::B, kLocalMode, message));
   QCOMPARE(message.values, std::vector<int32_t>{kModeRelay});
   QVERIFY(fixture.primaryMode() == LocalMode::Suppress);
+  QCOMPARE(edgeTimers(fixture, timers), 0);
+}
+
+void ServerEdgeHitTests1::ownHitWhileCursorElsewhere_switchesWhenTheDelayIsOverThoughThePointerRests()
+{
+  // longer than the window in which a hit counts as recent
+  RealServerFixture::Options options;
+  options.global.emplace(kOptionComputerSwitchDelay, 400);
+  RealServerFixture fixture(options);
+  Message message;
+  const int timers = fixture.events().timerCount();
+
+  // forward control to A waits the delay out on the right edge of S
+  fixture.movePrimaryCursor(kPrimaryWidth - 1, kPrimaryHeight / 2);
+  Arch::sleep(0.5);
+  fixture.advanceTime(0.6);
+  fixture.settle();
+  QCOMPARE(fixture.activeComputer(), std::string("A"));
+  QCOMPARE(edgeTimers(fixture, timers), 0);
+  fixture.discardMessages(Peer::A);
+  fixture.discardMessages(Peer::B);
+
+  // the cursor is on A; S's own cursor enters its bottom edge and rests there
+  fixture.movePrimaryCursor(kPrimaryWidth / 2, kPrimaryHeight - 1);
+  QCOMPARE(edgeTimers(fixture, timers), 1);
+  QVERIFY(!fixture.takeMessage(Peer::A, message));
+
+  // the hook reports only while the pointer moves, so no hit follows
+  Arch::sleep(0.5);
+  fixture.advanceTime(0.6);
+  fixture.settle();
+
+  QVERIFY(receivedOnly(fixture, Peer::A, kLeave, message));
+  QCOMPARE(fixture.activeComputer(), std::string("B"));
+  QCOMPARE(fixture.switchCount(), 2);
   QCOMPARE(edgeTimers(fixture, timers), 0);
 }
 

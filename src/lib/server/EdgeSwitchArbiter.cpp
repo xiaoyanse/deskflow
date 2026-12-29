@@ -37,7 +37,7 @@ Decision EdgeSwitchArbiter::hit(const std::string &source, Direction side, bool 
   return hitWithDelay(slot, side, now);
 }
 
-Decision EdgeSwitchArbiter::timeout(const std::string &source, bool neighbourConnected, double now)
+Decision EdgeSwitchArbiter::timeout(const std::string &source, bool neighbourConnected, double now, bool needsFreshHit)
 {
   const auto i = m_slots.find(source);
   if (i == m_slots.end()) {
@@ -48,7 +48,7 @@ Decision EdgeSwitchArbiter::timeout(const std::string &source, bool neighbourCon
   const bool wasWaiting = slot.isWaiting;
   const double delay = m_switchDelay;
   const double started = slot.waitStart;
-  const bool isFresh = (now - slot.lastHitTime) <= freshnessWindow(slot);
+  const bool isFresh = !needsFreshHit || (now - slot.lastHitTime) <= freshnessWindow(slot);
   clearPending(slot);
 
   const bool delayElapsed = wasWaiting && (now - started) >= delay;

@@ -59,6 +59,9 @@ Direction oppositeSide(Direction dir)
   }
 }
 
+//! heartbeat option sent to a secondary with the feature on, in milliseconds
+constexpr uint32_t kPinnedClientHeartbeat = 2000;
+
 //! true when \p x, \p y is off the edge band of \p side of a computer
 bool isAwayFromEdge(Direction side, int32_t x, int32_t y, int32_t ax, int32_t ay, int32_t aw, int32_t ah, int32_t zone)
 {
@@ -167,6 +170,9 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
     m_primaryClient->fakeInputEnd();
   });
   m_events->addHandler(EventTypes::Timer, &m_edgeWaits, [this](const auto &e) { handleEdgeWaitTimeout(e); });
+  m_events->addHandler(EventTypes::LocalInputActivity, m_primaryClient->getEventTarget(), [this](const auto &) {
+    onLocalInputActivity();
+  });
   m_events->addHandler(EventTypes::Timer, &m_motionWait, [this](const auto &) { handleMotionWaitTimeout(); });
 
   // add connection
@@ -211,6 +217,7 @@ Server::~Server()
   m_events->removeHandler(PrimaryComputerMotionOnPrimary, m_primaryClient->getEventTarget());
   m_events->removeHandler(PrimaryComputerMotionOnSecondary, m_primaryClient->getEventTarget());
   m_events->removeHandler(PrimaryComputerWheel, m_primaryClient->getEventTarget());
+  m_events->removeHandler(LocalInputActivity, m_primaryClient->getEventTarget());
   m_events->removeHandler(PrimaryScreenSaverActivated, m_primaryClient->getEventTarget());
   m_events->removeHandler(PrimaryScreenSaverDeactivated, m_primaryClient->getEventTarget());
   m_events->removeHandler(PrimaryComputerFakeInputBegin, m_inputFilter);
@@ -325,6 +332,13 @@ void Server::adoptClient(BaseClientProxy *client)
   LOG_DEBUG("client \"%s\" has connected", getName(client).c_str());
   ipcSendConnectionState(deskflow::core::ConnectionState::Connected);
   sendConnectedClientsIpc();
+
+  // pinned before the options, which would set the configurable rate again
+  if (m_bidirectionalControl) {
+    if (auto *proxy = dynamic_cast<ClientProxy1_9 *>(client); proxy != nullptr) {
+      proxy->setKeepAlivePinned(true);
+    }
+  }
 
   // send configuration options to client
   sendOptions(client);
@@ -568,6 +582,7 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
   } else {
     m_active->mouseMove(x, y);
   }
+  settleAfterRow();
 }
 
 void Server::jumpToComputer(BaseClientProxy *newComputer)
@@ -1135,6 +1150,12 @@ void Server::sendOptions(BaseClientProxy *client) const
     }
   }
 
+  // the client's own alarm: 2 s, three misses
+  if (m_bidirectionalControl && dynamic_cast<ClientProxy1_9 *>(client) != nullptr) {
+    optionsList.push_back(kOptionHeartbeat);
+    optionsList.push_back(kPinnedClientHeartbeat);
+  }
+
   // send the options
   client->resetOptions();
   client->setOptions(optionsList);
@@ -1295,6 +1316,9 @@ void Server::handleClipboardChanged(const Event &event, BaseClientProxy *client)
 
 void Server::handleKeyDownEvent(const Event &event)
 {
+  if (suppressLocalInput()) {
+    return;
+  }
   const auto *info = static_cast<IPlatformComputer::KeyInfo *>(event.getData());
   auto lang = AppUtil::instance().getCurrentLanguageCode();
   onKeyDown(info->m_key, info->m_mask, info->m_button, lang, info->m_computers.c_str());
@@ -1302,12 +1326,18 @@ void Server::handleKeyDownEvent(const Event &event)
 
 void Server::handleKeyUpEvent(const Event &event)
 {
+  if (suppressLocalInput()) {
+    return;
+  }
   auto *info = static_cast<IPlatformComputer::KeyInfo *>(event.getData());
   onKeyUp(info->m_key, info->m_mask, info->m_button, info->m_computers.c_str());
 }
 
 void Server::handleKeyRepeatEvent(const Event &event)
 {
+  if (suppressLocalInput()) {
+    return;
+  }
   const auto *info = static_cast<IPlatformComputer::KeyInfo *>(event.getData());
   auto lang = AppUtil::instance().getCurrentLanguageCode();
   onKeyRepeat(info->m_key, info->m_mask, info->m_count, info->m_button, lang);
@@ -1315,18 +1345,27 @@ void Server::handleKeyRepeatEvent(const Event &event)
 
 void Server::handleButtonDownEvent(const Event &event)
 {
+  if (suppressLocalInput()) {
+    return;
+  }
   const auto *info = static_cast<IPlatformComputer::ButtonInfo *>(event.getData());
   onMouseDown(info->m_button);
 }
 
 void Server::handleButtonUpEvent(const Event &event)
 {
+  if (suppressLocalInput()) {
+    return;
+  }
   const auto *info = static_cast<IPlatformComputer::ButtonInfo *>(event.getData());
   onMouseUp(info->m_button);
 }
 
 void Server::handleMotionPrimaryEvent(const Event &event)
 {
+  if (suppressLocalInput()) {
+    return;
+  }
   const auto *info = static_cast<IPlatformComputer::MotionInfo *>(event.getData());
   onMouseMovePrimary(info->m_x, info->m_y);
 }
@@ -1339,6 +1378,9 @@ void Server::handleMotionSecondaryEvent(const Event &event)
 
 void Server::handleWheelEvent(const Event &event)
 {
+  if (suppressLocalInput()) {
+    return;
+  }
   const auto *info = static_cast<IPlatformComputer::WheelInfo *>(event.getData());
   onMouseWheel(info->m_xDelta, info->m_yDelta);
 }
@@ -1382,6 +1424,7 @@ void Server::handleClientCloseTimeout(BaseClientProxy *client)
 
 void Server::handleSwitchToComputerEvent(const Event &event)
 {
+  takeOverByHotkey();
   const auto *info = static_cast<SwitchToComputerInfo *>(event.getData());
 
   ClientList::const_iterator index = m_clients.find(info->m_computer);
@@ -1394,6 +1437,7 @@ void Server::handleSwitchToComputerEvent(const Event &event)
 
 void Server::handleSwitchInDirectionEvent(const Event &event)
 {
+  takeOverByHotkey();
   const auto *info = static_cast<SwitchInDirectionInfo *>(event.getData());
 
   // jump to computer in chosen direction from center of this computer
@@ -1409,6 +1453,7 @@ void Server::handleSwitchInDirectionEvent(const Event &event)
 
 void Server::handleToggleComputerEvent(const Event &)
 {
+  takeOverByHotkey();
   // Get the list of connected computers in config order
   std::vector<std::string> computers;
   getClients(computers);
@@ -1444,6 +1489,7 @@ void Server::handleToggleComputerEvent(const Event &)
 
 void Server::handleKeyboardBroadcastEvent(const Event &event)
 {
+  takeOverByHotkey();
   const auto *info = static_cast<KeyboardBroadcastInfo *>(event.getData());
 
   // choose new state
@@ -1472,10 +1518,12 @@ void Server::handleKeyboardBroadcastEvent(const Event &event)
          m_keyboardBroadcastingComputers.c_str())
     );
   }
+  settleAfterRow();
 }
 
 void Server::handleLockCursorToComputerEvent(const Event &event)
 {
+  takeOverByHotkey();
   const auto *info = static_cast<LockCursorToComputerInfo *>(event.getData());
 
   // choose new state
@@ -1507,6 +1555,7 @@ void Server::handleLockCursorToComputerEvent(const Event &event)
       stopRelativeMoves();
     }
   }
+  settleAfterRow();
 }
 
 void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, uint32_t seqNum)
@@ -1565,6 +1614,14 @@ void Server::onScreensaver(bool activated)
     if (m_active != m_primaryClient) {
       switchComputer(m_primaryClient, 0, 0, true);
     }
+
+    // a secondary in control loses the session, and the end of the screen
+    // saver does not jump back to where it was
+    if (m_bidirectionalControl && m_controller != nullptr && m_controller != m_primaryClient) {
+      endControl(ControlEndReason::ScreenSaver);
+      m_activeSaver = nullptr;
+    }
+    settleAfterRow();
   } else {
     // jump back to previous computer and position.  we must check
     // that the position is still valid since the computer may have
@@ -1595,6 +1652,7 @@ void Server::onScreensaver(bool activated)
 
     // reset state
     m_activeSaver = nullptr;
+    settleAfterRow();
   }
 
   // send message to all clients
@@ -2039,7 +2097,7 @@ bool Server::removeClient(BaseClientProxy *client)
   m_clients.erase(getName(client));
   m_clientSet.erase(i);
 
-  forgetEdgeSource(client);
+  onClientRemoved(client);
 
   return true;
 }
@@ -2121,7 +2179,7 @@ void Server::removeOldClient(BaseClientProxy *client)
     m_events->removeHandler(Timer, i->second);
     m_events->deleteTimer(i->second);
     m_oldClients.erase(i);
-    forgetEdgeSource(client);
+    onClientRemoved(client);
     if (m_clients.size() == 1 && m_oldClients.empty()) {
       m_events->addEvent(Event(ServerDisconnected, this));
     }
@@ -2154,6 +2212,7 @@ void Server::forceLeaveClient(const BaseClientProxy *client)
     if (m_activeSaver == nullptr) {
       m_primaryClient->enter(m_x, m_y, m_seqNum, m_primaryClient->getToggleMask(), false);
     }
+    settleAfterRow();
   }
 
   // if this computer had the cursor when the screen saver activated
@@ -2345,7 +2404,10 @@ void Server::handleEdgeWaitTimeout(const Event &event)
     neighbour = mapEdgeHit(source, wait.side, wait.x, wait.y, nx, ny);
   }
   m_arbiter.setLockToComputer(isLockedToComputer());
-  if (neighbour != nullptr && m_arbiter.timeout(name, true, Arch::time()) == Decision::SwitchNow) {
+  // the server's own pointer rests on the edge without reporting, so its
+  // timeout waits for no fresh hit
+  const bool needsFreshHit = source != m_primaryClient;
+  if (neighbour != nullptr && m_arbiter.timeout(name, true, Arch::time(), needsFreshHit) == Decision::SwitchNow) {
     startControlFromEdge(source, wait.side, neighbour, nx, ny);
   }
 }
@@ -2360,7 +2422,7 @@ void Server::startControlFromEdge(
   );
   cancelEdgeWait(getName(source));
   if (m_controller != nullptr && m_controller != source) {
-    endControl();
+    endControl(ControlEndReason::Takeover);
   }
 
   if (source == m_primaryClient) {
@@ -2395,23 +2457,43 @@ void Server::forgetEdgeSource(BaseClientProxy *client)
       (client == m_motionWait.controller || client == m_motionWait.computer || client == m_motionWait.neighbour)) {
     leaveMotionEdge(getName(motionController()));
   }
+}
 
-  if (client == m_controller && client != m_primaryClient) {
-    // its stream is closing, so it gets no message; the rest of the removal
-    // is the disconnect row of the state machine
-    m_controller = nullptr;
-    m_entry = EntryRecord{};
-    settlePrimary();
+void Server::onClientRemoved(BaseClientProxy *client)
+{
+  forgetEdgeSource(client);
+  if (client == m_controller) {
+    // its stream is closing, so it gets no message
+    endControl(ControlEndReason::Disconnect);
+    settleAfterRow();
+    return;
+  }
+
+  // the cursor computer is gone: the jump back to S that follows ends the
+  // session, and the computer cannot be left any more
+  if (client == m_active && m_controller != m_primaryClient) {
+    endControl(ControlEndReason::Disconnect);
   }
 }
 
-void Server::endControl()
+void Server::endControl(ControlEndReason reason)
 {
   if (m_controller == nullptr) {
     return;
   }
 
+  LOG_DEBUG("control session of \"%s\" ends: %d", getName(m_controller).c_str(), static_cast<int>(reason));
   cancelEdgeWait(getName(m_controller));
+  leaveMotionEdge(getName(motionController()));
+
+  // what the server relayed as down is released where it went: on S by a
+  // call, as long as another computer drove it, on a secondary by the leave
+  // that takes the cursor away
+  if (m_active == m_primaryClient && m_controller != m_primaryClient) {
+    m_primaryClient->releaseAllInput();
+  }
+  m_primaryClient->holdInjectedKeys(false);
+
   if (m_controller != m_primaryClient && m_clientSet.contains(m_controller)) {
     static_cast<ClientProxy1_9 *>(m_controller)->sendLocalMode(LocalMode::Watch);
   }
@@ -2458,7 +2540,46 @@ void Server::settlePrimary()
   case Off:
     break;
   }
+  // injected keys survive the key state refreshes for as long as S is driven
+  m_primaryClient->holdInjectedKeys(target == LocalMode::Suppress);
   m_computer->setLocalMode(target);
+}
+
+void Server::settleAfterRow()
+{
+  if (m_bidirectionalControl) {
+    settlePrimary();
+  }
+}
+
+bool Server::suppressLocalInput()
+{
+  // only while another computer controls the cursor on S
+  if (!m_bidirectionalControl || m_controller == nullptr || m_controller == m_primaryClient ||
+      m_computer->localMode() != LocalMode::Suppress) {
+    return false;
+  }
+  onLocalInputActivity();
+  return true;
+}
+
+void Server::onLocalInputActivity()
+{
+  if (m_active != m_primaryClient || m_controller == nullptr || m_controller == m_primaryClient) {
+    return;
+  }
+  endControl(ControlEndReason::Reclaim);
+  m_controller = m_primaryClient;
+  settlePrimary();
+}
+
+void Server::takeOverByHotkey()
+{
+  if (m_controller == nullptr || m_controller == m_primaryClient) {
+    return;
+  }
+  endControl(ControlEndReason::Reclaim);
+  m_controller = m_primaryClient;
 }
 
 BaseClientProxy *Server::motionController() const
@@ -2537,7 +2658,7 @@ void Server::sendControllerHome(Direction side, int32_t x, int32_t y)
   LOG_INFO("motion returns from \"%s\" to controller \"%s\"", getName(m_active).c_str(), getName(controller).c_str());
   m_motionSide = Direction::NoDirection;
   cancelMotionWait();
-  endControl();
+  endControl(ControlEndReason::Home);
   m_arbiter.clear(getName(controller));
   switchComputer(controller, x, y, false);
   settlePrimary();
@@ -2570,7 +2691,7 @@ bool Server::decideMotionSwitch(Direction dir, BaseClientProxy *neighbour, int32
     LOG_VERBOSE("waiting for second tap");
     return false;
   case Refuse:
-    LOG_VERBOSE(cornerLocked ? "locked in corner" : "locked to computer");
+    LOG_VERBOSE("%s", cornerLocked ? "locked in corner" : "locked to computer");
     leaveMotionEdge(controller);
     return false;
   }

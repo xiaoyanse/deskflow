@@ -44,6 +44,7 @@ private Q_SLOTS:
   void hit_delayPositive_sideChangeRestarts();
   void timeout_neighbourDisconnected_refuses();
   void timeout_staleHit_refuses();
+  void timeout_withoutFreshHitRequired_switches();
   void timeout_slowClient_switches();
   void timeout_clearsPending();
   void timeout_lockToComputer_refuses();
@@ -184,6 +185,30 @@ void EdgeSwitchArbiterTests::timeout_staleHit_refuses()
   QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 30.8), Decision::Wait));
   QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 31.0), Decision::Wait));
   QVERIFY(decided(arbiter.timeout("alpha", true, 31.35), Decision::SwitchNow));
+}
+
+void EdgeSwitchArbiterTests::timeout_withoutFreshHitRequired_switches()
+{
+  EdgeSwitchArbiter arbiter;
+  arbiter.setSwitchDelay(1.0);
+
+  // The source reported once and rests on the edge: no hit is fresh any more.
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 10.0), Decision::Wait));
+  QVERIFY(decided(arbiter.timeout("alpha", true, 11.0, false), Decision::SwitchNow));
+  QVERIFY(!arbiter.isWaiting("alpha"));
+
+  // Everything else still applies: the neighbour and the lock.
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Right, false, 20.0), Decision::Wait));
+  QVERIFY(decided(arbiter.timeout("alpha", false, 21.0, false), Decision::Refuse));
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Right, false, 30.0), Decision::Wait));
+  arbiter.setLockToComputer(true);
+  QVERIFY(decided(arbiter.timeout("alpha", true, 31.0, false), Decision::Refuse));
+  arbiter.setLockToComputer(false);
+
+  // The default keeps the freshness rule for sources that repeat their hits.
+  arbiter.clear("alpha");
+  QVERIFY(decided(arbiter.hit("alpha", Direction::Left, false, 40.0), Decision::Wait));
+  QVERIFY(decided(arbiter.timeout("alpha", true, 41.0), Decision::Refuse));
 }
 
 void EdgeSwitchArbiterTests::timeout_slowClient_switches()

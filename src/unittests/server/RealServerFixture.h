@@ -142,6 +142,22 @@ public:
   //! Local input is detected on S. There is no event data.
   void postLocalInputActivity();
 
+  //! A hotkey of S fires: switch to the computer in \p direction.
+  void postSwitchInDirection(Direction direction);
+
+  //! A hotkey of S fires: toggle to the next computer.
+  void postToggleComputer();
+
+  //! A hotkey of S fires: lock the cursor to its computer, or unlock it.
+  void postLockToComputer(bool lock);
+
+  //! A hotkey event reaches the server with \p info as its data.  \p info is
+  //! not owned by the event and lives as long as this call.
+  void postHotkey(EventTypes type, void *info);
+
+  //! The screen saver of S starts or ends.
+  void postScreensaver(bool activated);
+
   //! Does nothing once the server dropped the client.
   template <typename... Args> int sendUpstream(Peer peer, const char *fmt, const Args &...args)
   {
@@ -169,6 +185,10 @@ public:
 
   //! Drops every byte \p peer has not read yet.
   void discardMessages(Peer peer);
+
+  //! The server sends every client its options again, on a layout with the
+  //! same computers and no links.
+  void resendOptions();
 
   //! Name of the computer the server last switched to: S until it switches.
   std::string activeComputer() const;

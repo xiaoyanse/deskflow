@@ -9,6 +9,7 @@
 #include "deskflow/Computer.h"
 #include "deskflow/ProtocolTypes.h"
 #include "server/ClientProxy1_9.h"
+#include "server/Config.h"
 #include "server/PrimaryClient.h"
 #include "server/Server.h"
 
@@ -323,6 +324,47 @@ void RealServerFixture::postLocalEdgeHit(Direction direction, int32_t x, int32_t
 void RealServerFixture::postLocalInputActivity()
 {
   m_events->addEvent(Event(EventTypes::LocalInputActivity, m_primaryPlatform->getEventTarget()));
+  settle();
+}
+
+void RealServerFixture::postSwitchInDirection(Direction direction)
+{
+  Server::SwitchInDirectionInfo info(direction);
+  postHotkey(EventTypes::ServerSwitchInDirection, &info);
+}
+
+void RealServerFixture::postToggleComputer()
+{
+  postHotkey(EventTypes::ServerToggleComputer, nullptr);
+}
+
+void RealServerFixture::postLockToComputer(bool lock)
+{
+  using State = Server::LockCursorToComputerInfo::State;
+  Server::LockCursorToComputerInfo info(lock ? State::kOn : State::kOff);
+  postHotkey(EventTypes::ServerLockCursorToComputer, &info);
+}
+
+void RealServerFixture::postHotkey(EventTypes type, void *info)
+{
+  m_events->addEvent(Event(type, m_config.getInputFilter(), info, Event::EventFlags::DontFreeData));
+  settle();
+}
+
+void RealServerFixture::postScreensaver(bool activated)
+{
+  const auto type = activated ? EventTypes::PrimaryScreenSaverActivated : EventTypes::PrimaryScreenSaverDeactivated;
+  m_events->addEvent(Event(type, m_primaryPlatform->getEventTarget()));
+  settle();
+}
+
+void RealServerFixture::resendOptions()
+{
+  deskflow::server::Config layout(m_events.get());
+  layout.addComputer(kPrimaryName);
+  layout.addComputer(kPeerA);
+  layout.addComputer(kPeerB);
+  m_server->setConfig(layout);
   settle();
 }
 
