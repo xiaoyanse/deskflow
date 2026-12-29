@@ -6,10 +6,11 @@
 
 #include "server/PrimaryClient.h"
 
-#include "MockEventQueue.h"
 #include "arch/Arch.h"
 #include "base/Log.h"
 #include "deskflow/Computer.h"
+
+#include "FakeStreams.h"
 
 #include "FakePlatformComputer.h"
 
@@ -19,6 +20,7 @@
 #include <string>
 #include <vector>
 
+using deskflow::test::FakeEventQueue;
 using deskflow::test::FakeInputType;
 using deskflow::test::FakePlatformComputer;
 
@@ -94,7 +96,7 @@ void PrimaryClientTests::initTestCase()
 
 void PrimaryClientTests::keyDown_whileSuppressed_reachesPlatformWithLanguage()
 {
-  MockEventQueue eventQueue;
+  FakeEventQueue eventQueue;
   // the computer takes ownership of the platform computer
   auto *platformComputer = new RecordingComputer(&eventQueue);
   platformComputer->setPrimary(true);
@@ -114,7 +116,7 @@ void PrimaryClientTests::keyDown_whileSuppressed_reachesPlatformWithLanguage()
 
 void PrimaryClientTests::keyRepeat_whileSuppressed_reachesPlatformWithLanguage()
 {
-  MockEventQueue eventQueue;
+  FakeEventQueue eventQueue;
   auto *platformComputer = new RecordingComputer(&eventQueue);
   platformComputer->setPrimary(true);
   deskflow::Computer computer(platformComputer, &eventQueue);
@@ -135,7 +137,7 @@ void PrimaryClientTests::keyRepeat_whileSuppressed_reachesPlatformWithLanguage()
 
 void PrimaryClientTests::keyUp_whileSuppressed_reachesPlatform()
 {
-  MockEventQueue eventQueue;
+  FakeEventQueue eventQueue;
   auto *platformComputer = new FakePlatformComputer(&eventQueue);
   platformComputer->setPrimary(true);
   deskflow::Computer computer(platformComputer, &eventQueue);
@@ -152,7 +154,7 @@ void PrimaryClientTests::keyUp_whileSuppressed_reachesPlatform()
 
 void PrimaryClientTests::mouseButtonsAndWheelAndMotion_whileSuppressed_reachPlatform()
 {
-  MockEventQueue eventQueue;
+  FakeEventQueue eventQueue;
   auto *platformComputer = new FakePlatformComputer(&eventQueue);
   platformComputer->setPrimary(true);
   deskflow::Computer computer(platformComputer, &eventQueue);
@@ -181,7 +183,7 @@ void PrimaryClientTests::mouseButtonsAndWheelAndMotion_whileSuppressed_reachPlat
 
 void PrimaryClientTests::releaseAllInput_reachesPlatform()
 {
-  MockEventQueue eventQueue;
+  FakeEventQueue eventQueue;
   auto *platformComputer = new FakePlatformComputer(&eventQueue);
   platformComputer->setPrimary(true);
   deskflow::Computer computer(platformComputer, &eventQueue);
@@ -207,7 +209,7 @@ void PrimaryClientTests::releaseAllInput_reachesPlatform()
 
 void PrimaryClientTests::setLocalMode_isHandedToPlatform()
 {
-  MockEventQueue eventQueue;
+  FakeEventQueue eventQueue;
   auto *platformComputer = new FakePlatformComputer(&eventQueue);
   platformComputer->setPrimary(true);
   deskflow::Computer computer(platformComputer, &eventQueue);
@@ -222,7 +224,7 @@ void PrimaryClientTests::setLocalMode_isHandedToPlatform()
 
 void PrimaryClientTests::holdInjectedKeys_isHandedToPlatform()
 {
-  MockEventQueue eventQueue;
+  FakeEventQueue eventQueue;
   auto *platformComputer = new RecordingComputer(&eventQueue);
   platformComputer->setPrimary(true);
   deskflow::Computer computer(platformComputer, &eventQueue);
@@ -238,7 +240,7 @@ void PrimaryClientTests::holdInjectedKeys_isHandedToPlatform()
 
 void PrimaryClientTests::input_whileNotSuppressed_isIgnored()
 {
-  MockEventQueue eventQueue;
+  FakeEventQueue eventQueue;
   auto *platformComputer = new FakePlatformComputer(&eventQueue);
   platformComputer->setPrimary(true);
   deskflow::Computer computer(platformComputer, &eventQueue);
@@ -262,7 +264,7 @@ void PrimaryClientTests::input_whileNotSuppressed_isIgnored()
 
 void PrimaryClientTests::mouseMove_warpsCursorInEveryMode()
 {
-  MockEventQueue eventQueue;
+  FakeEventQueue eventQueue;
   auto *platformComputer = new FakePlatformComputer(&eventQueue);
   platformComputer->setPrimary(true);
   deskflow::Computer computer(platformComputer, &eventQueue);
