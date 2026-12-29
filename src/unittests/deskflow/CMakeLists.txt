@@ -111,7 +111,7 @@ create_test(
 create_test(
   NAME CoreIpcCommandTests
   DEPENDS app
-  LIBS base Qt::Network
+  LIBS base gui Qt::Network
   SOURCE CoreIpcCommandTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
 )
