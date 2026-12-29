@@ -77,6 +77,15 @@ create_test(
 )
 
 create_test(
+  NAME KeyStateHoldTests
+  DEPENDS app
+  LIBS arch base mt ${extra_libs}
+  SOURCE KeyStateHoldTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+target_sources(KeyStateHoldTests PRIVATE FakeKeyState.cpp ../server/FakePlatformComputer.cpp)
+
+create_test(
   NAME KeyboardLayoutManagerTests
   DEPENDS app
   LIBS arch base ${extra_libs}

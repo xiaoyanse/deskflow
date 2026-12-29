@@ -745,6 +745,13 @@ void KeyState::updateKeyMap(deskflow::KeyMap *existing)
 
 void KeyState::updateKeyState()
 {
+  if (m_holdInjectedKeys) {
+    // polling does not reliably report injected keys, so keep the tables
+    // that still describe them
+    updateKeyStateHeld();
+    return;
+  }
+
   // reset our state
   memset(&m_keys, 0, sizeof(m_keys));
   memset(&m_syntheticKeys, 0, sizeof(m_syntheticKeys));
@@ -764,10 +771,74 @@ void KeyState::updateKeyState()
   m_mask = pollActiveModifiers();
 
   // set active modifiers
-  AddActiveModifierContext addModifierContext(pollActiveGroup(), m_mask, m_activeModifiers);
-  m_keyMap.foreachKey(&KeyState::addActiveModifierCB, &addModifierContext);
+  updateActiveModifiers();
 
   LOG_VERBOSE("modifiers on update: 0x%04x", m_mask);
+}
+
+void KeyState::holdInjectedKeys(bool hold)
+{
+  if (m_holdInjectedKeys == hold) {
+    return;
+  }
+  m_holdInjectedKeys = hold;
+  if (hold) {
+    LOG_DEBUG("holding injected keys across key state updates");
+    return;
+  }
+
+  // the tables stop being kept: each count stays at the larger of the
+  // polled and the synthesized one, and polling owns the modifiers again
+  for (KeyButton i = 0; i < IKeyState::s_numButtons; ++i) {
+    m_keys[i] = std::max(m_keys[i], m_syntheticKeys[i]);
+  }
+  m_activeModifiers.clear();
+  m_mask = pollActiveModifiers();
+  updateActiveModifiers();
+  LOG_DEBUG("released injected key hold, modifiers: 0x%04x", m_mask);
+}
+
+void KeyState::updateKeyStateHeld()
+{
+  // keep every table and only add what polling reports, so that a key
+  // seen as down is never dropped and counts never fall below the
+  // synthesized ones
+  KeyButtonSet keysDown;
+  pollPressedKeys(keysDown);
+  for (const auto &key : keysDown) {
+    m_keys[key] = 1;
+  }
+  for (KeyButton i = 0; i < IKeyState::s_numButtons; ++i) {
+    m_keys[i] = std::max(m_keys[i], m_syntheticKeys[i]);
+  }
+
+  // polled modifiers are added to the ones still held
+  clearStaleModifiers();
+  m_mask |= pollActiveModifiers();
+  updateActiveModifiers();
+
+  LOG_VERBOSE("modifiers on update: 0x%04x", m_mask);
+}
+
+int32_t KeyState::getSyntheticKeyState(KeyButton button) const
+{
+  return m_syntheticKeys[button];
+}
+
+uint32_t KeyState::getKeyClientData(KeyButton button) const
+{
+  return m_keyClientData[button];
+}
+
+KeyButton KeyState::getServerKey(KeyButton serverID) const
+{
+  return m_serverKeys[serverID & kButtonMask];
+}
+
+void KeyState::updateActiveModifiers()
+{
+  AddActiveModifierContext addModifierContext(pollActiveGroup(), m_mask, m_activeModifiers);
+  m_keyMap.foreachKey(&KeyState::addActiveModifierCB, &addModifierContext);
 }
 
 void KeyState::addActiveModifierCB(KeyID, int32_t group, deskflow::KeyMap::KeyItem &keyItem, void *vcontext)

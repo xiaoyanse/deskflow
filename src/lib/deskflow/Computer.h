@@ -212,6 +212,22 @@ public:
   */
   void fakeInputEnd();
 
+  //! Release every key and mouse button
+  /*!
+  Releases the keys and mouse buttons that are down on this computer,
+  whether they were pressed locally or synthesized.  Use when the
+  computer stops being controlled remotely, so that nothing stays down.
+  */
+  void releaseAllInput();
+
+  //! Keep injected keys across key state updates
+  /*!
+  While \c hold is set, a key state update does not drop the keys
+  synthesized on this computer.  Clearing it takes the modifier state
+  from the platform again; releaseAllInput() releases the keys.
+  */
+  void holdInjectedKeys(bool hold);
+
   //! Determine the name of the app causing a secure input state
   /*!
   On MacOS check which app causes a secure input state to be enabled. No
