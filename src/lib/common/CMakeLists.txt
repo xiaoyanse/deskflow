@@ -17,6 +17,8 @@ add_library(common STATIC
   ExitCodes.h
   Hotkey.cpp
   Hotkey.h
+  IpcPayload.cpp
+  IpcPayload.h
   I18N.h
   I18N.cpp
   KeyModifierID.h

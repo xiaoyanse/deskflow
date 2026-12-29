@@ -16,14 +16,22 @@
 
 #include <QString>
 
+#include <functional>
+
 using deskflow::filetransfer::decode;
+using deskflow::filetransfer::DigestBytes;
 using deskflow::filetransfer::encode;
 using deskflow::filetransfer::FileAcceptMsg;
+using deskflow::filetransfer::FileAckMsg;
 using deskflow::filetransfer::FileCancelMsg;
+using deskflow::filetransfer::FileChunkMsg;
+using deskflow::filetransfer::FileDataEndMsg;
 using deskflow::filetransfer::FileListMsg;
 using deskflow::filetransfer::FileOfferMsg;
 using deskflow::filetransfer::FileQueryMsg;
+using deskflow::filetransfer::FileResultMsg;
 using deskflow::filetransfer::joinFileSize;
+using deskflow::filetransfer::MaxChunkBytes;
 using deskflow::filetransfer::MaxFileNameBytes;
 using deskflow::filetransfer::splitFileSize;
 using deskflow::filetransfer::SwitchPauseMsg;
@@ -91,6 +99,23 @@ std::string word(uint32_t value)
   return bytes;
 }
 
+/**
+ * @brief expectThrows runs what and fails the test unless it throws Ex.
+ * The exception assertion macro of Qt Test is deprecated by Qt 6.12 and this
+ * build treats warnings as errors, so the check is written out here instead.
+ */
+template <typename Ex> void expectThrows(const std::function<void()> &what, const char *expression)
+{
+  try {
+    what();
+  } catch (const Ex &) {
+    return;
+  } catch (...) {
+    QFAIL(qPrintable(QString("exception of another type thrown by %1").arg(expression)));
+  }
+  QFAIL(qPrintable(QString("no exception thrown by %1").arg(expression)));
+}
+
 } // namespace
 
 class FileMessagesTests : public QObject
@@ -115,6 +140,14 @@ private Q_SLOTS:
   void truncated_throwsEndOfStream();
   void fileOffer_nameAtLimit_roundTrips();
   void fileOffer_nameOverLimit_throwsBadClient();
+  void fileChunk_roundTrip();
+  void fileChunk_bodySizes_roundTrip();
+  void fileChunk_bodyOverLimit_throwsBadClient();
+  void fileAck_roundTrip();
+  void fileDataEnd_roundTrip();
+  void fileDataEnd_digestWrongLength_throwsBadClient();
+  void fileResult_roundTrip();
+  void fileResult_nameOverLimit_throwsBadClient();
 
 private:
   // ProtocolUtil logs on every read and write and needs the log to exist.
@@ -229,7 +262,7 @@ void FileMessagesTests::fileList_countOverLimit_throwsBadClient()
   stream.push(word(65).substr(2) + std::string(1, '\0'));
 
   FileListMsg list;
-  QVERIFY_EXCEPTION_THROWN(decode(stream, list), BadClientException);
+  expectThrows<BadClientException>([&] { decode(stream, list); }, "decode(stream, list)");
   QVERIFY(list.names.empty());
 }
 
@@ -240,7 +273,7 @@ void FileMessagesTests::fileList_nameOverLimit_throwsBadClient()
   stream.push(word(1).substr(2) + std::string(1, '\0') + word(256));
 
   FileListMsg list;
-  QVERIFY_EXCEPTION_THROWN(decode(stream, list), BadClientException);
+  expectThrows<BadClientException>([&] { decode(stream, list); }, "decode(stream, list)");
   QVERIFY(list.names.empty());
 }
 
@@ -356,7 +389,7 @@ void FileMessagesTests::truncated_throwsEndOfStream()
     stream.consume(4);
     stream.dropLast(2);
     FileOfferMsg offer;
-    QVERIFY_EXCEPTION_THROWN(decode(stream, offer), IOEndOfStreamException);
+    expectThrows<IOEndOfStreamException>([&] { decode(stream, offer); }, "decode(stream, offer)");
     QCOMPARE(offer.transferId, 0U);
   }
   {
@@ -369,7 +402,7 @@ void FileMessagesTests::truncated_throwsEndOfStream()
     // The third name loses all but two of its bytes.
     stream.dropLast(3);
     FileListMsg received;
-    QVERIFY_EXCEPTION_THROWN(decode(stream, received), IOEndOfStreamException);
+    expectThrows<IOEndOfStreamException>([&] { decode(stream, received); }, "decode(stream, received)");
     QCOMPARE(received.count, uint16_t{3});
     QCOMPARE(received.names.size(), size_t{2});
     QCOMPARE(received.names[1], std::string("two"));
@@ -380,12 +413,41 @@ void FileMessagesTests::truncated_throwsEndOfStream()
     stream.consume(4);
     stream.dropLast(1);
     FileCancelMsg close;
-    QVERIFY_EXCEPTION_THROWN(decode(stream, close), IOEndOfStreamException);
+    expectThrows<IOEndOfStreamException>([&] { decode(stream, close); }, "decode(stream, close)");
   }
   {
     LoopStream stream;
     WindowUpdateMsg authorize;
-    QVERIFY_EXCEPTION_THROWN(decode(stream, authorize), IOEndOfStreamException);
+    expectThrows<IOEndOfStreamException>([&] { decode(stream, authorize); }, "decode(stream, authorize)");
+  }
+  {
+    LoopStream stream;
+    FileChunkMsg sent;
+    sent.data.assign(100, 'b');
+    encode(stream, sent);
+    stream.consume(4);
+    // The body loses its last ten bytes.
+    stream.dropLast(10);
+    FileChunkMsg chunk;
+    expectThrows<IOEndOfStreamException>([&] { decode(stream, chunk); }, "decode(stream, chunk)");
+  }
+  {
+    LoopStream stream;
+    FileDataEndMsg sent;
+    sent.digest.assign(DigestBytes, static_cast<uint8_t>(1));
+    encode(stream, sent);
+    stream.consume(4);
+    stream.dropLast(1);
+    FileDataEndMsg end;
+    expectThrows<IOEndOfStreamException>([&] { decode(stream, end); }, "decode(stream, end)");
+  }
+  {
+    LoopStream stream;
+    encode(stream, FileResultMsg{});
+    stream.consume(4);
+    stream.dropLast(1);
+    FileResultMsg result;
+    expectThrows<IOEndOfStreamException>([&] { decode(stream, result); }, "decode(stream, result)");
   }
 }
 
@@ -413,8 +475,156 @@ void FileMessagesTests::fileOffer_nameOverLimit_throwsBadClient()
   stream.push(std::string(12, '\0') + word(MaxFileNameBytes + 1));
 
   FileOfferMsg offer;
-  QVERIFY_EXCEPTION_THROWN(decode(stream, offer), BadClientException);
+  expectThrows<BadClientException>([&] { decode(stream, offer); }, "decode(stream, offer)");
   QVERIFY(offer.fileName.empty());
+}
+
+void FileMessagesTests::fileChunk_roundTrip()
+{
+  // The body is raw bytes: commas, NUL and high bytes have no meaning here.
+  std::string body;
+  for (uint32_t i = 0; i < 300; ++i) {
+    body.push_back(static_cast<char>((i * 31 + 7) & 0xffU));
+  }
+  body[5] = ',';
+  body[6] = '\0';
+
+  FileChunkMsg sent;
+  sent.transferId = 0xdeadbeefU;
+  sent.chunkIndex = 123;
+  sent.data = body;
+
+  LoopStream stream;
+  encode(stream, sent);
+  QCOMPARE(stream.getSize(), 4U + 4U + 4U + 2U + static_cast<uint32_t>(body.size()));
+
+  stream.consume(4); // the caller reads the code before the payload
+  FileChunkMsg received;
+  decode(stream, received);
+  QCOMPARE(received.transferId, 0xdeadbeefU);
+  QCOMPARE(received.chunkIndex, 123U);
+  QCOMPARE(received.data.size(), size_t{300});
+  QCOMPARE(received.data, body);
+}
+
+void FileMessagesTests::fileChunk_bodySizes_roundTrip()
+{
+  const std::vector<uint32_t> sizes = {0U, 1U, MaxChunkBytes};
+  for (const auto size : sizes) {
+    FileChunkMsg sent;
+    sent.transferId = 1;
+    sent.chunkIndex = size;
+    sent.data.assign(size, 'x');
+
+    LoopStream stream;
+    encode(stream, sent);
+    QCOMPARE(stream.getSize(), 14U + size);
+
+    stream.consume(4); // the caller reads the code before the payload
+    FileChunkMsg received;
+    decode(stream, received);
+    QCOMPARE(received.chunkIndex, size);
+    QCOMPARE(received.data.size(), size_t{size});
+    QCOMPARE(received.data, sent.data);
+  }
+}
+
+void FileMessagesTests::fileChunk_bodyOverLimit_throwsBadClient()
+{
+  // The header is forged: a two byte length of 8193 and no body bytes follow.
+  LoopStream stream;
+  stream.push(std::string(8, '\0') + word(MaxChunkBytes + 1).substr(2));
+
+  FileChunkMsg chunk;
+  expectThrows<BadClientException>([&] { decode(stream, chunk); }, "decode(stream, chunk)");
+  QVERIFY(chunk.data.empty());
+}
+
+void FileMessagesTests::fileAck_roundTrip()
+{
+  FileAckMsg sent;
+  sent.transferId = 0x10203040U;
+  sent.chunkIndex = 0xffffffffU;
+
+  LoopStream stream;
+  encode(stream, sent);
+  QCOMPARE(stream.getSize(), 12U);
+
+  stream.consume(4); // the caller reads the code before the payload
+  FileAckMsg received;
+  decode(stream, received);
+  QCOMPARE(received.transferId, 0x10203040U);
+  QCOMPARE(received.chunkIndex, 0xffffffffU);
+}
+
+void FileMessagesTests::fileDataEnd_roundTrip()
+{
+  FileDataEndMsg sent;
+  sent.transferId = 99;
+  sent.chunkCount = 17;
+  for (uint32_t i = 0; i < DigestBytes; ++i) {
+    sent.digest.push_back(static_cast<uint8_t>(i * 7 + 1));
+  }
+
+  LoopStream stream;
+  encode(stream, sent);
+  QCOMPARE(stream.getSize(), 4U + 4U + 4U + 4U + DigestBytes);
+
+  stream.consume(4); // the caller reads the code before the payload
+  FileDataEndMsg received;
+  decode(stream, received);
+  QCOMPARE(received.transferId, 99U);
+  QCOMPARE(received.chunkCount, 17U);
+  QCOMPARE(received.digest.size(), size_t{DigestBytes});
+  QCOMPARE(received.digest, sent.digest);
+}
+
+void FileMessagesTests::fileDataEnd_digestWrongLength_throwsBadClient()
+{
+  // A digest of 31 or 33 bytes is never accepted.
+  for (const auto length : {31U, 33U}) {
+    FileDataEndMsg sent;
+    sent.chunkCount = 3;
+    sent.digest.assign(length, static_cast<uint8_t>(0xa5));
+
+    LoopStream stream;
+    encode(stream, sent);
+    stream.consume(4); // the caller reads the code before the payload
+
+    FileDataEndMsg received;
+    expectThrows<BadClientException>([&] { decode(stream, received); }, "decode(stream, received)");
+  }
+}
+
+void FileMessagesTests::fileResult_roundTrip()
+{
+  const std::string name = utf8(QStringLiteral("报告, 最终.txt"));
+  FileResultMsg sent;
+  sent.transferId = 0x55667788U;
+  sent.status = 0;
+  sent.fileName = name;
+
+  LoopStream stream;
+  encode(stream, sent);
+  QCOMPARE(stream.getSize(), 4U + 4U + 1U + 4U + static_cast<uint32_t>(name.size()));
+
+  stream.consume(4); // the caller reads the code before the payload
+  FileResultMsg received;
+  decode(stream, received);
+  QCOMPARE(received.transferId, 0x55667788U);
+  QCOMPARE(received.status, uint8_t{0});
+  QCOMPARE(received.fileName, name);
+}
+
+void FileMessagesTests::fileResult_nameOverLimit_throwsBadClient()
+{
+  // The length prefix is forged; no name follows, so reading on would fail too.
+  LoopStream stream;
+  stream.push(std::string(5, '\0') + word(MaxFileNameBytes + 1));
+
+  FileResultMsg result;
+  expectThrows<BadClientException>([&] { decode(stream, result); }, "decode(stream, result)");
+  QVERIFY(result.fileName.empty());
 }
 
 QTEST_MAIN(FileMessagesTests)
