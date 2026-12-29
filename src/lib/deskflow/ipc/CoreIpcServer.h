@@ -7,6 +7,7 @@
 #pragma once
 
 #include "IpcServer.h"
+#include "common/IpcPayload.h"
 
 #include <QObject>
 #include <QSet>
@@ -14,6 +15,8 @@
 class QLocalSocket;
 
 namespace deskflow::core::ipc {
+
+namespace payload = ::deskflow::ipc;
 
 class CoreIpcServer : public IpcServer
 {
@@ -24,8 +27,25 @@ public:
 
   static CoreIpcServer &instance();
 
+  // Settings are all off until a handshaken client sends fileSettings.
+  const payload::FileSettings &fileSettings() const
+  {
+    return m_fileSettings;
+  }
+
+Q_SIGNALS:
+  void fileSettingsReceived(const payload::FileSettings &settings);
+  void fileSendRequested(const payload::FileSend &file);
+  void fileCancelRequested(quint32 id);
+  void fileTargetsRequested();
+  void fileReceiveReplyRequested(quint32 id, bool accept);
+  void switchPauseRequested(int seconds);
+
 private:
   void processCommand(QLocalSocket *clientSocket, const QString &command, const QStringList &parts) override;
+  bool rejectBeforeHandshake(QLocalSocket *clientSocket, const QString &command);
+
+  payload::FileSettings m_fileSettings;
 };
 
 } // namespace deskflow::core::ipc

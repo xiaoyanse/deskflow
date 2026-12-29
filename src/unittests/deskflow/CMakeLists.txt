@@ -108,6 +108,13 @@ create_test(
   SOURCE IpcServerTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
 )
+create_test(
+  NAME CoreIpcCommandTests
+  DEPENDS app
+  LIBS base Qt::Network
+  SOURCE CoreIpcCommandTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
 
 if(BUILD_X11_SUPPORT)
   create_test(
