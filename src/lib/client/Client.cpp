@@ -57,7 +57,11 @@ Client::Client(
     IEventQueue *events, const std::string &name, const NetworkAddress &address, ISocketFactory *socketFactory,
     deskflow::Computer *computer
 )
-    : m_name(name),
+    : m_upstreamInput(
+          events, [this] { return dynamic_cast<ServerProxy1_9 *>(m_server); },
+          [this] { return m_computer->localMode(); }, [this](int32_t x, int32_t y) { m_computer->mouseMove(x, y); }
+      ),
+      m_name(name),
       m_serverAddress(address),
       m_socketFactory(socketFactory),
       m_computer(computer),
@@ -173,6 +177,7 @@ void Client::handshakeComplete()
 
   // every connection starts with the local input off, which also clears a mode
   // left over from a previous connection on the same computer
+  m_upstreamInput.reset();
   m_computer->setLocalMode(LocalMode::Off);
 
   m_computer->enable();
@@ -266,6 +271,7 @@ void Client::setLocalMode(LocalMode mode)
     // may still count as pressed after relaying
     m_computer->getPlatformComputer()->fakeAllKeysUp();
   }
+  m_upstreamInput.handleModeChange(mode, backToWatch);
 }
 
 void Client::setClipboard(ClipboardID id, const IClipboard *clipboard)
@@ -516,6 +522,7 @@ bool Client::setupComputer(int16_t protocolMinor)
     m_events->addHandler(EventTypes::ClipboardGrabbed, getEventTarget(), [this](const auto &e) {
       handleClipboardGrabbed(e);
     });
+    m_upstreamInput.addHandlers(getEventTarget());
   }
   return m_server != nullptr;
 }
@@ -568,6 +575,7 @@ void Client::cleanupComputer()
     }
     m_events->removeHandler(EventTypes::ComputerShapeChanged, getEventTarget());
     m_events->removeHandler(EventTypes::ClipboardGrabbed, getEventTarget());
+    m_upstreamInput.removeHandlers(getEventTarget());
     delete m_server;
     m_server = nullptr;
   }
