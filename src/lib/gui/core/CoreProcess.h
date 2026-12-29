@@ -8,7 +8,6 @@
 #pragma once
 
 #include "common/Enums.h"
-#include "common/IpcPayload.h"
 #include "common/Settings.h"
 #include "gui/FileTail.h"
 #include "gui/config/ServerConfig.h"
@@ -19,6 +18,8 @@
 #include <QTimer>
 
 namespace deskflow::gui {
+
+class FileTransferSettingsBridge;
 
 namespace ipc {
 class CoreIpcClient;
@@ -81,12 +82,6 @@ public:
     m_mode = mode;
   }
 
-  /**
-   * @brief fileTransferSettings reads the current file transfer settings as the
-   *        payload pushed to the core after the handshake.
-   */
-  static deskflow::ipc::FileSettings fileTransferSettings();
-
 Q_SIGNALS:
   void error(deskflow::gui::CoreProcess::Error error);
   void logLine(const QString &line);
@@ -130,9 +125,6 @@ private:
   QPair<bool, QString> persistServerConfig() const;
   void setConnectionState(ConnectionState state);
   void setProcessState(ProcessState state);
-  void pushFileTransferSettings();
-  void pushFileTransferSettingsIfEnabled();
-  static QString fileTransferReceiveDir();
   bool checkSecureSocket(const QString &line);
   void handleLogLines(const QString &text);
   QString correctedAddress(const QString &address) const;
@@ -154,6 +146,7 @@ private:
   QTimer m_retryTimer;
   deskflow::gui::ipc::CoreIpcClient *m_coreIpcClient = nullptr;
   deskflow::gui::ipc::DaemonIpcClient *m_daemonIpcClient = nullptr;
+  FileTransferSettingsBridge *m_fileTransferBridge = nullptr;
   FileTail *m_daemonFileTail = nullptr;
   QProcess *m_process = nullptr;
   QString m_appPath;

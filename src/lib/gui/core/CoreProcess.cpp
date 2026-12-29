@@ -8,6 +8,7 @@
 #include "CoreProcess.h"
 
 #include "common/ExitCodes.h"
+#include "gui/core/FileTransferSettingsBridge.h"
 #include "gui/ipc/CoreIpcClient.h"
 #include "gui/ipc/DaemonIpcClient.h"
 
@@ -26,13 +27,11 @@
 #include <QMetaEnum>
 #include <QMutexLocker>
 #include <QRegularExpression>
-#include <QStandardPaths>
 
 namespace deskflow::gui {
 
 const int kRetryDelay = 1000;
 const auto kLineSplitRegex = QRegularExpression("\r|\n|\r\n");
-const auto kFileTransferKeyPrefix = QStringLiteral("fileTransfer/");
 
 QString CoreProcess::processModeToString(const Settings::ProcessMode mode)
 {
@@ -103,7 +102,8 @@ QString CoreProcess::wrapIpv6(const QString &address)
 
 CoreProcess::CoreProcess(const ServerConfig &serverConfig)
     : m_serverConfig(serverConfig),
-      m_daemonIpcClient{new ipc::DaemonIpcClient(this)}
+      m_daemonIpcClient{new ipc::DaemonIpcClient(this)},
+      m_fileTransferBridge{new FileTransferSettingsBridge(this)}
 {
   m_appPath = QStringLiteral("%1/%2").arg(QCoreApplication::applicationDirPath(), kCoreBinName);
   if (!QFile::exists(m_appPath)) {
@@ -123,35 +123,6 @@ CoreProcess::CoreProcess(const ServerConfig &serverConfig)
       qDebug("retry cancelled, process state is not retry pending");
     }
   });
-
-  connect(Settings::instance(), &Settings::settingsChanged, this, [this](const QString &key) {
-    if (!key.startsWith(kFileTransferKeyPrefix)) {
-      return;
-    }
-    pushFileTransferSettings();
-  });
-}
-
-deskflow::ipc::FileSettings CoreProcess::fileTransferSettings()
-{
-  deskflow::ipc::FileSettings settings;
-  settings.enabled = Settings::value(Settings::FileTransfer::Enabled).toBool();
-  settings.receiveDir = fileTransferReceiveDir();
-  settings.askBeforeReceive = Settings::value(Settings::FileTransfer::AskBeforeReceive).toBool();
-  settings.maxSizeMb = Settings::value(Settings::FileTransfer::MaxSizeMb).toLongLong();
-  return settings;
-}
-
-QString CoreProcess::fileTransferReceiveDir()
-{
-  // the core only accepts an absolute path, so the empty setting is resolved here
-  const auto dir = Settings::value(Settings::FileTransfer::ReceiveDir).toString();
-  if (!dir.isEmpty()) {
-    return dir;
-  }
-
-  const auto download = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
-  return download.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::HomeLocation) : download;
 }
 
 ipc::CoreIpcClient *CoreProcess::makeCoreIpcClient()
@@ -174,10 +145,7 @@ void CoreProcess::connectCoreIpcClient()
       m_coreIpcClient, &ipc::CoreIpcClient::commandReceived, this, &CoreProcess::onCoreIpcMessageReceived,
       Qt::QueuedConnection
   );
-  connect(m_coreIpcClient, &ipc::CoreIpcClient::connected, this, [this] {
-    qDebug("connected to core ipc server");
-    pushFileTransferSettingsIfEnabled();
-  });
+  connect(m_coreIpcClient, &ipc::CoreIpcClient::connected, this, [] { qDebug("connected to core ipc server"); });
   connect(m_coreIpcClient, &ipc::CoreIpcClient::connectionFailed, this, [] {
     qWarning("failed to establish core ipc connection");
   });
@@ -187,28 +155,8 @@ void CoreProcess::connectCoreIpcClient()
     if (m_coreIpcClient == client)
       m_coreIpcClient = nullptr;
   });
-}
 
-void CoreProcess::pushFileTransferSettings()
-{
-  if (!m_coreIpcClient) {
-    qDebug("not sending file transfer settings, no core ipc client");
-    return;
-  }
-
-  // the base client refuses to send while it is not connected
-  m_coreIpcClient->sendFileSettings(fileTransferSettings());
-}
-
-void CoreProcess::pushFileTransferSettingsIfEnabled()
-{
-  // the core starts with the feature off, so an off switch needs no message on (re)connect
-  if (!Settings::value(Settings::FileTransfer::Enabled).toBool()) {
-    qDebug("not sending file transfer settings, feature is off");
-    return;
-  }
-
-  pushFileTransferSettings();
+  m_fileTransferBridge->watchClient(m_coreIpcClient);
 }
 
 void CoreProcess::onProcessReadyReadStandardOutput()

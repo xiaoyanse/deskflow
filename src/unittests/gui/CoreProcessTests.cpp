@@ -8,6 +8,7 @@
 
 #include "common/IpcPayload.h"
 #include "common/Settings.h"
+#include "gui/core/FileTransferSettingsBridge.h"
 #include "gui/ipc/CoreIpcClient.h"
 
 #include <QDir>
@@ -18,6 +19,7 @@ namespace {
 
 using namespace deskflow::ipc;
 using deskflow::gui::CoreProcess;
+using deskflow::gui::FileTransferSettingsBridge;
 using deskflow::gui::ipc::CoreIpcClient;
 
 /**
@@ -194,12 +196,12 @@ void CoreProcessTests::fileSettings_arePushedAgainOnReconnect()
 void CoreProcessTests::fileSettings_resolveEmptyReceiveDirToAnAbsoluteFolder()
 {
   // ReceiveDir is empty by default; the core only accepts an absolute path
-  const auto settings = CoreProcess::fileTransferSettings();
+  const auto settings = FileTransferSettingsBridge::fileTransferSettings();
   QVERIFY(!settings.receiveDir.isEmpty());
   QCOMPARE(QDir(settings.receiveDir).isAbsolute(), true);
 
   Settings::setValue(Settings::FileTransfer::ReceiveDir, QStringLiteral("D:/ft receive"));
-  QCOMPARE(CoreProcess::fileTransferSettings().receiveDir, QStringLiteral("D:/ft receive"));
+  QCOMPARE(FileTransferSettingsBridge::fileTransferSettings().receiveDir, QStringLiteral("D:/ft receive"));
 }
 
 QTEST_GUILESS_MAIN(CoreProcessTests)
