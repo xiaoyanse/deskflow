@@ -18,7 +18,6 @@ namespace {
 
 using namespace deskflow::ipc;
 using deskflow::gui::FileTransferSettingsBridge;
-using deskflow::gui::Settings;
 using deskflow::gui::ipc::CoreIpcClient;
 
 /**
