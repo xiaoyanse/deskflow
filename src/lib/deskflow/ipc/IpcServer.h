@@ -26,6 +26,24 @@ public:
   void listen();
   void broadcastCommand(const QString &command, const QString &args = "");
 
+  // Test observability of the pending queue rules.
+  int pendingMessageCount() const
+  {
+    return static_cast<int>(m_pendingMessages.size());
+  }
+  QStringList pendingMessages() const
+  {
+    return m_pendingMessages;
+  }
+  int droppedTransientCount() const
+  {
+    return m_droppedTransient;
+  }
+  int droppedOverflowCount() const
+  {
+    return m_droppedOverflow;
+  }
+
 Q_SIGNALS:
   void logLevelChanged(const QString &logLevel);
   void configFileChanged(const QString &configFile);
@@ -42,6 +60,11 @@ protected:
    */
   void writeToClientSocket(QLocalSocket *&clientSocket, const QString &message) const;
 
+  /**!
+   * True when the client has completed the hello handshake on this socket.
+   */
+  bool isClientHandshaken(QLocalSocket *clientSocket) const;
+
 private:
   void processMessage(QLocalSocket *clientSocket, const QString &message);
   virtual void processCommand(QLocalSocket *clientSocket, const QString &command, const QStringList &parts) = 0;
@@ -49,12 +72,17 @@ private:
   void handleReadyRead();
   void handleDisconnected();
   void handleErrorOccurred();
+  void enqueuePendingMessage(const QString &command, const QString &message);
+  void forgetClient(QLocalSocket *clientSocket);
 
   QLocalServer *m_server;
   QSet<QLocalSocket *> m_clients;
+  QSet<QLocalSocket *> m_handshakenClients;
   QHash<QLocalSocket *, QByteArray> m_partialMessages;
   QString m_serverName;
   QStringList m_pendingMessages;
+  int m_droppedTransient = 0;
+  int m_droppedOverflow = 0;
   QByteArray m_typeName;
 };
 
