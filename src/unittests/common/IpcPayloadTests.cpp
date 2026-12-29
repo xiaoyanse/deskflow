@@ -95,6 +95,9 @@ private Q_SLOTS:
   void payload_roundTrip_allTypes();
   void payload_unknownField_isIgnored();
   void payload_missingOrWrongField_isRejected();
+  void fileTransferState_name_isOptional();
+  void fileTransferState_statesAreSharedWords();
+  void fileTransferState_reasonsAreSharedWords();
   void payload_invalidValues_areRejected();
   void payload_rejectsNonObjectJson();
 };
@@ -204,7 +207,10 @@ void IpcPayloadTests::payload_roundTrip_allTypes()
   QVERIFY(roundTrips(FileTargets{QStringList{}, 0}));
   QVERIFY(roundTrips(FileReceiveRequest{9, QStringLiteral("name (1).txt"), 4294967296LL}));
   QVERIFY(roundTrips(FileTransferState{9, QStringLiteral("sending"), 8192, 4294967296LL, QString()}));
-  QVERIFY(roundTrips(FileTransferState{9, QStringLiteral("failed"), 10, 20, QStringLiteral("disk")}));
+  QVERIFY(roundTrips(FileTransferState{9, TransferStates::Failed, 10, 20, QStringLiteral("disk"), QString()}));
+  QVERIFY(
+      roundTrips(FileTransferState{9, TransferStates::Received, 8192, 8192, QString(), QStringLiteral("报告 (2).txt")})
+  );
   QVERIFY(roundTrips(SwitchPauseState{true, 25}));
 }
 
@@ -235,9 +241,71 @@ void IpcPayloadTests::payload_missingOrWrongField_isRejected()
   QVERIFY(!decodePayload<FileSettings>(encodedObject(wrongType)).has_value());
 
   // The error text is optional on a transfer state.
-  auto withoutError = toJson(FileTransferState{1, QStringLiteral("done"), 1, 1, QStringLiteral("x")});
+  auto withoutError = toJson(FileTransferState{1, QStringLiteral("done"), 1, 1, QStringLiteral("x"), QString()});
   withoutError.remove(kError);
   QVERIFY(decodePayload<FileTransferState>(encodedObject(withoutError)).has_value());
+}
+
+void IpcPayloadTests::fileTransferState_name_isOptional()
+{
+  // A core that does not know the name sends no key, and an empty name adds none.
+  auto withoutName = toJson(FileTransferState{5, TransferStates::Receiving, 1, 9, QString(), QString()});
+  QVERIFY(!withoutName.contains(QStringLiteral("name")));
+  auto decoded = decodePayload<FileTransferState>(encodedObject(withoutName));
+  QVERIFY(decoded.has_value());
+  QVERIFY(decoded->name.isEmpty());
+
+  // A payload with the name keeps it; an older reader treats the key as unknown.
+  const FileTransferState state{5, TransferStates::Received,   9,
+                                9, QStringLiteral("disk (2)"), QStringLiteral("a b.txt")};
+  QVERIFY(roundTrips(state));
+  decoded = decodePayload<FileTransferState>(encodePayload(state));
+  QVERIFY(decoded.has_value());
+  QCOMPARE(decoded->name, QStringLiteral("a b.txt"));
+
+  auto wrongType = toJson(state);
+  wrongType.insert(QStringLiteral("name"), 7);
+  QVERIFY(!decodePayload<FileTransferState>(encodedObject(wrongType)).has_value());
+}
+
+void IpcPayloadTests::fileTransferState_statesAreSharedWords()
+{
+  // Both cores and the GUI read these words; the literals are the wire contract.
+  QCOMPARE(TransferStates::Sending, QStringLiteral("sending"));
+  QCOMPARE(TransferStates::Receiving, QStringLiteral("receiving"));
+  QCOMPARE(TransferStates::Finished, QStringLiteral("finished"));
+  QCOMPARE(TransferStates::Failed, QStringLiteral("failed"));
+  QCOMPARE(TransferStates::Cancelled, QStringLiteral("cancelled"));
+  QCOMPARE(TransferStates::Received, QStringLiteral("received"));
+}
+
+void IpcPayloadTests::fileTransferState_reasonsAreSharedWords()
+{
+  // A refusal by policy is a failure that carries its word; with a protocol
+  // result code the error is "word (code)".
+  QCOMPARE(TransferReasons::Disabled, QStringLiteral("disabled"));
+  QCOMPARE(TransferReasons::Busy, QStringLiteral("busy"));
+  QCOMPARE(TransferReasons::TooLarge, QStringLiteral("too-large"));
+  QCOMPARE(TransferReasons::NoTarget, QStringLiteral("no-target"));
+  QCOMPARE(TransferReasons::OldVersion, QStringLiteral("old-version"));
+  QCOMPARE(TransferReasons::PeerRejected, QStringLiteral("peer-rejected"));
+  QCOMPARE(TransferReasons::PeerCancelled, QStringLiteral("peer-cancelled"));
+  QCOMPARE(TransferReasons::Cancelled, QStringLiteral("cancelled"));
+  QCOMPARE(TransferReasons::Stalled, QStringLiteral("stalled"));
+  QCOMPARE(TransferReasons::PeerGone, QStringLiteral("peer-gone"));
+  QCOMPARE(TransferReasons::Digest, QStringLiteral("digest"));
+  QCOMPARE(TransferReasons::Disk, QStringLiteral("disk"));
+  QCOMPARE(TransferReasons::NoResult, QStringLiteral("no-result"));
+  QCOMPARE(TransferReasons::InvalidData, QStringLiteral("invalid-data"));
+  QCOMPARE(TransferReasons::Ask, QStringLiteral("ask"));
+
+  const FileTransferState state{
+      3, TransferStates::Failed, 0, 12, TransferReasons::PeerRejected + QStringLiteral(" (2)"), QString()
+  };
+  const auto decoded = decodePayload<FileTransferState>(encodePayload(state));
+  QVERIFY(decoded.has_value());
+  QCOMPARE(decoded->state, TransferStates::Failed);
+  QCOMPARE(decoded->error, QStringLiteral("peer-rejected (2)"));
 }
 
 void IpcPayloadTests::payload_invalidValues_areRejected()

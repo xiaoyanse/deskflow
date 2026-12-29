@@ -114,7 +114,53 @@ struct FileReceiveRequest
 };
 
 /**
+ * @brief TransferStates are the state values of FileTransferState; the primary and
+ * the secondary cores write the same words and the GUI shows them as they are.
+ *
+ * Sending and receiving are the two directions while they run, with the bytes
+ * so far; finished means a file of this computer landed on the peer, received
+ * a file of the peer landed here; failed and cancelled end a transfer.
+ */
+struct TransferStates
+{
+  inline static const QString Sending = QStringLiteral("sending");
+  inline static const QString Receiving = QStringLiteral("receiving");
+  inline static const QString Finished = QStringLiteral("finished");
+  inline static const QString Failed = QStringLiteral("failed");
+  inline static const QString Cancelled = QStringLiteral("cancelled");
+  inline static const QString Received = QStringLiteral("received");
+};
+
+/**
+ * @brief TransferReasons are the words a failed transfer carries in error.
+ *
+ * A refusal by policy is a failure like any other and carries its word here;
+ * with a protocol result code the error is "word (code)".
+ */
+struct TransferReasons
+{
+  inline static const QString Disabled = QStringLiteral("disabled");
+  inline static const QString Busy = QStringLiteral("busy");
+  inline static const QString TooLarge = QStringLiteral("too-large");
+  inline static const QString NoTarget = QStringLiteral("no-target");
+  inline static const QString OldVersion = QStringLiteral("old-version");
+  inline static const QString PeerRejected = QStringLiteral("peer-rejected");
+  inline static const QString PeerCancelled = QStringLiteral("peer-cancelled");
+  inline static const QString Cancelled = QStringLiteral("cancelled");
+  inline static const QString Stalled = QStringLiteral("stalled");
+  inline static const QString PeerGone = QStringLiteral("peer-gone");
+  inline static const QString Digest = QStringLiteral("digest");
+  inline static const QString Disk = QStringLiteral("disk");
+  inline static const QString NoResult = QStringLiteral("no-result");
+  inline static const QString InvalidData = QStringLiteral("invalid-data");
+  inline static const QString Ask = QStringLiteral("ask");
+};
+
+/**
  * @brief FileTransferState reports the progress or the outcome of a transfer, core to GUI.
+ *
+ * The name is the final name of a file that landed or was sent; it is optional
+ * and left out when empty, so a payload without it reads as before.
  */
 struct FileTransferState
 {
@@ -123,6 +169,7 @@ struct FileTransferState
   qint64 transferred{0};
   qint64 size{0};
   QString error;
+  QString name;
 };
 
 /**

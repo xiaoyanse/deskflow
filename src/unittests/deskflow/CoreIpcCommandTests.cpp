@@ -15,6 +15,7 @@
 #include <QDir>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QObject>
 #include <QString>
 #include <QTest>
 
@@ -78,6 +79,7 @@ private Q_SLOTS:
 
   void fileSettings_maxSizeMbOutOfRange_isRejected();
   void fileSettings_nonAbsoluteReceiveDir_isRejected();
+  void fileTransferState_withName_crossesThePipe();
 
   void fileCancel_withZeroId_isRejected();
   void switchPause_aboveLimit_isRejected();
@@ -447,6 +449,31 @@ void CoreIpcCommandTests::fileSettings_nonAbsoluteReceiveDir_isRejected()
   QTest::qWait(kWriteGapMs);
   QCOMPARE(m_settingsCount, 1);
   QCOMPARE(m_server->fileSettings().receiveDir, sampleReceiveDir());
+}
+
+void CoreIpcCommandTests::fileTransferState_withName_crossesThePipe()
+{
+  std::optional<payload::FileTransferState> received;
+  const auto connection = connect(
+      m_client.get(), &CoreIpcClient::commandReceived, [&received](const QString &command, const QString &args) {
+        if (command == payload::Commands::FileTransferState) {
+          received = payload::decodePayload<payload::FileTransferState>(args);
+        }
+      }
+  );
+
+  const payload::FileTransferState state{11,        payload::TransferStates::Received, 4096, 4096,
+                                         QString(), QStringLiteral("报告 (2).txt")};
+  m_server->broadcastCommand(payload::Commands::FileTransferState, payload::encodePayload(state));
+
+  QTRY_VERIFY_WITH_TIMEOUT(received.has_value(), kTimeoutMs);
+  QCOMPARE(received->id, state.id);
+  QCOMPARE(received->state, payload::TransferStates::Received);
+  QCOMPARE(received->transferred, state.transferred);
+  QCOMPARE(received->size, state.size);
+  QCOMPARE(received->name, state.name);
+
+  QObject::disconnect(connection);
 }
 
 void CoreIpcCommandTests::fileCancel_withZeroId_isRejected()

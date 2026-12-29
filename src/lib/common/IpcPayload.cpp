@@ -178,13 +178,17 @@ QJsonObject toJson(const FileReceiveRequest &value)
 
 QJsonObject toJson(const FileTransferState &value)
 {
-  return makeObject(
+  QJsonObject object = makeObject(
       {{kId, static_cast<double>(value.id)},
        {kState, value.state},
        {kTransferred, static_cast<double>(value.transferred)},
        {kSize, static_cast<double>(value.size)},
        {kError, value.error}}
   );
+  if (!value.name.isEmpty()) {
+    object.insert(kName, value.name);
+  }
+  return object;
 }
 
 QJsonObject toJson(const SwitchPauseState &value)
@@ -277,6 +281,11 @@ template <> std::optional<FileTransferState> fromJson<FileTransferState>(const Q
     return std::nullopt;
   }
   value.error = error.toString();
+  const auto name = object.value(kName);
+  if (!name.isString() && !name.isUndefined()) {
+    return std::nullopt;
+  }
+  value.name = name.toString();
   return value;
 }
 
