@@ -99,6 +99,10 @@ add_library(${target} STATIC
   validators/IpAddressValidator.h
   widgets/ComputerSetupView.cpp
   widgets/ComputerSetupView.h
+  widgets/DropWindow.cpp
+  widgets/DropWindow.h
+  widgets/DropWindowPlacement.cpp
+  widgets/DropWindowPlacement.h
   widgets/FingerprintPreview.cpp
   widgets/FingerprintPreview.h
   widgets/KeySequenceWidget.cpp

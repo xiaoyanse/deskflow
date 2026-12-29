@@ -31,3 +31,10 @@ create_test(
   SOURCE CoreProcessTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
 )
+
+create_test(
+  NAME DropWindowPlacementTests
+  DEPENDS gui
+  SOURCE DropWindowPlacementTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)

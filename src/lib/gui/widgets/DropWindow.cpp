@@ -1,0 +1,268 @@
+/*
+ * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
+ */
+
+#include "DropWindow.h"
+
+#include "ComputerSetupModel.h"
+#include "common/Settings.h"
+#include "widgets/DropWindowPlacement.h"
+
+#include <QCursor>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QHideEvent>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QTimer>
+#include <QVBoxLayout>
+
+namespace deskflow::gui {
+
+DropWindow::DropWindow(FileTransferController *controller, QWidget *parent) : QWidget(parent), m_controller{controller}
+{
+  setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+  setAcceptDrops(true);
+
+  m_autoHideTimer = new QTimer(this);
+  m_autoHideTimer->setSingleShot(true);
+  connect(m_autoHideTimer, &QTimer::timeout, this, &DropWindow::hide);
+
+  buildUi();
+
+  if (m_controller) {
+    connect(m_controller, &FileTransferController::fileTargetsReceived, this, [this](const QStringList &targets, int) {
+      m_targets = targets;
+      rebuildTargetButtons();
+    });
+    connect(m_controller, &FileTransferController::transferStatusUpdated, this, &DropWindow::onTransferStatusUpdated);
+
+    m_targets = m_controller->fileTargets();
+    rebuildTargetButtons();
+  }
+}
+
+void DropWindow::buildUi()
+{
+  m_fileLabel = new QLabel(this);
+  m_fileLabel->setWordWrap(true);
+  m_fileLabel->hide();
+
+  m_stateLabel = new QLabel(this);
+  m_stateLabel->hide();
+
+  m_progress = new QProgressBar(this);
+  m_progress->hide();
+
+  m_cancelButton = new QPushButton(this);
+  m_cancelButton->hide();
+  connect(m_cancelButton, &QPushButton::clicked, this, &DropWindow::cancelTransfer);
+
+  m_targetLayout = new QVBoxLayout;
+
+  auto *layout = new QVBoxLayout(this);
+  layout->addWidget(m_fileLabel);
+  layout->addLayout(m_targetLayout);
+  layout->addWidget(m_stateLabel);
+  layout->addWidget(m_progress);
+  layout->addWidget(m_cancelButton);
+}
+
+void DropWindow::rebuildTargetButtons()
+{
+  // the buttons own each other through the layout, so clear it as a whole
+  while (auto *item = m_targetLayout->takeAt(0)) {
+    if (auto *widget = item->widget()) {
+      widget->deleteLater();
+    }
+    delete item;
+  }
+
+  if (m_targets.isEmpty()) {
+    qDebug("no file transfer targets, drop window has no target buttons");
+    return;
+  }
+
+  for (const auto &target : m_targets) {
+    auto *button = new QPushButton(target, this);
+    connect(button, &QPushButton::clicked, this, [this, target] { sendTo(target); });
+    m_targetLayout->addWidget(button);
+  }
+}
+
+void DropWindow::showAtCursor()
+{
+  if (!m_controller) {
+    qWarning("not showing drop window, no file transfer controller");
+    return;
+  }
+
+  auto *screen = QGuiApplication::screenAt(QCursor::pos());
+  if (!screen) {
+    screen = QGuiApplication::primaryScreen();
+  }
+
+  const auto geometry =
+      dropWindowGeometry(screen->availableGeometry(), QCursor::pos(), sizeHint(), m_controller->targetEdges());
+  setGeometry(geometry);
+
+  QWidget::show();
+  raise();
+  activateWindow();
+
+  Q_EMIT windowShown();
+  startAutoHideTimer();
+}
+
+void DropWindow::dragEnterEvent(QDragEnterEvent *event)
+{
+  // the layout grid's internal drag never carries a file
+  if (event->mimeData()->hasFormat(ComputerSetupModel::mimeType())) {
+    event->ignore();
+    return;
+  }
+
+  const auto urls = event->mimeData()->urls();
+  if (urls.size() == 1 && urls.constFirst().isLocalFile() && QFileInfo(urls.constFirst().toLocalFile()).isFile()) {
+    event->acceptProposedAction();
+    return;
+  }
+
+  event->ignore();
+}
+
+void DropWindow::dropEvent(QDropEvent *event)
+{
+  const auto urls = event->mimeData()->urls();
+  if (urls.size() != 1 || !urls.constFirst().isLocalFile() || !QFileInfo(urls.constFirst().toLocalFile()).isFile()) {
+    event->ignore();
+    return;
+  }
+
+  acceptFile(urls.constFirst().toLocalFile());
+  event->acceptProposedAction();
+}
+
+void DropWindow::hideEvent(QHideEvent *event)
+{
+  QWidget::hideEvent(event);
+  m_autoHideTimer->stop();
+  Q_EMIT windowHidden();
+}
+
+void DropWindow::keyPressEvent(QKeyEvent *event)
+{
+  if (event->key() == Qt::Key_Escape) {
+    hide();
+    return;
+  }
+
+  QWidget::keyPressEvent(event);
+}
+
+void DropWindow::acceptFile(const QString &path)
+{
+  m_filePath = path;
+  m_transferId = 0;
+  m_awaitingTransferId = false;
+
+  m_fileLabel->setText(QFileInfo(path).fileName());
+  m_fileLabel->show();
+  m_stateLabel->hide();
+  m_progress->hide();
+  m_cancelButton->hide();
+
+  qDebug("drop window accepted file: %s", qPrintable(path));
+  startAutoHideTimer();
+}
+
+void DropWindow::sendTo(const QString &target)
+{
+  if (!m_controller) {
+    qWarning("not sending file, no file transfer controller");
+    return;
+  }
+
+  if (m_filePath.isEmpty()) {
+    qWarning("not sending file, drop window has no file");
+    return;
+  }
+
+  m_controller->sendFile(target, m_filePath);
+  m_awaitingTransferId = true;
+
+  m_stateLabel->show();
+  m_progress->show();
+  m_cancelButton->show();
+  m_progress->setRange(0, 0); // busy until the first progress report arrives
+  m_cancelButton->setEnabled(true);
+
+  Q_EMIT sendStarted();
+  hide();
+}
+
+void DropWindow::cancelTransfer()
+{
+  if (!m_controller) {
+    qWarning("not cancelling transfer, no file transfer controller");
+    return;
+  }
+
+  if (m_transferId == 0) {
+    qDebug("not cancelling transfer, no transfer id known");
+    return;
+  }
+
+  m_controller->cancelFile(m_transferId);
+  m_cancelButton->setEnabled(false);
+}
+
+void DropWindow::onTransferStatusUpdated(
+    quint32 id, const QString &state, qint64 transferred, qint64 size, const QString &error
+)
+{
+  // the first report after a send identifies the transfer this window started
+  if (m_awaitingTransferId) {
+    m_transferId = id;
+    m_awaitingTransferId = false;
+  }
+
+  if (id != m_transferId) {
+    return;
+  }
+
+  auto text = state;
+  if (!error.isEmpty()) {
+    text = QStringLiteral("%1: %2").arg(state, error);
+  }
+  updateProgress(text, transferred, size);
+}
+
+void DropWindow::updateProgress(const QString &text, qint64 transferred, qint64 size)
+{
+  m_stateLabel->setText(text);
+  m_stateLabel->show();
+  m_progress->show();
+  m_cancelButton->show();
+
+  if (size > 0) {
+    m_progress->setRange(0, 100);
+    m_progress->setValue(static_cast<int>(qBound<qint64>(0, transferred * 100 / size, 100)));
+  } else {
+    m_progress->setRange(0, 0);
+  }
+}
+
+void DropWindow::startAutoHideTimer()
+{
+  const int seconds = Settings::value(Settings::FileTransfer::WindowAutoHideSeconds).toInt();
+  m_autoHideTimer->start(seconds * 1000);
+}
+
+} // namespace deskflow::gui
