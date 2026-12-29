@@ -53,6 +53,27 @@ create_test(
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
 )
 create_test(
+  NAME FileReadSourceTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE FileReadSourceTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+create_test(
+  NAME FileReceiveDirTests
+  DEPENDS app
+  LIBS base
+  SOURCE FileReceiveDirTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+create_test(
+  NAME FileReceiveSinkTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE FileReceiveSinkTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+create_test(
   NAME FileSenderTests
   DEPENDS app
   LIBS arch base io ${extra_libs}
