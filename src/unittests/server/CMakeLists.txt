@@ -145,6 +145,15 @@ create_test(
 target_sources(ServerInjectionTests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
 
 create_test(
+  NAME ClientProxyFileSinkTests
+  DEPENDS server
+  LIBS app arch base io mt net platform ${extra_libs}
+  SOURCE ClientProxyFileSinkTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(ClientProxyFileSinkTests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
+
+create_test(
   NAME ClientProxy1_10Tests
   DEPENDS server
   LIBS app arch base io mt net platform ${extra_libs}

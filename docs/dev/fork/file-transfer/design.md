@@ -269,7 +269,9 @@ ClientProxyUnknown.cpp, Client.cpp, Server.cpp):
 - src/lib/server/CMakeLists.txt, src/lib/client/CMakeLists.txt.
 Core logic (no dependency on 1.9):
 - src/lib/deskflow/filetransfer/: FileNames, FileMessages, FileSender, FileReceiver,
-  FileSettings, FileTransferTypes (new); CMakeLists.txt (new).
+  FileSettings, FileSessionTypes (new); CMakeLists.txt (new). Session layer (section
+  18): FileMessageSink, FileMessageRouter, FileEncodedMessages, FileSendEngine,
+  FileWorkerSendEngine, FileReceiveEndpoint, FileSendEndpoint (all new).
 - src/lib/server/FileTransferManager.h/.cpp, FileRelay.h/.cpp (new);
   src/lib/client/FileTransferManager.h/.cpp (new).
 - src/lib/server/Server.h/.cpp: pause state, five gated paths, sides while paused,
@@ -491,3 +493,84 @@ to the peer would write to freed memory. The listener would not find the
 socket either, since it looks for a filter that did not adopt its stream. A
 peer of an unsupported version therefore meets the stream it had before, and
 its connection ends as it did without the filter.
+
+## 18. Session layer
+The session layer sits between the proxies and the transport classes (design 1,
+13). It is the same code on the primary and on a secondary; the managers only
+wire it to a connection. All of it lives in src/lib/deskflow/filetransfer/.
+- `FileMessageSink` is the outlet of a connection: the eleven send methods of a
+  1.10 proxy, by name. `ProxyFileMessageSink<Proxy>` forwards to the send
+  methods of `ServerProxy1_10` and of `ClientProxy1_10` alike, so neither
+  proxy changed. `FileEncodedMessages` turns the encoded bytes of the worker
+  back into a typed message for the sink.
+- `FileMessageRouter<Messages>` implements the eleven methods of the receiver
+  interface of a proxy and hands each message to the endpoint of its
+  direction: offer, chunk and data end to the receive endpoint; accept, window
+  update, ack and result to the send endpoint; cancel to both. `fileQuery`,
+  `fileList` and `switchPause` stay pure: they belong to the manager, which
+  subclasses the router.
+- Each connection has one `FileReceiveEndpoint` and one `FileSendEndpoint`.
+  Their state is used from one thread, the event thread. They tell their owner
+  what happened through callback structs, `ReceiveReports` and `SendReports`
+  (`setReports`); a report that is not set is not made. The manager wraps them
+  into its own signals.
+- Reading the file and taking its digest stay on the worker thread.
+  `FileSendEndpoint` depends on the small interface `FileSendEngine` and gets
+  it from a factory; `FileWorkerSendEngine` is the one of the product and
+  wraps `FileTransferWorker`, whose queued signals become the callbacks of the
+  engine on the thread of the endpoint. The tests use an engine that runs a
+  `FileSender` on the calling thread.
+- The proxy has a gate of its own (`setFileTransferEnabled`), apart from the
+  switch of the endpoints. The manager opens both.
+
+Receive endpoint:
+- Idle. An offer is answered at once. The answer is FTAR 0 (accept) when the
+  feature is on, no transfer is running and the size is within the limit;
+  otherwise FTAR 2 while the feature is off, 1 while a transfer runs, 3 above
+  the limit, and 4 when the temp file cannot be reserved. A refused offer
+  makes no sink and touches no file. The results of FTAR are: 0 accept,
+  1 busy, 2 denied or offline, 3 too large, 4 no space, 5 ask timed out.
+- Receiving. A `FileReceiver` writes, acknowledges and checks the data.
+  - Data end and the check passes: FTDN 0 with the final name; back to
+    Idle, reported as finished.
+  - Digest, length or chunk count wrong: FTDN 1. One byte more than declared:
+    FTCL reason 1 and no FTDN. 30 seconds without a chunk: FTDN 4. The temp
+    file is gone in each case.
+  - The peer cancels: FTDN 3. This computer cancels: FTCL reason 0.
+  - The connection ends: the temp file is dropped and nothing is sent.
+- The owner that asks before receiving holds the offer back and calls
+  `onOffer` once the user agreed, or `rejectOffer` (FTAR 2, or 5 when the ask
+  timed out). The endpoint has no ask state; `rejectOffer` only counts the id
+  as answered.
+
+Send endpoint:
+- Idle. `sendFile` offers the file when the feature is on, no transfer is
+  running and the size is within the limit; a request that cannot start is
+  reported at once as failed (Disabled, Busy or TooLarge) with the id 0 and
+  puts nothing on the wire.
+- Active: the offer was sent. The peer accepts: the data is streamed inside
+  the credit. The peer refuses: reported as Rejected with the FTAR result,
+  nothing more is sent. 30 seconds without FTAK or FTAU: FTCL reason 2. The
+  source fails: FTCL reason 1. The peer cancels: reported with its reason.
+  This computer cancels: FTCL reason 0. The connection ends: nothing is sent.
+- Awaiting result: the data and its digest were sent. The report of the peer
+  (FTDN) ends the transfer, finished with the final name of the peer or failed
+  with the status. Thirty seconds without a report fail the transfer as
+  NoResult and free the endpoint, because the sender no longer watches the
+  time once the data is sent.
+
+Rules of the session layer:
+- Ids grow strictly with every transfer of a connection and direction: the
+  send endpoint counts from 1 and never reuses an id, and the receive endpoint
+  answers an offer only when its id is above the highest id it answered. The
+  relay chooses the ids of the destination leg the same way.
+- A message of an id that is not running, or one that arrives after its
+  transfer ended, is ignored; it is never a protocol error (design 5).
+- Turning the feature off while a transfer runs cancels it as the user of this
+  computer would: the temp file is removed, FTCL reason 0 is sent, and both
+  endpoints report a cancel, not a failure. An offer that arrives afterwards
+  is answered FTAR 2.
+- Known gap: `FileReceiver` has no entry for a cancel by this computer, only
+  for one of the peer. The receive endpoint composes it: it drops the temp
+  file through the sink it made, sends FTCL and releases the receiver. This
+  stays registered as an interface gap; `FileReceiver` is unchanged.

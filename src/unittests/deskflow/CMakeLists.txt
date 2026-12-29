@@ -84,6 +84,54 @@ create_test(
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
 )
 create_test(
+  NAME FileReceiveEndpointTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE FileReceiveEndpointTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
+  NAME FileSendEndpointTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE FileSendEndpointTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
+  NAME FileReceiveFailureTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE FileReceiveFailureTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
+  NAME FileSendFailureTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE FileSendFailureTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
+  NAME FileMessageRouterTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE FileMessageRouterTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
+  NAME FileWorkerSendEngineTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs} Qt6::Core
+  SOURCE FileWorkerSendEngineTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
   NAME IKeyStateTests
   DEPENDS app
   LIBS arch base ${extra_libs}
