@@ -174,6 +174,7 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
     onLocalInputActivity();
   });
   m_events->addHandler(EventTypes::Timer, &m_motionWait, [this](const auto &) { handleMotionWaitTimeout(); });
+  m_events->addHandler(EventTypes::Timer, &m_switchPause, [this](const auto &) { handleSwitchPauseTimeout(); });
 
   // add connection
   addClient(m_primaryClient);
@@ -230,6 +231,11 @@ Server::~Server()
   m_edgeWaits.clear();
   m_events->removeHandler(Timer, &m_motionWait);
   cancelMotionWait();
+  m_events->removeHandler(Timer, &m_switchPause);
+  if (m_switchPause.timer != nullptr) {
+    m_events->deleteTimer(m_switchPause.timer);
+    m_switchPause.timer = nullptr;
+  }
   stopSwitch();
 
   try {
@@ -407,7 +413,7 @@ std::string Server::getName(const BaseClientProxy *client) const
 
 uint32_t Server::getActivePrimarySides() const
 {
-  if (isLockedToComputerServer()) {
+  if (isSwitchPaused() || isLockedToComputerServer()) {
     return 0;
   }
 
@@ -588,6 +594,12 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
 void Server::jumpToComputer(BaseClientProxy *newComputer)
 {
   assert(newComputer != nullptr);
+
+  // the second gate of the switch pause: every jump ends here
+  if (isSwitchPaused()) {
+    LOG_VERBOSE("switching is paused");
+    return;
+  }
 
   // record the current cursor position on the active computer
   m_active->setJumpCursorPos(m_x, m_y);
@@ -858,6 +870,13 @@ bool Server::isSwitchOkay(
 )
 {
   LOG_VERBOSE("try to leave \"%s\" on %s", getName(m_active).c_str(), Config::dirName(dir));
+
+  // a switch pause holds the cursor on its computer
+  if (isSwitchPaused()) {
+    LOG_VERBOSE("switching is paused");
+    stopSwitch();
+    return false;
+  }
 
   // is there a neighbor?
   if (newComputer == nullptr) {
@@ -1387,6 +1406,13 @@ void Server::handleWheelEvent(const Event &event)
 
 void Server::handleSwitchWaitTimeout()
 {
+  // the pause dropped every wait: a timer event already in the queue is late
+  if (isSwitchPaused()) {
+    LOG_VERBOSE("switching is paused");
+    stopSwitch();
+    return;
+  }
+
   // ignore if mouse is locked to computer
   if (isLockedToComputer()) {
     LOG_VERBOSE("locked to computer");
@@ -1424,6 +1450,11 @@ void Server::handleClientCloseTimeout(BaseClientProxy *client)
 
 void Server::handleSwitchToComputerEvent(const Event &event)
 {
+  // before the hotkey takes over: a pause leaves a session as it is
+  if (isSwitchPaused()) {
+    LOG_VERBOSE("switching is paused");
+    return;
+  }
   takeOverByHotkey();
   const auto *info = static_cast<SwitchToComputerInfo *>(event.getData());
 
@@ -1437,6 +1468,10 @@ void Server::handleSwitchToComputerEvent(const Event &event)
 
 void Server::handleSwitchInDirectionEvent(const Event &event)
 {
+  if (isSwitchPaused()) {
+    LOG_VERBOSE("switching is paused");
+    return;
+  }
   takeOverByHotkey();
   const auto *info = static_cast<SwitchInDirectionInfo *>(event.getData());
 
@@ -2326,7 +2361,7 @@ void Server::decideEdgeHit(BaseClientProxy *source, Direction direction, int32_t
     return;
   }
 
-  m_arbiter.setLockToComputer(isLockedToComputer());
+  m_arbiter.setLockToComputer(isSwitchRefused());
   const Decision decision = m_arbiter.hit(getName(source), direction, isCornerLocked(source, x, y), Arch::time());
   switch (decision) {
     using enum Decision;
@@ -2403,7 +2438,7 @@ void Server::handleEdgeWaitTimeout(const Event &event)
   if (m_bidirectionalControl && source != nullptr && !isEdgeSourceControlling(source)) {
     neighbour = mapEdgeHit(source, wait.side, wait.x, wait.y, nx, ny);
   }
-  m_arbiter.setLockToComputer(isLockedToComputer());
+  m_arbiter.setLockToComputer(isSwitchRefused());
   // the server's own pointer rests on the edge without reporting, so its
   // timeout waits for no fresh hit
   const bool needsFreshHit = source != m_primaryClient;
@@ -2605,6 +2640,15 @@ void Server::sendControllerHome(Direction side, int32_t x, int32_t y)
   int32_t ah;
   m_active->getShape(ax, ay, aw, ah);
 
+  // the pause holds the cursor where it is, on the edge of its computer
+  if (isSwitchPaused()) {
+    LOG_VERBOSE("switching is paused");
+    m_x = std::clamp(m_x, ax, ax + aw - 1);
+    m_y = std::clamp(m_y, ay, ay + ah - 1);
+    m_active->mouseMove(m_x, m_y);
+    return;
+  }
+
   // the cursor left right behind the edge, wherever the motion went on to
   switch (side) {
     using enum Direction;
@@ -2679,7 +2723,7 @@ bool Server::decideMotionSwitch(Direction dir, BaseClientProxy *neighbour, int32
 
   // the delay and the double tap come from the slot of the controller, the
   // corner lock from the computer the cursor is on
-  m_arbiter.setLockToComputer(isLockedToComputer());
+  m_arbiter.setLockToComputer(isSwitchRefused());
   // a drag of the controller holds the cursor, as a drag of the server operator does
   const bool dragged = m_controller != m_primaryClient && !m_relayedButtons.empty();
   const bool cornerLocked = isCornerLocked(m_active, xc, yc) || dragged;
@@ -2694,7 +2738,9 @@ bool Server::decideMotionSwitch(Direction dir, BaseClientProxy *neighbour, int32
     LOG_VERBOSE("waiting for second tap");
     return false;
   case Refuse:
-    LOG_VERBOSE("%s", cornerLocked ? "locked in corner" : "locked to computer");
+    LOG_VERBOSE(
+        "%s", isSwitchPaused() ? "switching is paused" : cornerLocked ? "locked in corner" : "locked to computer"
+    );
     leaveMotionEdge(controller);
     return false;
   }
@@ -2751,6 +2797,11 @@ void Server::handleMotionWaitTimeout()
   // neighbour may have disconnected
   if (!m_bidirectionalControl || wait.controller != motionController() || wait.computer != m_active ||
       !m_clientSet.contains(wait.neighbour)) {
+    return;
+  }
+  if (isSwitchPaused()) {
+    LOG_VERBOSE("switching is paused");
+    m_arbiter.cancel(getName(wait.controller));
     return;
   }
   if (isLockedToComputer()) {

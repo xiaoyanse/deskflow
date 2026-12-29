@@ -179,6 +179,9 @@ public:
     m_clientListener = p;
   }
 
+  //! Pause every edge switch for \p seconds; zero or less releases at once
+  void setSwitchPaused(double seconds);
+
   //@}
   //! @name accessors
   //@{
@@ -188,6 +191,9 @@ public:
   Returns the network protocol used by the server.
   */
   std::string protocolString() const;
+
+  //! True while a switch pause lease runs
+  bool isSwitchPaused() const;
 
   //! Get number of connected clients
   /*!
@@ -237,6 +243,12 @@ private:
   // get the sides of the primary computer that have neighbors
   uint32_t getActivePrimarySides() const;
 
+  // ends the switch pause and gives the primary its live edges back
+  void clearSwitchPaused();
+
+  // the lease of the switch pause is over
+  void handleSwitchPauseTimeout();
+
   // returns true iff mouse should be locked to the current computer
   // according to this object only, ignoring what the primary client
   // says.
@@ -245,6 +257,13 @@ private:
   // returns true iff mouse should be locked to the current m_computer
   // according to this object or the primary client.
   bool isLockedToComputer() const;
+
+  // the arbiter refuses every hit while the switch is paused or the cursor
+  // locked: its lock is the gate of the edge hit and motion paths
+  bool isSwitchRefused() const
+  {
+    return isSwitchPaused() || isLockedToComputer();
+  }
 
   // returns the jump zone of the client
   int32_t getJumpZoneSize(const BaseClientProxy *) const;
@@ -672,6 +691,14 @@ private:
 
   bool m_bidirectionalControl = false;
   deskflow::server::EdgeSwitchArbiter m_arbiter;
+
+  bool m_switchPaused = false;
+  // The lease timer of the switch pause; also the event target of the timer
+  struct SwitchPause
+  {
+    EventQueueTimer *timer = nullptr;
+  };
+  SwitchPause m_switchPause;
 
   // by source name; also the event target of every delay timer
   std::map<std::string, EdgeWait> m_edgeWaits;
