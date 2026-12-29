@@ -118,6 +118,24 @@ create_test(
 target_sources(ServerSessionEndTests1 PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
 
 create_test(
+  NAME ServerSessionEndTests2
+  DEPENDS server
+  LIBS app arch base io mt net platform ${extra_libs}
+  SOURCE ServerSessionEndTests2.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(ServerSessionEndTests2 PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
+
+create_test(
+  NAME ServerKeepAliveTests
+  DEPENDS server
+  LIBS app arch base io mt net platform ${extra_libs}
+  SOURCE ServerKeepAliveTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(ServerKeepAliveTests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
+
+create_test(
   NAME ServerInjectionTests
   DEPENDS server
   LIBS app arch base io mt net platform ${extra_libs}

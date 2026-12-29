@@ -185,6 +185,18 @@ public:
   //! \p peer closes its end of the connection. The server drops the client
   //! while this returns, unless the client is already gone.
   void disconnectPeer(Peer peer);
+
+  //! \p peer connects again under its name, as after a restart. The layout
+  //! must know the name. What it got is left unread.
+  void reconnectPeer(Peer peer);
+
+  //! The layout of Layout::Default loses \p peer, so the server tells it to
+  //! close and forgets it while this returns. The proxy lives on until the
+  //! peer disconnects or the close timeout of the server fires.
+  void dropPeerFromLayout(Peer peer);
+
+  //! The layout of Layout::Default again, with every computer and link.
+  void restoreLayout();
   //@}
 
   //! @name reading
@@ -219,6 +231,9 @@ private:
   struct Secondary;
 
   void addSecondary(Peer peer, const std::string &name, int32_t width, int32_t height);
+  //! Changes the layout to the computers \p withA and \p withB, linked as in
+  //! Layout::Default.
+  void setLayout(bool withA, bool withB);
   int deliverUpstream(Peer peer);
   FakeStream &clientStream(Peer peer) const;
   Secondary &peerAt(Peer peer) const;
@@ -234,6 +249,8 @@ private:
   std::unique_ptr<Secondary[]> m_peers;
   std::string m_activeComputer = kPrimaryName;
   int m_switchCount = 0;
+  //! Streams of replaced peers whose proxy the server has not deleted yet
+  std::vector<std::unique_ptr<FakeStream>> m_retired;
 };
 
 } // namespace deskflow::test

@@ -302,6 +302,12 @@ public:
     return m_cursorMoves;
   }
 
+  //! Calls of fakeAllKeysUp() since the platform was built.
+  int allKeysUpCount() const
+  {
+    return m_allKeysUp;
+  }
+
   void *getEventTarget() const override
   {
     return const_cast<FakePlatform *>(this);

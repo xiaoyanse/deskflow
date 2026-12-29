@@ -400,6 +400,49 @@ void RealServerFixture::disconnectPeer(Peer peer)
   secondary.clientSide.reset();
 }
 
+void RealServerFixture::reconnectPeer(Peer peer)
+{
+  auto &secondary = peerAt(peer);
+  // a proxy still waiting for its close keeps writing to its stream
+  if (secondary.proxy != nullptr) {
+    m_retired.push_back(std::move(secondary.clientSide));
+  }
+  if (peer == Peer::A) {
+    addSecondary(peer, kPeerA, kPeerAWidth, kPeerAHeight);
+  } else {
+    addSecondary(peer, kPeerB, kPeerBWidth, kPeerBHeight);
+  }
+}
+
+void RealServerFixture::dropPeerFromLayout(Peer peer)
+{
+  setLayout(peer != Peer::A, peer != Peer::B);
+}
+
+void RealServerFixture::restoreLayout()
+{
+  setLayout(true, true);
+}
+
+void RealServerFixture::setLayout(bool withA, bool withB)
+{
+  deskflow::server::Config layout(m_events.get());
+  layout.addComputer(kPrimaryName);
+  // a link is one-way, so each pair is connected in both directions
+  if (withA) {
+    layout.addComputer(kPeerA);
+    layout.connect(kPrimaryName, Direction::Right, 0.0f, 1.0f, kPeerA, 0.0f, 1.0f);
+    layout.connect(kPeerA, Direction::Left, 0.0f, 1.0f, kPrimaryName, 0.0f, 1.0f);
+  }
+  if (withB) {
+    layout.addComputer(kPeerB);
+    layout.connect(kPrimaryName, Direction::Bottom, 0.0f, 1.0f, kPeerB, 0.0f, 1.0f);
+    layout.connect(kPeerB, Direction::Top, 0.0f, 1.0f, kPrimaryName, 0.0f, 1.0f);
+  }
+  m_server->setConfig(layout);
+  settle();
+}
+
 int RealServerFixture::deliverUpstream(Peer peer)
 {
   postInputReady(*peerAt(peer).proxySide, *m_events);

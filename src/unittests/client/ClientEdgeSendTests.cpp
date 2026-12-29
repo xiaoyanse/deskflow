@@ -103,6 +103,7 @@ private Q_SLOTS:
   void sendRule_enterStayLeaveReenter_expectedSequence();
   void sendRule_fastPhaseThenBackoff();
   void sendRule_nothingOutsideWatch();
+  void d2_backToWatch_releasesAllKeysOnce();
   void relay_forwardsEachInputAsUpstreamMessage();
   void returnToWatch_placesCursorInsideRememberedHit_onEachSide();
   void returnToWatch_cinnPositionWins();
@@ -278,6 +279,35 @@ void ClientEdgeSendTests::sendRule_nothingOutsideWatch()
   // but a hit is
   postEdgeHit(harness, Direction::Left, 0, 300);
   QCOMPARE(harness.stream.takeWritten(), uedg(1, 0, 300));
+}
+
+void ClientEdgeSendTests::d2_backToWatch_releasesAllKeysOnce()
+{
+  TestHarness harness;
+  pushUctl(harness, 0); // watch
+  const int before = harness.platform->allKeysUpCount();
+
+  // entering relay releases nothing
+  pushUctl(harness, 1);
+  QCOMPARE(harness.platform->allKeysUpCount(), before);
+
+  // nor does a mode that stays as it is
+  pushUctl(harness, 1);
+  QCOMPARE(harness.platform->allKeysUpCount(), before);
+
+  // back to watch: the keys are released, once
+  pushUctl(harness, 0);
+  QCOMPARE(harness.platform->allKeysUpCount(), before + 1);
+  QVERIFY(harness.platform->localMode() == LocalMode::Watch);
+
+  // a repeated watch mode releases nothing more
+  pushUctl(harness, 0);
+  QCOMPARE(harness.platform->allKeysUpCount(), before + 1);
+
+  // the next round of relay ends the same way
+  pushUctl(harness, 1);
+  pushUctl(harness, 0);
+  QCOMPARE(harness.platform->allKeysUpCount(), before + 2);
 }
 
 void ClientEdgeSendTests::relay_forwardsEachInputAsUpstreamMessage()
