@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "deskflow/IPlatformComputer.h"
 #include "server/ClientProxy1_8.h"
 
 //! Proxy for client implementing protocol version 1.9
@@ -22,6 +23,9 @@ public:
   control session. Off, the proxy behaves as a 1.8 proxy.
   */
   void setKeepAlivePinned(bool pinned);
+
+  //! Tell the client which local input mode to use
+  void sendLocalMode(LocalMode mode);
 
 protected:
   // ClientProxy overrides

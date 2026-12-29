@@ -66,7 +66,8 @@ const MessageFormat kMessageFormats[] = {
     {kMsgDMouseWheel, kMsgDMouseWheel + kCodeSize},
     {kMsgDClipboard, kMsgDClipboard + kCodeSize},
     {kMsgDSecureInputNotification, kMsgDSecureInputNotification + kCodeSize},
-    {kMsgDLanguageSynchronisation, kMsgDLanguageSynchronisation + kCodeSize}
+    {kMsgDLanguageSynchronisation, kMsgDLanguageSynchronisation + kCodeSize},
+    {kMsgULocalMode, kMsgULocalMode + kCodeSize}
 };
 
 const char *findBody(const uint8_t *code)

@@ -8,8 +8,10 @@
 
 #include "server/Server.h"
 
+#include "arch/Arch.h"
 #include "base/IEventQueue.h"
 #include "base/Log.h"
+#include "common/Settings.h"
 #include "deskflow/AppUtil.h"
 #include "deskflow/Computer.h"
 #include "deskflow/DeskflowException.h"
@@ -22,6 +24,7 @@
 #include "net/TCPSocket.h"
 #include "server/ClientListener.h"
 #include "server/ClientProxy.h"
+#include "server/ClientProxy1_9.h"
 #include "server/ClientProxyUnknown.h"
 #include "server/PrimaryClient.h"
 
@@ -46,12 +49,16 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
       m_config(&config),
       m_inputFilter(config.getInputFilter()),
       m_computer(computer),
-      m_events(events)
+      m_events(events),
+      m_controller(primaryClient)
 {
   // must have a primary client and it must have a canonical name
   assert(m_primaryClient != nullptr);
   assert(config.isComputer(primaryClient->getName()));
   assert(m_computer != nullptr);
+
+  m_bidirectionalControl = Settings::value(Settings::Core::BidirectionalControl).toBool();
+  syncEdgeArbiter();
 
   std::string primaryName = getName(primaryClient);
 
@@ -119,6 +126,7 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
   m_events->addHandler(EventTypes::PrimaryComputerFakeInputEnd, m_inputFilter, [this](const auto &) {
     m_primaryClient->fakeInputEnd();
   });
+  m_events->addHandler(EventTypes::Timer, &m_edgeWaits, [this](const auto &e) { handleEdgeWaitTimeout(e); });
 
   // add connection
   addClient(m_primaryClient);
@@ -167,6 +175,11 @@ Server::~Server()
   m_events->removeHandler(PrimaryComputerFakeInputBegin, m_inputFilter);
   m_events->removeHandler(PrimaryComputerFakeInputEnd, m_inputFilter);
   m_events->removeHandler(Timer, this);
+  m_events->removeHandler(Timer, &m_edgeWaits);
+  for (const auto &wait : m_edgeWaits) {
+    m_events->deleteTimer(wait.second.timer);
+  }
+  m_edgeWaits.clear();
   stopSwitch();
 
   try {
@@ -833,28 +846,12 @@ bool Server::isSwitchOkay(
     preventSwitch = true;
   }
 
-  // are we in a locked corner?  first check if computer has the option set
-  // and, if not, check the global options.
-  const Config::ScreenOptions *options = m_config->getOptions(getName(m_active));
-  if (options == nullptr || !options->contains(kOptionComputerSwitchCorners)) {
-    options = m_config->getOptions("");
-  }
-  if (options != nullptr && options->contains(kOptionComputerSwitchCorners)) {
-    // get corner mask and size
-    Config::ScreenOptions::const_iterator i = options->find(kOptionComputerSwitchCorners);
-    auto corners = static_cast<uint32_t>(i->second);
-    i = options->find(kOptionComputerSwitchCornerSize);
-    int32_t size = 0;
-    if (i != options->end()) {
-      size = i->second;
-    }
-    // see if we're in a locked corner
-    if ((getCorner(m_active, xActive, yActive, size) & corners) != 0) {
-      // yep, no switching
-      LOG_VERBOSE("locked in corner");
-      preventSwitch = true;
-      stopSwitch();
-    }
+  // see if we're in a locked corner
+  if (isCornerLocked(m_active, xActive, yActive)) {
+    // yep, no switching
+    LOG_VERBOSE("locked in corner");
+    preventSwitch = true;
+    stopSwitch();
   }
 
   // ignore if mouse is locked to computer and don't try to switch later
@@ -865,6 +862,27 @@ bool Server::isSwitchOkay(
   }
 
   return !preventSwitch;
+}
+
+bool Server::isCornerLocked(const BaseClientProxy *computer, int32_t x, int32_t y) const
+{
+  // first check if computer has the option set and, if not, check the
+  // global options.
+  const Config::ScreenOptions *options = m_config->getOptions(getName(computer));
+  if (options == nullptr || !options->contains(kOptionComputerSwitchCorners)) {
+    options = m_config->getOptions("");
+  }
+  if (options == nullptr || !options->contains(kOptionComputerSwitchCorners)) {
+    return false;
+  }
+
+  // get corner mask and size
+  const auto corners = static_cast<uint32_t>(options->find(kOptionComputerSwitchCorners)->second);
+  int32_t size = 0;
+  if (const auto i = options->find(kOptionComputerSwitchCornerSize); i != options->end()) {
+    size = i->second;
+  }
+  return (getCorner(computer, x, y, size) & corners) != 0;
 }
 
 void Server::noSwitch(int32_t x, int32_t y)
@@ -1133,6 +1151,14 @@ void Server::processOptions()
   }
   m_relativeMoves = newRelativeMoves;
   m_protocol = Settings::networkProtocol();
+  syncEdgeArbiter();
+}
+
+void Server::syncEdgeArbiter()
+{
+  m_arbiter.setSwitchDelay(m_switchWaitDelay);
+  m_arbiter.setSwitchTwoTapDelay(m_switchTwoTapDelay);
+  m_arbiter.setSwitchTwoTapEnabled(m_switchTwoTapDelay > 0.0);
 }
 
 void Server::handleShapeChanged(BaseClientProxy *client)
@@ -1620,8 +1646,9 @@ bool Server::onMouseMovePrimary(int32_t x, int32_t y)
 
   // mouse move on primary (server's) computer
   if (m_active != m_primaryClient) {
-    // stale event -- we're actually on a secondary computer
-    return false;
+    // stale event -- we're actually on a secondary computer.  With
+    // bidirectional control it is an edge hit of the server instead.
+    return m_bidirectionalControl && onPrimaryEdgeWhileAway(x, y);
   }
 
   // save last delta
@@ -1944,6 +1971,8 @@ bool Server::removeClient(BaseClientProxy *client)
   m_clients.erase(getName(client));
   m_clientSet.erase(i);
 
+  forgetEdgeSource(client);
+
   return true;
 }
 
@@ -2024,6 +2053,7 @@ void Server::removeOldClient(BaseClientProxy *client)
     m_events->removeHandler(Timer, i->second);
     m_events->deleteTimer(i->second);
     m_oldClients.erase(i);
+    forgetEdgeSource(client);
     if (m_clients.size() == 1 && m_oldClients.empty()) {
       m_events->addEvent(Event(ServerDisconnected, this));
     }
@@ -2071,11 +2101,326 @@ void Server::forceLeaveClient(const BaseClientProxy *client)
 
 void Server::onUpstreamEdgeHit(BaseClientProxy *source, Direction direction, int32_t x, int32_t y)
 {
-  // TODO: implement the jump zone reaction in the reverse control state machine.
-  (void)source;
-  (void)direction;
-  (void)x;
-  (void)y;
+  if (!m_bidirectionalControl || !isConnectedEdgeSource(source)) {
+    return;
+  }
+  if (direction == Direction::NoDirection) {
+    LOG_DEBUG("edge hit from \"%s\" is over", getName(source).c_str());
+    onEdgeLeft(source);
+    return;
+  }
+  if (!isEdgeHitValid(source, direction, x, y)) {
+    LOG_DEBUG("ignored invalid edge hit from \"%s\"", getName(source).c_str());
+    return;
+  }
+  if (isEdgeSourceControlling(source)) {
+    return;
+  }
+  LOG_DEBUG("edge hit from \"%s\" on %s at %d,%d", getName(source).c_str(), Config::dirName(direction), x, y);
+
+  decideEdgeHit(source, direction, x, y);
+}
+
+bool Server::isConnectedEdgeSource(BaseClientProxy *source) const
+{
+  if (source == m_primaryClient) {
+    return true;
+  }
+  return m_clientSet.contains(source) && dynamic_cast<ClientProxy1_9 *>(source) != nullptr;
+}
+
+bool Server::isEdgeSourceControlling(BaseClientProxy *source) const
+{
+  if (source != m_primaryClient) {
+    return source == m_controller;
+  }
+  // the server is also the controller of forward control, which has no entry
+  // record; only a session it started blocks its own hits (a secondary has an
+  // entry record for as long as it is the controller)
+  return source == m_controller && m_entry.computer != nullptr;
+}
+
+bool Server::isEdgeHitValid(const BaseClientProxy *source, Direction direction, int32_t x, int32_t y) const
+{
+  using enum Direction;
+  if (direction < FirstDirection || direction > LastDirection) {
+    return false;
+  }
+
+  int32_t sx;
+  int32_t sy;
+  int32_t sw;
+  int32_t sh;
+  source->getShape(sx, sy, sw, sh);
+  const int32_t zone = m_primaryClient->getJumpZoneSize();
+  return sw > 0 && sh > 0 && x >= sx - zone && x < sx + sw + zone && y >= sy - zone && y < sy + sh + zone;
+}
+
+BaseClientProxy *
+Server::mapEdgeHit(BaseClientProxy *source, Direction direction, int32_t x, int32_t y, int32_t &nx, int32_t &ny)
+{
+  int32_t sx;
+  int32_t sy;
+  int32_t sw;
+  int32_t sh;
+  source->getShape(sx, sy, sw, sh);
+
+  // the hit lies anywhere inside the jump zone; the cursor leaves the
+  // computer right behind its edge, wherever in the zone the hit was
+  nx = x;
+  ny = y;
+  using enum Direction;
+  switch (direction) {
+  case Left:
+    nx = sx - 1;
+    break;
+  case Right:
+    nx = sx + sw;
+    break;
+  case Top:
+    ny = sy - 1;
+    break;
+  case Bottom:
+    ny = sy + sh;
+    break;
+  case NoDirection:
+    return nullptr;
+  }
+  return mapToNeighbor(source, direction, nx, ny);
+}
+
+void Server::decideEdgeHit(BaseClientProxy *source, Direction direction, int32_t x, int32_t y)
+{
+  int32_t nx = 0;
+  int32_t ny = 0;
+  BaseClientProxy *neighbour = mapEdgeHit(source, direction, x, y, nx, ny);
+  if (neighbour == nullptr) {
+    // nothing to switch to: no timer, double tap or mode is touched
+    return;
+  }
+
+  m_arbiter.setLockToComputer(isLockedToComputer());
+  const Decision decision = m_arbiter.hit(getName(source), direction, isCornerLocked(source, x, y), Arch::time());
+  switch (decision) {
+    using enum Decision;
+  case SwitchNow:
+    startControlFromEdge(source, direction, neighbour, nx, ny);
+    break;
+  case Wait:
+    startEdgeWait(source, direction, x, y);
+    break;
+  default:
+    break;
+  }
+}
+
+void Server::startEdgeWait(BaseClientProxy *source, Direction direction, int32_t x, int32_t y)
+{
+  const std::string name = getName(source);
+  cancelEdgeWait(name);
+
+  // a repeated hit on the same side does not restart the delay, so the timer
+  // is always set to the time the slot has left
+  const double remaining = m_arbiter.remainingDelay(name, Arch::time());
+  if (remaining <= 0.0) {
+    LOG_DEBUG("switch delay of \"%s\" is already over", name.c_str());
+    return;
+  }
+  m_edgeWaits[name] = EdgeWait{m_events->newOneShotTimer(remaining, &m_edgeWaits), direction, x, y};
+}
+
+void Server::cancelEdgeWait(const std::string &name)
+{
+  const auto i = m_edgeWaits.find(name);
+  if (i == m_edgeWaits.end()) {
+    return;
+  }
+  m_events->deleteTimer(i->second.timer);
+  m_edgeWaits.erase(i);
+}
+
+void Server::onEdgeLeft(BaseClientProxy *source)
+{
+  const std::string name = getName(source);
+  cancelEdgeWait(name);
+  m_arbiter.cancel(name);
+}
+
+void Server::handleEdgeWaitTimeout(const Event &event)
+{
+  // the event names its timer; a timer of a source that cancelled or moved
+  // its wait meanwhile is gone and is not found
+  const auto *timer = static_cast<const IEventQueue::TimerEvent *>(event.getData())->m_timer;
+  auto i = m_edgeWaits.begin();
+  while (i != m_edgeWaits.end() && i->second.timer != timer) {
+    ++i;
+  }
+  if (i == m_edgeWaits.end()) {
+    return;
+  }
+
+  const std::string name = i->first;
+  const EdgeWait wait = i->second;
+  cancelEdgeWait(name);
+
+  // decide again: the source, its neighbour or a fresh hit may be gone, and
+  // the cursor may be locked
+  BaseClientProxy *source = m_primaryClient;
+  if (name != getName(m_primaryClient)) {
+    const auto client = m_clients.find(name);
+    source = client == m_clients.end() ? nullptr : client->second;
+  }
+  int32_t nx = 0;
+  int32_t ny = 0;
+  BaseClientProxy *neighbour = nullptr;
+  if (m_bidirectionalControl && source != nullptr && !isEdgeSourceControlling(source)) {
+    neighbour = mapEdgeHit(source, wait.side, wait.x, wait.y, nx, ny);
+  }
+  m_arbiter.setLockToComputer(isLockedToComputer());
+  if (neighbour != nullptr && m_arbiter.timeout(name, true, Arch::time()) == Decision::SwitchNow) {
+    startControlFromEdge(source, wait.side, neighbour, nx, ny);
+  }
+}
+
+void Server::startControlFromEdge(
+    BaseClientProxy *source, Direction direction, BaseClientProxy *neighbour, int32_t x, int32_t y
+)
+{
+  LOG_INFO(
+      "edge hit from \"%s\" on %s takes control, switching to \"%s\"", getName(source).c_str(),
+      Config::dirName(direction), getName(neighbour).c_str()
+  );
+  cancelEdgeWait(getName(source));
+  if (m_controller != nullptr && m_controller != source) {
+    endControl();
+  }
+
+  if (source == m_primaryClient) {
+    // switchComputer() only leaves the computer the cursor is on, so the
+    // server runs its own leave to get into relay
+    if (m_computer->isOnComputer() && !m_primaryClient->leave()) {
+      LOG_WARN("can't leave the server computer for an edge hit");
+      settlePrimary();
+      return;
+    }
+  } else {
+    static_cast<ClientProxy1_9 *>(source)->sendLocalMode(LocalMode::Relay);
+  }
+
+  m_controller = source;
+  m_entry = EntryRecord{source, direction};
+
+  // leaves the cursor computer when the source is that computer
+  switchComputer(neighbour, x, y, false);
+  settlePrimary();
+}
+
+void Server::forgetEdgeSource(BaseClientProxy *client)
+{
+  const std::string name = getName(client);
+  cancelEdgeWait(name);
+  m_arbiter.clear(name);
+
+  if (client == m_controller && client != m_primaryClient) {
+    // its stream is closing, so it gets no message; the rest of the removal
+    // is the disconnect row of the state machine
+    m_controller = nullptr;
+    m_entry = EntryRecord{};
+    settlePrimary();
+  }
+}
+
+void Server::endControl()
+{
+  if (m_controller == nullptr) {
+    return;
+  }
+
+  cancelEdgeWait(getName(m_controller));
+  if (m_controller != m_primaryClient && m_clientSet.contains(m_controller)) {
+    static_cast<ClientProxy1_9 *>(m_controller)->sendLocalMode(LocalMode::Watch);
+  }
+  m_controller = nullptr;
+  m_entry = EntryRecord{};
+}
+
+void Server::settlePrimary()
+{
+  using enum LocalMode;
+  const bool isOnPrimary = m_active == m_primaryClient;
+  const bool isServerController = m_controller == nullptr || m_controller == m_primaryClient;
+
+  LocalMode target = Watch;
+  if (isOnPrimary) {
+    if (!isServerController) {
+      target = Suppress;
+    }
+  } else if (isServerController) {
+    target = Relay;
+  }
+  if (m_computer->localMode() == target) {
+    return;
+  }
+
+  switch (target) {
+  case Relay:
+    // through its leave path: hides the cursor and stops local watching
+    if (m_computer->isOnComputer() && !m_primaryClient->leave()) {
+      return;
+    }
+    break;
+  case Watch:
+    // back to local operation through its enter path, where it is
+    if (!m_computer->isOnComputer()) {
+      int32_t x;
+      int32_t y;
+      m_primaryClient->getCursorPos(x, y);
+      m_primaryClient->enter(x, y, m_seqNum, m_primaryClient->getToggleMask(), false);
+    }
+    break;
+  case Suppress:
+    break;
+  case Off:
+    break;
+  }
+  m_computer->setLocalMode(target);
+}
+
+bool Server::onPrimaryEdgeWhileAway(int32_t x, int32_t y)
+{
+  // the cursor record belongs to the computer the cursor is on, so this
+  // path judges the edge and nothing else
+  int32_t ax;
+  int32_t ay;
+  int32_t aw;
+  int32_t ah;
+  m_primaryClient->getShape(ax, ay, aw, ah);
+  const int32_t zone = m_primaryClient->getJumpZoneSize();
+
+  using enum Direction;
+  const Direction horizontal = x < ax + zone ? Left : (x >= ax + aw - zone ? Right : NoDirection);
+  const Direction vertical = y < ay + zone ? Top : (y >= ay + ah - zone ? Bottom : NoDirection);
+  if (horizontal == NoDirection && vertical == NoDirection) {
+    // the server's cursor left the zone
+    onEdgeLeft(m_primaryClient);
+    return false;
+  }
+
+  // when the cursor is in a corner there may be a computer either
+  // horizontally or vertically, as on the server's own screen
+  BaseClientProxy *const active = m_active;
+  if (isEdgeSourceControlling(m_primaryClient)) {
+    return false;
+  }
+  for (const Direction direction : {horizontal, vertical}) {
+    if (direction != NoDirection) {
+      decideEdgeHit(m_primaryClient, direction, x, y);
+      if (m_active != active) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 void Server::onUpstreamKeyDown(

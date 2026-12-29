@@ -19,6 +19,28 @@ namespace {
 constexpr double kPinnedKeepAliveRate = 3.0;
 constexpr double kPinnedKeepAliveAlarm = 6.0;
 
+// Wire values of the local mode message; they are not the values of LocalMode
+constexpr int8_t kLocalModeWatch = 0;
+constexpr int8_t kLocalModeRelay = 1;
+constexpr int8_t kLocalModeOff = 2;
+
+int8_t toWireLocalMode(LocalMode mode)
+{
+  switch (mode) {
+    using enum LocalMode;
+  case Watch:
+    return kLocalModeWatch;
+  case Relay:
+    return kLocalModeRelay;
+  case Off:
+    break;
+  case Suppress:
+    // only the server uses it
+    break;
+  }
+  return kLocalModeOff;
+}
+
 } // namespace
 
 ClientProxy1_9::ClientProxy1_9(
@@ -64,6 +86,12 @@ void ClientProxy1_9::resetHeartbeatRate()
   setHeartbeatRate(kPinnedKeepAliveRate, kPinnedKeepAliveAlarm);
   removeHeartbeatTimer();
   addHeartbeatTimer();
+}
+
+void ClientProxy1_9::sendLocalMode(LocalMode mode)
+{
+  LOG_DEBUG("set local mode of \"%s\" to %d", getName().c_str(), static_cast<int>(mode));
+  ProtocolUtil::writef(getStream(), kMsgULocalMode, toWireLocalMode(mode));
 }
 
 bool ClientProxy1_9::parseMessage(const uint8_t *code)
