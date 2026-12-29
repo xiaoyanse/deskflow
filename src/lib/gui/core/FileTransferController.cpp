@@ -44,6 +44,16 @@ void FileTransferController::setSwitchPause(int seconds)
   m_client->sendSwitchPause(seconds);
 }
 
+void FileTransferController::pauseSwitch()
+{
+  m_client->sendSwitchPause(payload::MaxPauseSeconds);
+}
+
+void FileTransferController::releaseSwitchPause()
+{
+  m_client->sendSwitchPause(0);
+}
+
 FileTransferStatus FileTransferController::transferStatus(quint32 id) const
 {
   return m_statuses.value(id);

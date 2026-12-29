@@ -22,6 +22,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScreen>
+#include <QShowEvent>
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -30,7 +31,15 @@
 
 namespace deskflow::gui {
 
-DropWindow::DropWindow(FileTransferController *controller, QWidget *parent) : QWidget(parent), m_controller{controller}
+DropWindow::~DropWindow()
+{
+  // the renew timer is a child and dies here; release any pause it was renewing
+  releaseSwitchPause();
+}
+
+DropWindow::DropWindow(FileTransferController *controller, int renewalMs, QWidget *parent)
+    : QWidget(parent),
+      m_controller{controller}
 {
   setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
   setAcceptDrops(true);
@@ -38,6 +47,10 @@ DropWindow::DropWindow(FileTransferController *controller, QWidget *parent) : QW
   m_autoHideTimer = new QTimer(this);
   m_autoHideTimer->setSingleShot(true);
   connect(m_autoHideTimer, &QTimer::timeout, this, &DropWindow::hide);
+
+  m_renewTimer = new QTimer(this);
+  m_renewTimer->setInterval(renewalMs);
+  connect(m_renewTimer, &QTimer::timeout, this, &DropWindow::renewSwitchPause);
 
   buildUi();
 
@@ -154,11 +167,53 @@ void DropWindow::dropEvent(QDropEvent *event)
   event->acceptProposedAction();
 }
 
+void DropWindow::showEvent(QShowEvent *event)
+{
+  QWidget::showEvent(event);
+  pauseSwitch();
+  m_renewTimer->start();
+}
+
 void DropWindow::hideEvent(QHideEvent *event)
 {
   QWidget::hideEvent(event);
   m_autoHideTimer->stop();
+  m_renewTimer->stop();
+  releaseSwitchPause();
   Q_EMIT windowHidden();
+}
+
+void DropWindow::renewSwitchPause()
+{
+  // a hide that the timer missed releases through hideEvent; this is a belt and braces check
+  if (!isVisible()) {
+    m_renewTimer->stop();
+    return;
+  }
+
+  pauseSwitch();
+}
+
+void DropWindow::pauseSwitch()
+{
+  if (!m_controller) {
+    return;
+  }
+
+  m_controller->pauseSwitch();
+  m_pauseActive = true;
+}
+
+void DropWindow::releaseSwitchPause()
+{
+  if (!m_pauseActive) {
+    return;
+  }
+
+  if (m_controller) {
+    m_controller->releaseSwitchPause();
+  }
+  m_pauseActive = false;
 }
 
 void DropWindow::keyPressEvent(QKeyEvent *event)
@@ -198,6 +253,9 @@ void DropWindow::sendTo(const QString &target)
     qWarning("not sending file, drop window has no file");
     return;
   }
+
+  // the pause is released before the send so the cursor is free at once
+  releaseSwitchPause();
 
   m_controller->sendFile(target, m_filePath);
   m_awaitingTransferId = true;

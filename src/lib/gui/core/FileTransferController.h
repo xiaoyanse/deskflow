@@ -56,6 +56,17 @@ public:
    */
   void setSwitchPause(int seconds);
 
+  /**
+   * @brief pauseSwitch asks for the longest pause the core grants; the drop window
+   *        renews it while it is shown.
+   */
+  void pauseSwitch();
+
+  /**
+   * @brief releaseSwitchPause releases the pause by sending zero seconds.
+   */
+  void releaseSwitchPause();
+
   // last state reported by the core
   FileTransferStatus transferStatus(quint32 id) const;
   QList<quint32> transferIds() const;
