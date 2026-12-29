@@ -239,6 +239,7 @@ private:
   friend class ServerProxyTests;
   friend class ClientEdgeSendTests;
   friend class ServerProxy1_10Tests;
+  friend class ServerProxySplitArrivalTests;
 
   // local input and edge hits sent upstream (protocol 1.9 and later)
   UpstreamInput m_upstreamInput;

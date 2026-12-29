@@ -26,6 +26,8 @@ add_library(net STATIC
   ISocketMultiplexerJob.h
   NetworkAddress.cpp
   NetworkAddress.h
+  ReplayStream.cpp
+  ReplayStream.h
   SecureListenSocket.cpp
   SecureListenSocket.h
   SecurityLevel.h

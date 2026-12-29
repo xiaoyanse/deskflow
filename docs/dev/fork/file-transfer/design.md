@@ -375,3 +375,103 @@ TLS enabled. Repeat with P on macOS and C on Windows.
 - The colon in file names on macOS: the rules replace `:` with `_`, which should be
   enough, but this is not verified on a Mac.
 - Per-user access control on the local pipe (section 7) is not designed yet.
+
+## 17. Message framing across split arrivals
+
+### Problem
+A message can reach a proxy in several pieces: an 8 KB chunk body arrives as
+several TCP segments, or a four byte code as one byte and three. The proxy
+reads what is there, reads again, gets zero bytes and takes that for the end
+of the stream. The socket reports input ready only when its buffer goes from
+empty to non-empty, so the half message left behind raises no further event.
+What happens next depends on the message:
+
+- A 1.10 file message is rewritten into a protocol error and the connection
+  is closed.
+- A message of the base protocol is cut short without anyone noticing.
+  `ProtocolUtil::readf` catches `IOException` and returns false
+  (`ProtocolUtil.cpp:85-105`), the throw of `ProtocolUtil::read`
+  (`ProtocolUtil.cpp:433`) never leaves it, and 27 of the 30 `readf` calls in
+  the proxies ignore the result. The parser goes on with the fields it has,
+  some of them never set, and the stream stays in the middle of the message.
+- A code of one to three bytes is logged as an incomplete message and the
+  connection is closed.
+
+No exception escapes the data handlers today. If one did, it would pass
+`EventQueue::dispatchEvent` and `EventQueue::loop`, which do not catch, up
+to the catch in `App::run` (`App.cpp:103`), and the core would stop with an
+error exit code.
+
+Reading on the multiplexer thread and parsing on the event thread rules out
+waiting inside a read.
+
+### Approach
+An unfinished message is rolled back and parsed again from its code once more
+input is available.
+
+1. A thin stream wrapper, `net/ReplayStream`, sits around the stream handed
+   to a proxy. It keeps the bytes it has handed to the parser since the start
+   of the current message.
+2. A read that comes back with fewer bytes than were asked for does not
+   return them. The wrapper rolls the message back and throws
+   `MessageIncompleteException`. The parser stops at the first field it did
+   not get, so the existing parse functions need no change. The exception
+   does not derive from `IOException`: `ProtocolUtil::readf` would swallow
+   it and report a failed read.
+3. The next read serves the kept bytes first and the wrapped stream after
+   them. The proxy calls `endMessage()` when a message is parsed; a message
+   that was parsed completely is then forgotten, a rolled back one is kept.
+4. The exception carries its reason. `Starved` means the stream ran empty and
+   the message may be parsed again later. `TooLarge` and `TimedOut` mean the
+   caller closes the connection.
+5. The kept message is bounded by `MaxMessageBytes` (4 MiB; the protocol
+   allows 1 MiB strings). One message has a total time limit,
+   `MessageTimeout` (10 s), counted from the first byte handed to its first
+   parse attempt. Progress does not extend either limit. Both are checked when
+   a message is rolled back, never by a timer, so a peer that trickles a
+   message byte by byte costs at most that much replaying.
+
+### Constraints for the implementation in the proxies
+- `handleData` catches `MessageIncompleteException`, rolls back and returns
+  when the reason is `Starved`. If the wrapped stream still holds input, the
+  message is parsed again at once: `PacketStreamFilter`, which is on the path
+  of both proxies, returns one packet per read and so reports a short read
+  while more is waiting. Every round of that loop must take at least one more
+  byte from the wrapped stream; a round that takes none returns and waits for
+  the next input ready event. `ReplayStream::hasNewInput()` says whether
+  there is one to take.
+- `TooLarge` and `TimedOut` are treated as protocol errors.
+- `endMessage()` follows every message that was parsed completely. Without
+  it the next message is read behind the previous one, reported as incomplete
+  and parsed again from that message's code, which repeats its side effects;
+  the record also grows until the byte limit ends the connection.
+- `discardMessage()` follows the loop that drains an unknown code. Without
+  it the drained bytes are replayed on the next input ready event.
+- `isReady()` and `getSize()` count the kept bytes. The places that use them
+  to ask whether more input is waiting keep their meaning:
+  `ServerProxy.cpp:663` and `:696` (compress a motion while more follows) and
+  `Client.cpp:763` (raise another input ready event for what is still
+  pending). A rolled back message counts as pending input there, which is
+  what they should do.
+- Every parse function has to be checked for the order of reading fields and
+  acting on them. Where a message acts after some of its fields and then
+  reads on, a replay repeats the action. Such places have to be listed before
+  the wrapper goes live.
+- An unknown message is drained to find the next boundary. The drained bytes
+  are kept like any other and have to be dropped explicitly, or the next input
+  event replays the unknown message until the time limit ends the connection.
+  `ReplayStream::discardMessage()` is the call for that.
+
+### Trade-offs
+- A half message no longer ends the connection. A peer that closes behind a
+  half message still does: the input shutdown event of the wrapped stream is
+  forwarded and handled as before.
+- Every replay copies the bytes of the message again. For the sizes the
+  protocol allows this is small next to reading them.
+- The time limit is a wall clock on a single message, so a slow but honest
+  link can lose a connection that the old code lost anyway.
+- A closed stream answers like an empty one. The wrapper keeps the half
+  message until the connection ends and takes it with `close()` or
+  `shutdownInput()`.
+- The handshake (`ClientProxyUnknown`, `Client::handleHello`) is not covered
+  and keeps its behaviour.

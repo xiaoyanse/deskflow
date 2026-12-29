@@ -22,6 +22,14 @@ create_test(
 )
 
 create_test(
+  NAME ServerProxySplitArrivalTests
+  DEPENDS client
+  LIBS arch base io mt net platform server app ${extra_libs}
+  SOURCE ServerProxySplitArrivalTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/client"
+)
+
+create_test(
   NAME ServerProxy1_10Tests
   DEPENDS client
   LIBS arch base io mt net platform server app ${extra_libs}
