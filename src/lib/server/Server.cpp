@@ -2178,8 +2178,8 @@ void Server::removeOldClient(BaseClientProxy *client)
     m_events->removeHandler(ClientProxyDisconnected, client);
     m_events->removeHandler(Timer, i->second);
     m_events->deleteTimer(i->second);
+    // closeClient already removed any active state. The name may now belong to a new connection.
     m_oldClients.erase(i);
-    onClientRemoved(client);
     if (m_clients.size() == 1 && m_oldClients.empty()) {
       m_events->addEvent(Event(ServerDisconnected, this));
     }
@@ -2465,6 +2465,14 @@ void Server::onClientRemoved(BaseClientProxy *client)
   if (client == m_controller) {
     // its stream is closing, so it gets no message
     endControl(ControlEndReason::Disconnect);
+    if (m_bidirectionalControl && m_activeSaver == nullptr && m_active != m_primaryClient && m_active != client &&
+        m_clientSet.contains(m_active)) {
+      // The cursor computer is still connected: leave it normally to release its input.
+      int32_t x;
+      int32_t y;
+      m_primaryClient->getCursorCenter(x, y);
+      switchComputer(m_primaryClient, x, y, false);
+    }
     settleAfterRow();
     return;
   }
