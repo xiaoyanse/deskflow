@@ -67,7 +67,7 @@ public:
     }
 
     auto &front = m_chunks.front();
-    const size_t bytesToRead = std::min(static_cast<size_t>(size), front.size());
+    const size_t bytesToRead = (std::min)(static_cast<size_t>(size), front.size());
     if (buffer != nullptr) {
       std::memcpy(buffer, front.data(), bytesToRead);
     }
@@ -120,7 +120,7 @@ public:
     for (const auto &chunk : m_chunks) {
       total += chunk.size();
     }
-    return static_cast<uint32_t>(std::min<size_t>(total, UINT32_MAX));
+    return static_cast<uint32_t>((std::min<size_t>)(total, UINT32_MAX));
   }
 
 private:
