@@ -8,6 +8,7 @@
 
 #include "deskflow/Computer.h"
 #include "deskflow/ProtocolTypes.h"
+#include "net/ReplayStream.h"
 #include "server/ClientProxy1_9.h"
 #include "server/Config.h"
 #include "server/PrimaryClient.h"
@@ -481,7 +482,10 @@ void RealServerFixture::addSecondary(Peer peer, const std::string &name, int32_t
 
   // the proxy asks for the shape as soon as it exists; the answer completes
   // the handshake, and only then does the server adopt the client.
-  secondary.proxy = new ClientProxy1_9(name, secondary.proxySide, m_server.get(), m_events.get());
+  // The replay filter is what the unknown proxy puts on the stream of a real
+  // connection; the proxy takes it over with the stream.
+  secondary.proxy =
+      new ClientProxy1_9(name, new ReplayStream(m_events.get(), secondary.proxySide), m_server.get(), m_events.get());
   secondary.proxyTarget = secondary.proxy->getEventTarget();
   ProtocolUtil::writef(secondary.clientSide.get(), kMsgDInfo, 0, 0, width, height, 0, width / 2, height / 2);
   deliverUpstream(peer);

@@ -475,3 +475,19 @@ input is available.
   `shutdownInput()`.
 - The handshake (`ClientProxyUnknown`, `Client::handleHello`) is not covered
   and keeps its behaviour.
+
+### Where the server puts the filter on
+`ClientProxyUnknown::handleData` wraps the stream in `ReplayStream` after it
+has read the hello reply and removed its own handlers from the stream, and
+before `initProxy` creates the versioned proxy. The proxy is then handed the
+filter and owns it; the chain of ownership behind it is unchanged.
+
+The filter is put on only for a version that `initProxy` has a proxy for
+(`hasProxyFor`, which must be changed together with the switch in
+`initProxy`). It is not taken back off when `initProxy` fails: `ReplayStream`
+adopts the stream it wraps by default and has no way to release it, so
+deleting the filter deletes the stream, and the code that reports the failure
+to the peer would write to freed memory. The listener would not find the
+socket either, since it looks for a filter that did not adopt its stream. A
+peer of an unsupported version therefore meets the stream it had before, and
+its connection ends as it did without the filter.
