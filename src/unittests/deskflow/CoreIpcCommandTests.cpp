@@ -9,10 +9,11 @@
 
 #include "base/Log.h"
 #include "common/Constants.h"
-#include "deskflow/filetransfer/FileSettings.h"
 #include "common/IpcPayload.h"
 #include "common/VersionInfo.h"
+#include "deskflow/filetransfer/FileSettings.h"
 
+#include <QDir>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QString>
@@ -29,6 +30,13 @@ namespace payload = ::deskflow::ipc;
 
 constexpr int kTimeoutMs = 5000;
 constexpr int kWriteGapMs = 100;
+
+// QDir::isAbsolutePath treats drive-letter paths as relative on macOS and Linux,
+// so the pushed sample folder must be built from a path that is absolute everywhere.
+QString sampleReceiveDir()
+{
+  return QDir::homePath() + QStringLiteral("/deskflow-recv");
+}
 
 void writeAndFlush(QLocalSocket &socket, const QString &message)
 {
@@ -110,10 +118,13 @@ void CoreIpcCommandTests::initTestCase()
   m_server = std::make_unique<CoreIpcServer>(nullptr);
   m_server->listen();
 
-  connect(m_server.get(), &CoreIpcServer::fileSettingsReceived, [this](const deskflow::filetransfer::FileSettings &settings) {
-    ++m_settingsCount;
-    m_lastSettings = settings;
-  });
+  connect(
+      m_server.get(), &CoreIpcServer::fileSettingsReceived,
+      [this](const deskflow::filetransfer::FileSettings &settings) {
+        ++m_settingsCount;
+        m_lastSettings = settings;
+      }
+  );
   connect(m_server.get(), &CoreIpcServer::fileSendRequested, [this](const payload::FileSend &file) {
     ++m_sendCount;
     m_lastFile = file;
@@ -208,7 +219,7 @@ void CoreIpcCommandTests::sendAllCommandsBeforeHandshake(QLocalSocket &socket) c
 {
   writeAndFlush(
       socket, payload::Commands::FileSettings + QLatin1Char('=') +
-                  payload::encodePayload(payload::FileSettings{true, QStringLiteral("C:/recv"), true, 512})
+                  payload::encodePayload(payload::FileSettings{true, sampleReceiveDir(), true, 512})
   );
   writeAndFlush(
       socket, payload::Commands::FileSend + QLatin1Char('=') +
@@ -330,18 +341,18 @@ void CoreIpcCommandTests::switchPause_beforeHandshake_isRejected()
 
 void CoreIpcCommandTests::fileSettings_afterHandshake_decodesFields()
 {
-  const payload::FileSettings settings{true, QStringLiteral("C:/recv dir"), true, 512};
+  const payload::FileSettings settings{true, sampleReceiveDir(), true, 512};
   m_client->sendFileSettings(settings);
 
   QTRY_COMPARE(m_settingsCount, 1);
   QVERIFY(m_lastSettings.has_value());
   QCOMPARE(m_lastSettings->enabled, true);
-  QCOMPARE(m_lastSettings->receiveDir, QStringLiteral("C:/recv dir"));
+  QCOMPARE(m_lastSettings->receiveDir, sampleReceiveDir());
   QCOMPARE(m_lastSettings->askBeforeReceive, true);
   QCOMPARE(m_lastSettings->maxSizeMb, 512);
 
   QCOMPARE(m_server->fileSettings().enabled, true);
-  QCOMPARE(m_server->fileSettings().receiveDir, QStringLiteral("C:/recv dir"));
+  QCOMPARE(m_server->fileSettings().receiveDir, sampleReceiveDir());
   QCOMPARE(m_server->fileSettings().askBeforeReceive, true);
   QCOMPARE(m_server->fileSettings().maxSizeMb, 512);
   // The payload does not carry windowAutoHideSeconds; the default stays.
@@ -398,22 +409,26 @@ void CoreIpcCommandTests::switchPause_afterHandshake_decodesFields()
 void CoreIpcCommandTests::fileSettings_maxSizeMbOutOfRange_isRejected()
 {
   // Establish a valid baseline for this test.
-  m_client->sendFileSettings(payload::FileSettings{true, QStringLiteral("C:/recv"), true, 512});
+  m_client->sendFileSettings(payload::FileSettings{true, sampleReceiveDir(), true, 512});
   QTRY_COMPARE(m_settingsCount, 1);
   const auto before = *m_lastSettings;
 
-  m_client->sendFileSettings(payload::FileSettings{true, QStringLiteral("C:/recv"), true, 0});
+  m_client->sendFileSettings(payload::FileSettings{true, sampleReceiveDir(), true, 0});
   QTest::qWait(kWriteGapMs);
   QCOMPARE(m_settingsCount, 1);
   QCOMPARE(m_server->fileSettings().maxSizeMb, before.maxSizeMb);
 
-  m_client->sendFileSettings(payload::FileSettings{true, QStringLiteral("C:/recv"), true, deskflow::filetransfer::kMaxSizeMbMax + 1});
+  m_client->sendFileSettings(
+      payload::FileSettings{true, sampleReceiveDir(), true, deskflow::filetransfer::kMaxSizeMbMax + 1}
+  );
   QTest::qWait(kWriteGapMs);
   QCOMPARE(m_settingsCount, 1);
   QCOMPARE(m_server->fileSettings().maxSizeMb, before.maxSizeMb);
 
   // A value inside the bounds is accepted and stored as the value type.
-  m_client->sendFileSettings(payload::FileSettings{true, QStringLiteral("C:/recv"), true, deskflow::filetransfer::kMaxSizeMbMax});
+  m_client->sendFileSettings(
+      payload::FileSettings{true, sampleReceiveDir(), true, deskflow::filetransfer::kMaxSizeMbMax}
+  );
   QTRY_COMPARE(m_settingsCount, 2);
   QCOMPARE(m_server->fileSettings().maxSizeMb, deskflow::filetransfer::kMaxSizeMbMax);
 }
@@ -421,13 +436,13 @@ void CoreIpcCommandTests::fileSettings_maxSizeMbOutOfRange_isRejected()
 void CoreIpcCommandTests::fileSettings_nonAbsoluteReceiveDir_isRejected()
 {
   // Establish a valid baseline for this test.
-  m_client->sendFileSettings(payload::FileSettings{true, QStringLiteral("C:/recv"), true, 512});
+  m_client->sendFileSettings(payload::FileSettings{true, sampleReceiveDir(), true, 512});
   QTRY_COMPARE(m_settingsCount, 1);
 
   m_client->sendFileSettings(payload::FileSettings{true, QStringLiteral("relative/dir"), true, 512});
   QTest::qWait(kWriteGapMs);
   QCOMPARE(m_settingsCount, 1);
-  QCOMPARE(m_server->fileSettings().receiveDir, QStringLiteral("C:/recv"));
+  QCOMPARE(m_server->fileSettings().receiveDir, sampleReceiveDir());
 }
 
 void CoreIpcCommandTests::fileCancel_withZeroId_isRejected()

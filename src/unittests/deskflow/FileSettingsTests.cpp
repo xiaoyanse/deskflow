@@ -6,6 +6,7 @@
 
 #include "deskflow/filetransfer/FileSettings.h"
 
+#include <QDir>
 #include <QTest>
 
 namespace {
@@ -65,7 +66,8 @@ void FileSettingsTests::isValid_acceptsEmptyReceiveDir()
   QVERIFY(settings.isValid());
 
   FileSettings absolute;
-  absolute.receiveDir = QStringLiteral("C:/files");
+  // A drive-letter path is only absolute on Windows; homePath is absolute everywhere.
+  absolute.receiveDir = QDir::homePath();
   QVERIFY(absolute.isValid());
 }
 
