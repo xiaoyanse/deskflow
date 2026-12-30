@@ -1,0 +1,265 @@
+/*
+ * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
+ */
+
+#pragma once
+
+#include "common/IpcPayload.h"
+#include "deskflow/filetransfer/FileReceiveEndpoint.h"
+#include "deskflow/filetransfer/FileSendEndpoint.h"
+#include "deskflow/filetransfer/FileSettings.h"
+#include "server/ClientProxy1_10.h"
+
+#include <QString>
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+//! Where the file transfer of the primary computer meets the outside world.
+namespace deskflow::server {
+
+namespace proto = ::deskflow::filetransfer;
+namespace payload = ::deskflow::ipc;
+
+/**
+ * @brief FilePeerPort is the connection of one peer, as the owner of the proxy
+ * provides it: the proxy itself is not named here, so the manager can be
+ * driven without one. The port is owned by the manager once it is handed over.
+ */
+class FilePeerPort
+{
+public:
+  FilePeerPort() = default;
+  FilePeerPort(const FilePeerPort &) = delete;
+  FilePeerPort(FilePeerPort &&) = delete;
+  virtual ~FilePeerPort() = default;
+
+  FilePeerPort &operator=(const FilePeerPort &) = delete;
+  FilePeerPort &operator=(FilePeerPort &&) = delete;
+
+  /// attach hands \p router over as the receiver of parsed file messages and
+  /// opens the gate of the proxy, whether or not the feature is on.
+  virtual void attach(ClientProxyFileMessages &router) = 0;
+  /// detach takes the receiver back and closes the gate; called before the
+  /// router goes away.
+  virtual void detach() = 0;
+  /// out is where the messages of this end go; it lives as long as the port.
+  virtual proto::FileMessageSink &out() = 0;
+};
+
+/**
+ * @brief OpenedFile is a local file ready to be offered: its length and the
+ * callback that reads it. A file that is not regular or cannot be read gives
+ * std::nullopt.
+ */
+struct OpenedFile
+{
+  uint64_t size = 0;
+  proto::ReadCallback source;
+};
+
+/**
+ * @brief GuiReports is how the manager tells the GUI of this computer what
+ * happened. A report that is not set is not made.
+ */
+struct GuiReports
+{
+  std::function<void(const payload::FileTransferState &state)> transfer;
+  std::function<void(const payload::FileTargets &targets)> targets;
+  std::function<void(const payload::SwitchPauseState &state)> pause;
+};
+
+/**
+ * @brief ServerFileEnvironment holds what the manager takes from its owner.
+ * Nothing here is set in a default-constructed environment, which leaves the
+ * manager able to refuse offers and nothing more.
+ */
+struct ServerFileEnvironment
+{
+  using SinkFactories = std::function<proto::SinkFactory(const QString &receiveDir)>;
+  using SourceOpeners = std::function<std::optional<OpenedFile>(const QString &path)>;
+
+  /// clock tells the seconds of a monotonic clock to both endpoints.
+  proto::Clock clock = proto::steadyNow;
+  /// sinkFactory makes the sink factory for a configured receive folder; a
+  /// null result makes every accepted offer fail as out of space.
+  SinkFactories sinkFactory;
+  /// engineFactory makes the send engine of a transfer.
+  proto::SendEngineFactory engineFactory;
+  /// openSource opens a local file for sending.
+  SourceOpeners openSource;
+  /// neighbourSides tells the sides of the primary that have a neighbour, as
+  /// DirectionMask bits, whether or not switching is paused.
+  std::function<uint32_t()> neighbourSides;
+  /// setSwitchPaused pauses edge switching for a number of seconds; zero or
+  /// less releases it at once. Same thread as the manager.
+  std::function<void(double seconds)> setSwitchPaused;
+  /// gui receives what the GUI of this computer is told.
+  GuiReports gui;
+};
+
+/**
+ * @brief ServerFileTransferManager runs file transfer on the primary: it owns
+ * the endpoints of every peer that speaks 1.10, answers the target list, sends
+ * local files and lands the files the peers send.
+ *
+ * Every peer is one connection, known by an opaque key that must not be
+ * reused while the peer is known to the manager: the pointer of its proxy.
+ * Names are looked up, never used as keys, because a new connection may take
+ * the name of an old one before the old one is gone.
+ *
+ * The manager is used on one thread, the event thread of the server, and
+ * calls back on that thread. Nothing is on until settings arrive; then the
+ * settings are applied to every peer, and to each peer that connects later.
+ * The gate of a bound proxy is open from the binding on, so a peer is answered
+ * at once while the feature is off: an empty list, a refusal. The switch
+ * pause of a peer is honoured whether or not the feature is on.
+ *
+ * The numbers reported to the GUI are the manager's own, one per transfer,
+ * because wire numbers repeat on every connection and in both directions.
+ */
+class ServerFileTransferManager
+{
+public:
+  /**
+   * @param primaryName is the name of this computer as the GUI knows it.
+   */
+  ServerFileTransferManager(QString primaryName, ServerFileEnvironment environment = {});
+  ServerFileTransferManager(const ServerFileTransferManager &) = delete;
+  ServerFileTransferManager &operator=(const ServerFileTransferManager &) = delete;
+  ~ServerFileTransferManager();
+
+  /// @name peers
+  //@{
+  /**
+   * @brief addPeer notes a peer that connected. \p key is the proxy, \p name
+   * its canonical name and \p minorVersion the minor version it negotiated.
+   * \p port is taken only for 1.10 and later; for an older peer it is null
+   * and the peer is known by name alone. A key that is known is ignored.
+   */
+  void addPeer(const void *key, const QString &name, int minorVersion, std::unique_ptr<FilePeerPort> port);
+  /// removePeer forgets a peer: its transfers end without a message to the
+  /// peer, and a switch pause it asked for is released.
+  void removePeer(const void *key);
+  /// removeAllPeers forgets every peer at once, as when the owner goes away.
+  void removeAllPeers();
+  /// peerMessages is the receiver of the parsed file messages of a bound
+  /// peer, or null. The pointer is valid until removePeer.
+  ClientProxyFileMessages *peerMessages(const void *key) const;
+  /// peerNames lists the known peers in the order they connected.
+  QStringList peerNames() const;
+  //@}
+
+  /// @name the GUI of this computer
+  //@{
+  /// applySettings stores the settings and applies them to every peer.
+  void applySettings(const proto::FileSettings &settings);
+  /// isEnabled tells whether the feature is on.
+  bool isEnabled() const;
+  /**
+   * @brief sendFile offers the local file at \p path to the computer named
+   * \p target. A request that cannot start is reported as failed and leaves
+   * nothing on the wire.
+   * @return false when the request did not start.
+   */
+  bool sendFile(const QString &target, const QString &path);
+  /// cancel ends the transfer the GUI knows as \p id, whichever direction.
+  void cancel(quint32 id);
+  /// requestTargets answers the GUI with the computers a file can go to.
+  void requestTargets();
+  /// setSwitchPause applies the pause the GUI asked for; 0 releases it.
+  void setSwitchPause(int seconds);
+  //@}
+
+  /// @name peers
+  //@{
+  /// answerQuery sends the peer \p key the list of computers a file can go
+  /// to. A peer below 1.10, or one the manager does not know, gets nothing.
+  void answerQuery(const void *key);
+  /// applyPeerPause applies a switch pause the peer \p key asked for.
+  void applyPeerPause(const void *key, uint16_t leaseSeconds);
+  //@}
+
+  /// tick advances time: it lets the endpoints check their timeouts and
+  /// counts down the switch pause. The owner calls it about once a second.
+  void tick();
+
+  /// isSwitchPaused tells whether the manager holds a switch pause, and for
+  /// how many more seconds at most.
+  payload::SwitchPauseState switchPauseState() const;
+  /// clock is the clock of the endpoints.
+  proto::Clock clock() const
+  {
+    return m_env.clock;
+  }
+
+private:
+  friend class ServerFilePeer;
+
+  /// @name what a peer reports; the wire id is that of the connection
+  //@{
+  void reportProgress(const void *key, bool sending, uint32_t wireId, uint64_t done, uint64_t total);
+  void reportFinished(const void *key, bool sending, uint32_t wireId, const QString &name);
+  void reportCancelled(const void *key, bool sending, uint32_t wireId);
+  void reportFailed(const void *key, bool sending, uint32_t wireId, proto::FileFailure failure, uint32_t detail);
+  void reportRefused(const void *key, uint32_t wireId, uint8_t answer, const QString &name, bool asked);
+  //@}
+
+  /// onPeerOffer answers an offer the peer sent.
+  void onPeerOffer(const void *key, const proto::FileOfferMsg &msg);
+
+  /// peer is the peer of \p key, or null.
+  ServerFilePeer *peer(const void *key) const;
+  /// peerNamed is the peer called \p name, exactly or apart from the case.
+  ServerFilePeer *peerNamed(const QString &name) const;
+  /// applySettings applies the stored settings to one peer.
+  void applySettings(ServerFilePeer &peer) const;
+  /// tell reports one transfer to the GUI under \p id.
+  void tell(
+      quint32 id, const QString &state, uint64_t done, uint64_t total, const QString &error, const QString &name
+  ) const;
+  /// collect appends the computers a file can go to, leaving out \p requester.
+  void collect(const void *requester, QStringList &names, size_t limit) const;
+  /// track is the GUI number of a report: that of the transfer in progress
+  /// when \p wireId is its wire number, else a new one. A report that ends
+  /// a transfer forgets the number.
+  quint32
+  track(const void *key, bool sending, uint32_t wireId, bool terminal, uint64_t total, uint64_t *knownSize = nullptr);
+  /// failAtOnce reports a request that could not start, under a new number.
+  void failAtOnce(const QString &reason);
+  /// pause applies the stored pause to the server.
+  void pause(double seconds) const;
+  /// releaseSwitchPause ends the pause and tells the GUI.
+  void releaseSwitchPause();
+
+  const QString m_primaryName;
+  const ServerFileEnvironment m_env;
+  proto::FileSettings m_settings;
+  /// m_peers by key; m_order has the keys in the order they connected.
+  std::map<const void *, std::unique_ptr<ServerFilePeer>> m_peers;
+  std::vector<const void *> m_order;
+  /// m_transfers maps the number the GUI knows to the transfer behind it.
+  std::map<quint32, std::tuple<const void *, bool, uint32_t>> m_transfers;
+  /// m_current is the transfer in progress per connection and direction: the
+  /// key of the peer and whether it is a send, to the GUI number, the wire id
+  /// and the size offered.
+  std::map<std::pair<const void *, bool>, std::tuple<quint32, uint32_t, uint64_t>> m_current;
+  quint32 m_nextId = 1;
+  /// m_pause is who holds the switch pause: 0 nobody, 1 the GUI, 2 a peer.
+  int m_pauseOwner = 0;
+  const void *m_pausePeer = nullptr;
+  double m_pauseLeft = 0.0;
+  double m_lastTick = 0.0;
+  /// m_closing drops the reports that ending every transfer raises.
+  bool m_closing = false;
+};
+
+} // namespace deskflow::server

@@ -19,6 +19,7 @@
 #include "deskflow/DisplayException.h"
 #include "deskflow/ProtocolTypes.h"
 #include "deskflow/ipc/CoreIpc.h"
+#include "deskflow/ipc/CoreIpcServer.h"
 #include "net/SocketException.h"
 #include "net/SocketMultiplexer.h"
 #include "net/TCPSocketFactory.h"
@@ -27,6 +28,7 @@
 #include "server/Config.h"
 #include "server/PrimaryClient.h"
 #include "server/Server.h"
+#include "server/ServerFileTransferGlue.h"
 
 // must be before computer header includes
 #include <QFileInfo>
@@ -173,6 +175,10 @@ void ServerApp::closeServer(Server *server)
   getEvents()->deleteTimer(timer);
   getEvents()->removeHandler(EventTypes::ServerDisconnected, server);
 
+  // the proxies go with the server: nothing may hold one after this
+  if (m_fileTransfer != nullptr) {
+    m_fileTransfer->detach();
+  }
   // done with server
   delete server;
 }
@@ -244,6 +250,8 @@ void ServerApp::cleanupServer()
   assert(m_primaryClient == nullptr);
   assert(m_serverComputer == nullptr);
   assert(m_serverState == Uninitialized);
+  delete m_fileTransfer;
+  m_fileTransfer = nullptr;
 }
 
 void ServerApp::retryHandler()
@@ -370,6 +378,8 @@ bool ServerApp::startServer()
   try {
     listener = openClientListener(m_config->getDeskflowAddress());
     m_server = openServer(*m_config, m_primaryClient);
+    // the clients that connect are bound as they are adopted
+    m_fileTransfer->attach(*m_server);
     listener->setServer(m_server);
     m_server->setListener(listener);
     m_listener = listener;
@@ -601,6 +611,11 @@ void ServerApp::startNode()
   // start the server.  if this return false then we've failed and
   // we shouldn't retry.
   LOG_VERBOSE("starting server");
+  // before the server opens, so the settings the GUI pushed are not lost
+  m_fileTransfer = new ServerFileTransferGlue(
+      *getEvents(), QString::fromStdString(m_name)
+  ); // NOSONAR - cleaned up in cleanupServer()
+  m_fileTransfer->connectCommands(deskflow::core::ipc::CoreIpcServer::instance());
   if (!startServer()) {
     bye(s_exitFailed);
   }

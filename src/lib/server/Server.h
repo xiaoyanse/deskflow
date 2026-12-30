@@ -35,6 +35,7 @@ class Computer;
 class IEventQueue;
 class Thread;
 class ClientListener;
+class ServerPeerObserver;
 
 //! Deskflow server
 /*!
@@ -207,6 +208,13 @@ public:
   */
   void getClients(std::vector<std::string> &list) const;
   void sendConnectedClientsIpc() const;
+
+  //! The sides of the primary that have a neighbour, as DirectionMask bits;
+  //! a pause or a lock does not change them
+  uint32_t getPrimaryNeighbourSides() const;
+
+  //! Set the observer told of clients that join or leave; not owned
+  void setPeerObserver(ServerPeerObserver *observer);
   size_t getMaximumClipboardSizeBytes() const;
 
   //@}
@@ -690,6 +698,8 @@ private:
   Direction m_motionSide = Direction::NoDirection;
 
   bool m_bidirectionalControl = false;
+  // told of clients that join or leave; not owned
+  ServerPeerObserver *m_peerObserver = nullptr;
   deskflow::server::EdgeSwitchArbiter m_arbiter;
 
   bool m_switchPaused = false;

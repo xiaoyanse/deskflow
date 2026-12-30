@@ -1,0 +1,439 @@
+/*
+ * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-exception
+ */
+
+#include "ServerFileTransferManagerFixture.h"
+#include "base/Log.h"
+
+#include <QString>
+#include <QStringList>
+#include <QTest>
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace deskflow;
+using namespace deskflow::filetransfer;
+using namespace deskflow::server;
+using namespace deskflow::test;
+
+namespace {
+
+const std::string Body = "abcde";
+const QString Path = QString("c:/drop/demo.txt");
+
+QStringList namesOf(const std::vector<std::string> &names)
+{
+  QStringList result;
+  for (const auto &name : names) {
+    result.append(QString::fromStdString(name));
+  }
+  return result;
+}
+
+} // namespace
+
+class ServerFileTransferManagerTests : public QObject
+{
+  Q_OBJECT
+
+private Q_SLOTS:
+  void initTestCase();
+  void withoutSettings_queryIsAnsweredEmptyAndAnOfferIsRefused();
+  void enabled_queryListsThisComputerAndPeersOf110Only();
+  void enabled_targetListOfTheGuiLeavesThisComputerOut();
+  void offer_landsIsVerifiedAndIsReportedWithItsFinalName();
+  void badDigest_failsAndLeavesNoFile();
+  void askFirst_refusesEveryOffer();
+  void send_offersStreamsAndReportsTheFinalName();
+  void send_toUnknownOrOldPeer_failsBeforeTheWire();
+  void send_rejectedOrCancelledByPeer_isReported();
+  void send_overTheLimit_failsBeforeTheOffer();
+  void removedPeer_endsItsTransfersAndNoOther();
+  void sameNameConnection_getsCleanStateAndTheOldOneCleansUpLate();
+  void switchPause_isAppliedAndReleased();
+  void guiNumbers_doNotClashAcrossPeersAndCancelReachesTheRightEnd();
+  void settingsTurnedOff_refuseAgain();
+
+private:
+  // One per test program: the code under test logs through it.
+  [[maybe_unused]] Log m_log;
+};
+
+void ServerFileTransferManagerTests::initTestCase()
+{
+}
+
+void ServerFileTransferManagerTests::withoutSettings_queryIsAnsweredEmptyAndAnOfferIsRefused()
+{
+  ManagerWorld world;
+  world.portA = world.connect(&world.a, QString("alpha"));
+  QVERIFY(world.portA->attached);
+
+  auto *messages = world.manager->peerMessages(&world.a);
+  QVERIFY(messages != nullptr);
+  messages->fileQuery(FileQueryMsg{});
+  QCOMPARE(world.portA->sink.codes(), std::string("FTLI"));
+  const auto list = world.portA->sink.at<FileListMsg>(0);
+  QCOMPARE(list.count, static_cast<uint16_t>(0));
+  QVERIFY(list.names.empty());
+
+  messages->fileOffer(offerOf(1, Body.size()));
+  QCOMPARE(world.portA->sink.codes(), std::string("FTLI FTAR"));
+  QCOMPARE(world.portA->sink.at<FileAcceptMsg>(1).result, static_cast<uint8_t>(AnswerDenied));
+  QCOMPARE(world.factories, size_t(0));
+  QVERIFY(world.landed.empty());
+  QCOMPARE(world.gui, (std::vector<std::string>{"1 failed 0 0 disabled notes.txt"}));
+
+  QVERIFY(!world.manager->sendFile(QString("alpha"), Path));
+  QCOMPARE(world.portA->sink.count(), size_t(2));
+  QCOMPARE(world.gui.back(), std::string("2 failed 0 0 disabled"));
+}
+
+void ServerFileTransferManagerTests::enabled_queryListsThisComputerAndPeersOf110Only()
+{
+  ManagerWorld world;
+  world.enable();
+  world.sides = 0x14;
+  world.portA = world.connect(&world.a, QString("alpha"));
+  world.connect(&world.b, QString("beta"), 9);
+  world.portC = world.connect(&world.c, QString("gamma"));
+
+  QVERIFY(world.manager->peerMessages(&world.b) == nullptr);
+  QCOMPARE(world.manager->peerNames(), (QStringList({"alpha", "beta", "gamma"})));
+
+  // the peer that asks is left out; this computer comes first
+  world.manager->peerMessages(&world.a)->fileQuery(FileQueryMsg{});
+  const auto list = world.portA->sink.at<FileListMsg>(0);
+  QCOMPARE(list.count, static_cast<uint16_t>(2));
+  QCOMPARE(list.edgeMask, static_cast<uint8_t>(0x14));
+  QCOMPARE(namesOf(list.names), (QStringList({"s", "gamma"})));
+
+  world.manager->peerMessages(&world.c)->fileQuery(FileQueryMsg{});
+  QCOMPARE(namesOf(world.portC->sink.at<FileListMsg>(0).names), (QStringList({"s", "alpha"})));
+}
+
+void ServerFileTransferManagerTests::enabled_targetListOfTheGuiLeavesThisComputerOut()
+{
+  ManagerWorld world;
+  world.sides = 0x04;
+
+  // off: the list is empty, and the edges are still told
+  world.manager->requestTargets();
+  QCOMPARE(world.gui.back(), std::string("targets 4"));
+
+  world.enable();
+  world.connect(&world.a, QString("alpha"));
+  world.connect(&world.b, QString("beta"), 8);
+  world.manager->requestTargets();
+  QCOMPARE(world.gui.back(), std::string("targets alpha 4"));
+}
+
+void ServerFileTransferManagerTests::offer_landsIsVerifiedAndIsReportedWithItsFinalName()
+{
+  ManagerWorld world;
+  world.enable();
+  world.portA = world.connect(&world.a, QString("alpha"));
+  auto &messages = *world.manager->peerMessages(&world.a);
+
+  receiveAll(messages, 7, Body);
+
+  QCOMPARE(world.portA->sink.codes(), std::string("FTAR FTAK FTAK FTDN"));
+  QCOMPARE(world.portA->sink.at<FileResultMsg>(3).status, static_cast<uint8_t>(TransferResultOk));
+  QCOMPARE(world.contents.at("notes.txt"), Body);
+  QCOMPARE(world.discards, size_t(0));
+  QCOMPARE(world.gui, (std::vector<std::string>{"1 receiving 2 5", "1 receiving 5 5", "1 received 5 5 notes.txt"}));
+}
+
+void ServerFileTransferManagerTests::badDigest_failsAndLeavesNoFile()
+{
+  ManagerWorld world;
+  world.enable();
+  world.portA = world.connect(&world.a, QString("alpha"));
+  auto &messages = *world.manager->peerMessages(&world.a);
+
+  messages.fileOffer(offerOf(7, Body.size()));
+  messages.fileChunk(filetransfer::FileChunkMsg{7, 0, Body});
+  messages.fileDataEnd(endOf(7, 1, "other"));
+
+  QCOMPARE(world.portA->sink.codes(), std::string("FTAR FTAK FTDN"));
+  QCOMPARE(world.portA->sink.at<FileResultMsg>(2).status, static_cast<uint8_t>(TransferResultDigest));
+  QVERIFY(world.landed.empty());
+  QCOMPARE(world.discards, size_t(1));
+  QCOMPARE(world.gui.back(), std::string("1 failed 0 5 digest"));
+}
+
+void ServerFileTransferManagerTests::askFirst_refusesEveryOffer()
+{
+  ManagerWorld world;
+  world.enable(filetransfer::kMaxSizeMbDefault, true);
+  world.portA = world.connect(&world.a, QString("alpha"));
+  auto &messages = *world.manager->peerMessages(&world.a);
+
+  messages.fileOffer(offerOf(1, Body.size()));
+  // the number counts as answered, so a repeat gets nothing
+  messages.fileOffer(offerOf(1, Body.size()));
+
+  QCOMPARE(world.portA->sink.codes(), std::string("FTAR"));
+  QCOMPARE(world.portA->sink.at<FileAcceptMsg>(0).result, static_cast<uint8_t>(AnswerDenied));
+  QCOMPARE(world.factories, size_t(0));
+  QVERIFY(world.landed.empty());
+  QCOMPARE(world.gui, (std::vector<std::string>{"1 failed 0 0 ask notes.txt"}));
+}
+
+void ServerFileTransferManagerTests::send_offersStreamsAndReportsTheFinalName()
+{
+  ManagerWorld world;
+  world.enable();
+  world.files[Path] = Body;
+  world.portA = world.connect(&world.a, QString("alpha"));
+  auto &messages = *world.manager->peerMessages(&world.a);
+
+  QVERIFY(world.manager->sendFile(QString("alpha"), Path));
+  QCOMPARE(world.portA->sink.codes(), std::string("FTOF"));
+  const auto offer = world.portA->sink.at<FileOfferMsg>(0);
+  QCOMPARE(offer.transferId, 1u);
+  QCOMPARE(joinFileSize(offer.sizeHigh, offer.sizeLow), uint64_t(5));
+  QCOMPARE(offer.fileName, std::string("demo.txt"));
+  QCOMPARE(world.gui, (std::vector<std::string>{"1 sending 0 5"}));
+
+  messages.fileAccept(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
+  // a small file comes back from the source in one read
+  QCOMPARE(world.portA->sink.codes(), std::string("FTOF FTCH FTEN"));
+  QCOMPARE(world.portA->sink.at<filetransfer::FileChunkMsg>(1).data, Body);
+
+  messages.fileAck(FileAckMsg{1, 0});
+  messages.fileResult(FileResultMsg{1, TransferResultOk, "demo (1).txt"});
+  QCOMPARE(world.gui.back(), std::string("1 finished 5 5 demo (1).txt"));
+
+  QVERIFY(world.manager->sendFile(QString("ALPHA"), Path));
+  QCOMPARE(world.portA->sink.at<FileOfferMsg>(3).transferId, 2u);
+  QCOMPARE(world.gui.back(), std::string("2 sending 0 5"));
+}
+
+void ServerFileTransferManagerTests::send_toUnknownOrOldPeer_failsBeforeTheWire()
+{
+  ManagerWorld world;
+  world.enable();
+  world.files[Path] = Body;
+  world.portA = world.connect(&world.a, QString("alpha"));
+  world.connect(&world.b, QString("beta"), 9);
+
+  QVERIFY(!world.manager->sendFile(QString("delta"), Path));
+  QCOMPARE(world.gui.back(), std::string("1 failed 0 0 no-target"));
+  QVERIFY(!world.manager->sendFile(QString("beta"), Path));
+  QCOMPARE(world.gui.back(), std::string("2 failed 0 0 old-version"));
+  // no file that cannot be read is offered either
+  QVERIFY(!world.manager->sendFile(QString("alpha"), QString("c:/missing.txt")));
+  QCOMPARE(world.gui.back(), std::string("3 failed 0 0 disk"));
+
+  QCOMPARE(world.portA->sink.count(), size_t(0));
+  QCOMPARE(world.engines, size_t(0));
+}
+
+void ServerFileTransferManagerTests::send_rejectedOrCancelledByPeer_isReported()
+{
+  ManagerWorld world;
+  world.enable();
+  world.files[Path] = Body;
+  world.portA = world.connect(&world.a, QString("alpha"));
+  auto &messages = *world.manager->peerMessages(&world.a);
+
+  QVERIFY(world.manager->sendFile(QString("alpha"), Path));
+  messages.fileAccept(FileAcceptMsg{1, AnswerDenied, 0});
+  QCOMPARE(world.gui.back(), std::string("1 failed 0 5 peer-rejected (2)"));
+
+  // a file of three chunks, taken one chunk at a time, is cancelled halfway
+  world.files[Path] = std::string(2 * MaxChunkBytes + 5, 'x');
+  QVERIFY(world.manager->sendFile(QString("alpha"), Path));
+  messages.fileAccept(FileAcceptMsg{2, AnswerAccept, 1});
+  messages.fileCancel(FileCancelMsg{2, static_cast<uint8_t>(CancelReason::Error)});
+  QCOMPARE(world.gui.back(), std::string("2 failed 0 16389 peer-cancelled (1)"));
+  // the sender ends the transfer here and says nothing to the peer
+  QCOMPARE(world.portA->sink.codes(), std::string("FTOF FTOF FTCH"));
+}
+
+void ServerFileTransferManagerTests::send_overTheLimit_failsBeforeTheOffer()
+{
+  ManagerWorld world;
+  world.enable(filetransfer::kMaxSizeMbMin);
+  world.files[Path] = std::string(1024 * 1024 + 1, 'x');
+  world.portA = world.connect(&world.a, QString("alpha"));
+
+  QVERIFY(!world.manager->sendFile(QString("alpha"), Path));
+  QCOMPARE(world.portA->sink.count(), size_t(0));
+  QCOMPARE(world.engines, size_t(0));
+  QCOMPARE(world.gui, (std::vector<std::string>{"1 failed 0 0 too-large"}));
+}
+
+void ServerFileTransferManagerTests::removedPeer_endsItsTransfersAndNoOther()
+{
+  ManagerWorld world;
+  world.enable();
+  world.files[Path] = Body;
+  world.portA = world.connect(&world.a, QString("alpha"));
+  world.portB = world.connect(&world.b, QString("beta"));
+
+  // alpha sends a file that is half way in; beta is being sent one
+  auto &alpha = *world.manager->peerMessages(&world.a);
+  alpha.fileOffer(offerOf(1, Body.size()));
+  alpha.fileChunk(filetransfer::FileChunkMsg{1, 0, "ab"});
+  QVERIFY(world.manager->sendFile(QString("beta"), Path));
+  world.manager->peerMessages(&world.b)->fileAccept(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
+
+  world.manager->removePeer(&world.a);
+
+  QVERIFY(!world.portA->attached);
+  QVERIFY(world.manager->peerMessages(&world.a) == nullptr);
+  QCOMPARE(world.discards, size_t(1));
+  QVERIFY(world.landed.empty());
+  QCOMPARE(world.gui.back(), std::string("1 failed 0 5 peer-gone"));
+  // nothing was said to the peer that is gone
+  QCOMPARE(world.portA->sink.codes(), std::string("FTAR FTAK"));
+
+  // the other connection goes on as if nothing happened
+  auto &beta = *world.manager->peerMessages(&world.b);
+  beta.fileAck(FileAckMsg{1, 0});
+  beta.fileResult(FileResultMsg{1, TransferResultOk, "demo.txt"});
+  QCOMPARE(world.gui.back(), std::string("2 finished 5 5 demo.txt"));
+
+  world.manager->removePeer(&world.b);
+  QVERIFY(!world.portB->attached);
+  QVERIFY(world.manager->peerNames().empty());
+}
+
+void ServerFileTransferManagerTests::sameNameConnection_getsCleanStateAndTheOldOneCleansUpLate()
+{
+  ManagerWorld world;
+  world.enable();
+  world.files[Path] = Body;
+  auto *old = world.connect(&world.a, QString("alpha"));
+  old->router->fileOffer(offerOf(1, Body.size()));
+  old->router->fileChunk(filetransfer::FileChunkMsg{1, 0, "ab"});
+
+  // the server closes the old connection: its name is free from here on and
+  // its transfer ends, while the old proxy lives on until it is gone
+  world.manager->removePeer(&world.a);
+  QVERIFY(!old->attached);
+  QCOMPARE(world.discards, size_t(1));
+  QCOMPARE(world.gui.back(), std::string("1 failed 0 5 peer-gone"));
+
+  // the new connection under the same name starts with nothing carried over
+  auto *fresh = world.connect(&world.c, QString("alpha"));
+  QCOMPARE(world.manager->peerNames(), (QStringList({QString("alpha")})));
+  QVERIFY(world.manager->sendFile(QString("alpha"), Path));
+  QCOMPARE(fresh->sink.codes(), std::string("FTOF"));
+  QCOMPARE(world.gui.back(), std::string("2 sending 0 5"));
+
+  // the old proxy reports its disconnect only now: the new one is untouched
+  world.manager->removePeer(&world.a);
+  QVERIFY(fresh->attached);
+  QVERIFY(world.manager->peerMessages(&world.c) != nullptr);
+  QCOMPARE(world.discards, size_t(1));
+  QCOMPARE(world.gui.back(), std::string("2 sending 0 5"));
+
+  // the new connection answers the wire number 1 as a number never seen
+  fresh->router->fileAccept(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
+  fresh->router->fileAck(FileAckMsg{1, 0});
+  fresh->router->fileResult(FileResultMsg{1, TransferResultOk, "demo.txt"});
+  QCOMPARE(world.gui.back(), std::string("2 finished 5 5 demo.txt"));
+  fresh->router->fileOffer(offerOf(1, Body.size()));
+  QCOMPARE(fresh->sink.codes(), std::string("FTOF FTCH FTEN FTAR"));
+  QCOMPARE(fresh->sink.at<FileAcceptMsg>(3).result, static_cast<uint8_t>(AnswerAccept));
+}
+
+void ServerFileTransferManagerTests::switchPause_isAppliedAndReleased()
+{
+  ManagerWorld world;
+  // the pause works with the feature off: no settings in this test
+  world.portA = world.connect(&world.a, QString("alpha"));
+  world.portB = world.connect(&world.b, QString("beta"));
+  auto &alpha = *world.manager->peerMessages(&world.a);
+
+  alpha.switchPause(SwitchPauseMsg{20});
+  QCOMPARE(world.pauses, std::vector<double>{20.0});
+  QVERIFY(world.manager->switchPauseState().paused);
+  QCOMPARE(world.gui.back(), std::string("pause 1 20"));
+
+  alpha.switchPause(SwitchPauseMsg{0});
+  QCOMPARE(world.pauses, std::vector<double>({20.0, 0.0}));
+  QVERIFY(!world.manager->switchPauseState().paused);
+
+  // a peer that asked for a pause and left releases it
+  alpha.switchPause(SwitchPauseMsg{600});
+  QCOMPARE(world.gui.back(), std::string("pause 1 30"));
+  world.manager->removePeer(&world.a);
+  QCOMPARE(world.pauses.back(), 0.0);
+
+  // the pause of the GUI is its own: a peer cannot release it, time does
+  world.manager->setSwitchPause(30);
+  world.manager->peerMessages(&world.b)->switchPause(SwitchPauseMsg{0});
+  QVERIFY(world.manager->switchPauseState().paused);
+  world.now += 31.0;
+  world.manager->tick();
+  QVERIFY(!world.manager->switchPauseState().paused);
+  QCOMPARE(world.gui.back(), std::string("pause 0 0"));
+}
+
+void ServerFileTransferManagerTests::guiNumbers_doNotClashAcrossPeersAndCancelReachesTheRightEnd()
+{
+  ManagerWorld world;
+  world.enable();
+  world.files[Path] = Body;
+  world.portA = world.connect(&world.a, QString("alpha"));
+  world.portB = world.connect(&world.b, QString("beta"));
+  world.manager->peerMessages(&world.a)->fileOffer(offerOf(1, Body.size()));
+  world.manager->peerMessages(&world.b)->fileOffer(offerOf(1, Body.size()));
+  world.manager->peerMessages(&world.a)->fileChunk(filetransfer::FileChunkMsg{1, 0, "ab"});
+  world.manager->peerMessages(&world.b)->fileChunk(filetransfer::FileChunkMsg{1, 0, "ab"});
+  QVERIFY(world.manager->sendFile(QString("beta"), Path));
+  QCOMPARE(world.gui, (std::vector<std::string>{"1 receiving 2 5", "2 receiving 2 5", "3 sending 0 5"}));
+
+  // cancelling the file alpha sends ends that transfer only
+  world.manager->cancel(1);
+  QCOMPARE(world.portA->sink.codes(), std::string("FTAR FTAK FTCL"));
+  QCOMPARE(world.portA->sink.at<FileCancelMsg>(1).reason, static_cast<uint8_t>(CancelReason::User));
+  QCOMPARE(world.discards, size_t(1));
+  QCOMPARE(world.gui.back(), std::string("1 cancelled 0 5"));
+  QVERIFY(world.manager->peerMessages(&world.b) != nullptr);
+  QCOMPARE(world.portB->sink.codes(), std::string("FTAR FTAK FTOF"));
+
+  // a number the GUI was never told, or one that is over, cancels nothing
+  world.manager->cancel(999);
+  world.manager->cancel(1);
+  QCOMPARE(world.portA->sink.count(), size_t(3));
+}
+
+void ServerFileTransferManagerTests::settingsTurnedOff_refuseAgain()
+{
+  ManagerWorld world;
+  world.enable();
+  world.portA = world.connect(&world.a, QString("alpha"));
+  // a peer that connects after the settings got them too
+  world.portB = world.connect(&world.b, QString("beta"));
+  world.files[Path] = Body;
+  QVERIFY(world.manager->sendFile(QString("beta"), Path));
+  QVERIFY(world.manager->isEnabled());
+
+  filetransfer::FileSettings off;
+  world.manager->applySettings(off);
+
+  QVERIFY(!world.manager->isEnabled());
+  // the transfer that was on is cancelled, and the peer is told
+  QCOMPARE(world.portB->sink.codes(), std::string("FTOF FTCL"));
+  const auto sent = world.portB->sink.codes();
+  world.manager->peerMessages(&world.a)->fileQuery(FileQueryMsg{});
+  QCOMPARE(world.portA->sink.at<FileListMsg>(0).count, static_cast<uint16_t>(0));
+  world.manager->peerMessages(&world.a)->fileOffer(offerOf(1, Body.size()));
+  QCOMPARE(world.portA->sink.at<FileAcceptMsg>(1).result, static_cast<uint8_t>(AnswerDenied));
+  QVERIFY(!world.manager->sendFile(QString("beta"), Path));
+  QCOMPARE(world.portB->sink.codes(), sent);
+  QVERIFY(world.landed.empty());
+}
+
+QTEST_GUILESS_MAIN(ServerFileTransferManagerTests)
+#include "ServerFileTransferManagerTests.moc"

@@ -145,6 +145,15 @@ create_test(
 )
 
 create_test(
+  NAME ServerFileTransferManagerTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE ServerFileTransferManagerTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+target_sources(ServerFileTransferManagerTests PRIVATE ServerFileTransferManagerFixture.cpp)
+
+create_test(
   NAME FileWorkerSendEngineTests
   DEPENDS app
   LIBS arch base io ${extra_libs} Qt6::Core

@@ -118,6 +118,16 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   ipc/CoreIpc.h
   ipc/CoreIpcServer.cpp
   ipc/CoreIpcServer.h
+  ../server/ServerFilePeer.cpp
+  ../server/ServerFilePeer.h
+  ../server/ServerFileTransferManager.cpp
+  ../server/ServerFileTransferManager.h
+  ../server/ServerFileTransferReports.cpp
+  ../server/ServerFileWords.cpp
+  ../server/ServerFileWords.h
+  ../server/ServerFileTransferGlue.cpp
+  ../server/ServerFileTransferGlue.h
+  ../server/ServerFileTransferProduct.cpp
 )
 
 target_link_libraries(${lib_name}

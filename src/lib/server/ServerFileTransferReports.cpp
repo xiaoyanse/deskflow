@@ -1,0 +1,135 @@
+/*
+ * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-exception
+ */
+
+/**
+ * @file ServerFileTransferReports.cpp
+ * @brief What ServerFileTransferManager tells the GUI: the state and reason
+ * words of every transfer, under the number the GUI knows it by.
+ */
+
+#include "server/ServerFileTransferManager.h"
+
+#include "base/Log.h"
+#include "server/ServerFileWords.h"
+
+#include <QString>
+
+#include <cstdint>
+#include <map>
+#include <tuple>
+#include <utility>
+
+namespace deskflow::server {
+
+void ServerFileTransferManager::reportProgress(
+    const void *key, bool sending, uint32_t wireId, uint64_t done, uint64_t total
+)
+{
+  if (m_closing) {
+    return;
+  }
+  const auto id = track(key, sending, wireId, false, total);
+  tell(id, sending ? fileWords::sending() : fileWords::receiving(), done, total, QString(), QString());
+}
+
+void ServerFileTransferManager::reportFinished(const void *key, bool sending, uint32_t wireId, const QString &finalName)
+{
+  if (m_closing) {
+    return;
+  }
+  uint64_t total = 0;
+  const auto id = track(key, sending, wireId, true, 0, &total);
+  tell(id, sending ? fileWords::finished() : fileWords::received(), total, total, QString(), finalName);
+  LOG_INFO("file \"%s\" %s", finalName.toStdString().c_str(), sending ? "sent" : "received");
+}
+
+void ServerFileTransferManager::reportCancelled(const void *key, bool sending, uint32_t wireId)
+{
+  if (m_closing) {
+    return;
+  }
+  uint64_t total = 0;
+  const auto id = track(key, sending, wireId, true, 0, &total);
+  tell(id, fileWords::cancelled(), 0, total, QString(), QString());
+}
+
+void ServerFileTransferManager::reportFailed(
+    const void *key, bool sending, uint32_t wireId, proto::FileFailure failure, uint32_t detail
+)
+{
+  if (m_closing) {
+    return;
+  }
+  uint64_t total = 0;
+  const auto id = track(key, sending, wireId, true, 0, &total);
+  tell(id, fileWords::failed(), 0, total, fileWords::reason(failure, detail), QString());
+}
+
+void ServerFileTransferManager::reportRefused(
+    const void *, uint32_t wireId, uint8_t answer, const QString &name, bool asked
+)
+{
+  if (m_closing) {
+    return;
+  }
+  // an offer that was refused is whole in one report: it gets its own number
+  const auto id = m_nextId++;
+  tell(id, fileWords::failed(), 0, 0, fileWords::refusalReason(answer, asked), name);
+}
+
+void ServerFileTransferManager::failAtOnce(const QString &reason)
+{
+  if (m_closing) {
+    return;
+  }
+  tell(m_nextId++, fileWords::failed(), 0, 0, reason, QString());
+}
+
+void ServerFileTransferManager::tell(
+    quint32 id, const QString &state, uint64_t done, uint64_t total, const QString &error, const QString &name
+) const
+{
+  if (!m_env.gui.transfer) {
+    return;
+  }
+  payload::FileTransferState report;
+  report.id = id;
+  report.state = state;
+  report.transferred = static_cast<qint64>(done);
+  report.size = static_cast<qint64>(total);
+  report.error = error;
+  report.name = name;
+  m_env.gui.transfer(report);
+}
+
+quint32 ServerFileTransferManager::track(
+    const void *key, bool sending, uint32_t wireId, bool terminal, uint64_t total, uint64_t *knownSize
+)
+{
+  const auto slot = std::make_pair(key, sending);
+  const auto it = m_current.find(slot);
+  if (it != m_current.end() && std::get<1>(it->second) == wireId) {
+    const auto id = std::get<0>(it->second);
+    if (knownSize != nullptr) {
+      *knownSize = std::get<2>(it->second);
+    }
+    if (terminal) {
+      m_current.erase(it);
+      m_transfers.erase(id);
+    }
+    return id;
+  }
+  // a report that ends a transfer which never progressed, or one that could
+  // not start and has the wire number 0, is whole in this report
+  const auto id = m_nextId++;
+  if (!terminal) {
+    m_current[slot] = std::make_tuple(id, wireId, total);
+    m_transfers[id] = std::make_tuple(key, sending, wireId);
+  }
+  return id;
+}
+
+} // namespace deskflow::server

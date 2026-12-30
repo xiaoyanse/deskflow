@@ -96,6 +96,13 @@ public:
     the fixture builds a FakePlatformComputer.
     */
     FakePlatformComputer *primaryPlatform;
+
+    /*!
+    The protocol minor version the peers negotiate, 9 or 10. At 10 the fixture
+    builds a ClientProxy1_10 for every peer and sets the version the proxy
+    reports, as the unknown proxy of a real connection does after the hello.
+    */
+    int peerMinorVersion = 9;
   };
 
   //! One message read from the stream of a peer.
@@ -209,6 +216,11 @@ public:
   //! Drops every byte \p peer has not read yet.
   void discardMessages(Peer peer);
 
+  //! \p peer sends raw bytes, a whole message or more, as it writes them.
+  int sendUpstreamBytes(Peer peer, const std::string &bytes);
+  //! Takes everything the server sent \p peer and the test has not read.
+  std::string takeWritten(Peer peer);
+
   //! True when the server sent \p peer something the test has not taken.
   bool hasUnread(Peer peer) const;
 
@@ -248,6 +260,7 @@ private:
   std::unique_ptr<Server> m_server;
   std::unique_ptr<Secondary[]> m_peers;
   std::string m_activeComputer = kPrimaryName;
+  int m_peerMinorVersion = 9;
   int m_switchCount = 0;
   //! Streams of replaced peers whose proxy the server has not deleted yet
   std::vector<std::unique_ptr<FakeStream>> m_retired;

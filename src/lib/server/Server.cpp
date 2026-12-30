@@ -27,6 +27,7 @@
 #include "server/ClientProxy1_9.h"
 #include "server/ClientProxyUnknown.h"
 #include "server/PrimaryClient.h"
+#include "server/ServerPeerObserver.h"
 
 #ifdef _WIN32
 #include <algorithm>
@@ -344,6 +345,10 @@ void Server::adoptClient(BaseClientProxy *client)
     if (auto *proxy = dynamic_cast<ClientProxy1_9 *>(client); proxy != nullptr) {
       proxy->setKeepAlivePinned(true);
     }
+  }
+  // file transfer binds the connection here, by its proxy and under its name
+  if (m_peerObserver != nullptr) {
+    m_peerObserver->peerAdopted(client, getName(client));
   }
 
   // send configuration options to client
@@ -2133,6 +2138,10 @@ bool Server::removeClient(BaseClientProxy *client)
   m_clientSet.erase(i);
 
   onClientRemoved(client);
+  // the name is free now; state kept per connection ends here, by proxy
+  if (m_peerObserver != nullptr) {
+    m_peerObserver->peerRemoved(client);
+  }
 
   return true;
 }

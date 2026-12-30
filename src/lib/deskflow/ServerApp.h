@@ -33,6 +33,7 @@ class Computer;
 class ClientListener;
 class EventQueueTimer;
 class ILogOutputter;
+class ServerFileTransferGlue;
 class IEventQueue;
 class ISocketFactory;
 
@@ -110,6 +111,8 @@ private:
   Server *m_server = nullptr;
   ServerState m_serverState = ServerState::Uninitialized;
   deskflow::Computer *m_serverComputer = nullptr;
+  // file transfer of this computer; made in startNode() and deleted with the server part
+  ServerFileTransferGlue *m_fileTransfer = nullptr;
   PrimaryClient *m_primaryClient = nullptr;
   ClientListener *m_listener = nullptr;
   EventQueueTimer *m_timer = nullptr;

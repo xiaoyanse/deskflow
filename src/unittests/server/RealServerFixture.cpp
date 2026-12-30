@@ -9,6 +9,7 @@
 #include "deskflow/Computer.h"
 #include "deskflow/ProtocolTypes.h"
 #include "net/ReplayStream.h"
+#include "server/ClientProxy1_10.h"
 #include "server/ClientProxy1_9.h"
 #include "server/Config.h"
 #include "server/PrimaryClient.h"
@@ -196,7 +197,8 @@ private:
 RealServerFixture::RealServerFixture(const Options &options, Layout layout)
     : m_events(std::make_unique<FixtureEventQueue>(*this)),
       m_config(m_events.get()),
-      m_peers(std::make_unique<Secondary[]>(kPeerCount))
+      m_peers(std::make_unique<Secondary[]>(kPeerCount)),
+      m_peerMinorVersion(options.peerMinorVersion)
 {
   m_config.addComputer(kPrimaryName);
   m_config.addComputer(kPeerA);
@@ -486,6 +488,30 @@ int RealServerFixture::switchCount() const
   return m_switchCount;
 }
 
+int RealServerFixture::sendUpstreamBytes(Peer peer, const std::string &bytes)
+{
+  if (!isConnected(peer)) {
+    return 0;
+  }
+  clientStream(peer).write(bytes.data(), static_cast<uint32_t>(bytes.size()));
+  return deliverUpstream(peer);
+}
+
+std::string RealServerFixture::takeWritten(Peer peer)
+{
+  std::string bytes;
+  if (!isConnected(peer)) {
+    return bytes;
+  }
+  auto &stream = clientStream(peer);
+  while (stream.isReady()) {
+    char buffer[256];
+    const auto n = stream.read(buffer, sizeof(buffer));
+    bytes.append(buffer, n);
+  }
+  return bytes;
+}
+
 void RealServerFixture::discardMessages(Peer peer)
 {
   auto &stream = *peerAt(peer).clientSide;
@@ -527,8 +553,14 @@ void RealServerFixture::addSecondary(Peer peer, const std::string &name, int32_t
   // the handshake, and only then does the server adopt the client.
   // The replay filter is what the unknown proxy puts on the stream of a real
   // connection; the proxy takes it over with the stream.
-  secondary.proxy =
-      new ClientProxy1_9(name, new ReplayStream(m_events.get(), secondary.proxySide), m_server.get(), m_events.get());
+  auto *const stream = new ReplayStream(m_events.get(), secondary.proxySide);
+  if (m_peerMinorVersion >= 10) {
+    auto *versioned = new ClientProxy1_10(name, stream, m_server.get(), m_events.get());
+    versioned->setPeerVersion(static_cast<int16_t>(m_peerMinorVersion));
+    secondary.proxy = versioned;
+  } else {
+    secondary.proxy = new ClientProxy1_9(name, stream, m_server.get(), m_events.get());
+  }
   secondary.proxyTarget = secondary.proxy->getEventTarget();
   ProtocolUtil::writef(secondary.clientSide.get(), kMsgDInfo, 0, 0, width, height, 0, width / 2, height / 2);
   deliverUpstream(peer);

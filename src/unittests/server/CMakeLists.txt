@@ -172,6 +172,19 @@ create_test(
 target_sources(ClientProxy1_10SplitArrivalTests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
 
 create_test(
+  NAME ServerFileTransferTests
+  DEPENDS server
+  LIBS app arch base io mt net platform ${extra_libs}
+  SOURCE ServerFileTransferTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(
+  ServerFileTransferTests
+  PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp
+          ../deskflow/ServerFileTransferManagerFixture.cpp
+)
+
+create_test(
   NAME ServerPauseTests
   DEPENDS server
   LIBS app arch base io mt net platform ${extra_libs}

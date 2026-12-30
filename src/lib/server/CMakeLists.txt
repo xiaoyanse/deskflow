@@ -45,6 +45,8 @@ add_library(server STATIC
   Server.cpp
   Server.h
   ServerPause.cpp
+  ServerPeerObserver.h
+  ServerPeers.cpp
   ServerUpstream.cpp
 )
 

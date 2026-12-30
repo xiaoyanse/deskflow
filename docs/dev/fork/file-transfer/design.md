@@ -55,6 +55,11 @@ Rules:
 - FTLI limits: at most 64 names, each at most 255 bytes. The reader takes the names one
   at a time in a loop, not as one concatenated string. A count above 64 or a longer name
   makes the message a bad message, which is discarded after it has been consumed.
+- The list the primary sends names this computer too, first, unless the GUI of this
+  computer asked: a secondary picks its target from that list. There is one edges
+  byte for the whole list, so this computer is listed with the sides that have a
+  neighbour and the GUI cannot centre on it alone. Known display deviation, to be
+  settled with the drop window placement (decided 2026-12-30; the payload stays).
 - Chunk 8 KiB, default credit 16, so at most 128 KiB in flight.
 - The secondary sends a 4-byte no-op reply after every message it parses
   (src/lib/client/ServerProxy.cpp:200-214). Per chunk that is 8 bytes of body framing,

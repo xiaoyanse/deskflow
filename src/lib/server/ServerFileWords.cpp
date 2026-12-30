@@ -1,0 +1,106 @@
+/*
+ * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-exception
+ */
+
+#include "ServerFileWords.h"
+
+#include "common/IpcPayload.h"
+
+namespace deskflow::server {
+
+namespace proto = ::deskflow::filetransfer;
+namespace payload = ::deskflow::ipc;
+
+namespace fileWords {
+
+QString sending()
+{
+  return payload::TransferStates::Sending;
+}
+
+QString receiving()
+{
+  return payload::TransferStates::Receiving;
+}
+
+QString finished()
+{
+  return payload::TransferStates::Finished;
+}
+
+QString received()
+{
+  return payload::TransferStates::Received;
+}
+
+QString failed()
+{
+  return payload::TransferStates::Failed;
+}
+
+QString cancelled()
+{
+  return payload::TransferStates::Cancelled;
+}
+
+QString withCode(const QString &word, uint32_t code)
+{
+  return QStringLiteral("%1 (%2)").arg(word).arg(code);
+}
+
+QString reason(proto::FileFailure failure, uint32_t detail)
+{
+  using proto::FileFailure;
+  switch (failure) {
+  case FileFailure::Disabled:
+    return payload::TransferReasons::Disabled;
+  case FileFailure::Busy:
+    return payload::TransferReasons::Busy;
+  case FileFailure::Rejected:
+    // the code is what the peer answered, and is the reason itself
+    return withCode(payload::TransferReasons::PeerRejected, detail);
+  case FileFailure::Cancelled:
+    return payload::TransferReasons::Cancelled;
+  case FileFailure::PeerCancelled:
+    // the code is the reason the peer gave; zero is the user's own
+    return withCode(payload::TransferReasons::PeerCancelled, detail);
+  case FileFailure::Stalled:
+    return payload::TransferReasons::Stalled;
+  case FileFailure::PeerGone:
+    return payload::TransferReasons::PeerGone;
+  case FileFailure::DigestMismatch:
+    return payload::TransferReasons::Digest;
+  case FileFailure::Disk:
+    return payload::TransferReasons::Disk;
+  case FileFailure::NoResult:
+    return payload::TransferReasons::NoResult;
+  case FileFailure::InvalidData:
+    return payload::TransferReasons::InvalidData;
+  case FileFailure::TooLarge:
+    return payload::TransferReasons::TooLarge;
+  }
+  return payload::TransferReasons::Disk;
+}
+
+QString refusalReason(uint8_t answer, bool asked)
+{
+  if (asked) {
+    return payload::TransferReasons::Ask;
+  }
+  switch (answer) {
+  case proto::AnswerDenied:
+    return payload::TransferReasons::Disabled;
+  case proto::AnswerBusy:
+    return payload::TransferReasons::Busy;
+  case proto::AnswerTooLarge:
+    return payload::TransferReasons::TooLarge;
+  case proto::AnswerNoSpace:
+    return payload::TransferReasons::Disk;
+  }
+  return withCode(payload::TransferReasons::PeerRejected, answer);
+}
+
+} // namespace fileWords
+} // namespace deskflow::server
