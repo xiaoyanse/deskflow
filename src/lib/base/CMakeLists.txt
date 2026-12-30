@@ -14,14 +14,14 @@ endif()
 add_library(base STATIC ${PLATFORM_CODE}
   BaseException.cpp
   BaseException.h
+  CoreThreadCommand.cpp
+  CoreThreadCommand.h
   DirectionTypes.h
   Event.h
   EventQueue.cpp
   EventQueue.h
   EventQueueTimer.h
   EventTypes.h
-  CoreThreadCommand.cpp
-  CoreThreadCommand.h
   FinalAction.h
   FunctionEventJob.cpp
   FunctionEventJob.h
