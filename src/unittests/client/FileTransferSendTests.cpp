@@ -8,6 +8,8 @@
 
 #include "base/Log.h"
 
+#include "deskflow/filetransfer/FileNames.h"
+
 #include <QTest>
 
 #include <cstdint>
@@ -34,6 +36,7 @@ private Q_SLOTS:
   void initTestCase();
 
   void send_offersStreamsAndReportsFinishedWithTheNameOfThePeer();
+  void send_finishedWithADirtyName_tellsTheGuiTheCleanedName();
   void send_declinedByThePeer_isFailedWithTheResultCode();
   void send_cancelledByTheGui_sendsCancelAndReportsCancelled();
   void send_tooLarge_failsBeforeTheOffer();
@@ -79,6 +82,37 @@ void FileTransferSendTests::send_offersStreamsAndReportsFinishedWithTheNameOfThe
   QCOMPARE(rig.stateTexts(), statesOf(QStringLiteral("1 sending"), QStringLiteral("1 finished")));
   QCOMPARE(rig.states.back().name, QStringLiteral("notes (1).txt"));
   QCOMPARE(rig.lastError(), QString());
+}
+
+void FileTransferSendTests::send_finishedWithADirtyName_tellsTheGuiTheCleanedName()
+{
+  ManagerRig rig;
+  rig.connect();
+  rig.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+  rig.proxy.arrive(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
+  rig.proxy.arrive(FileAckMsg{1, 0});
+
+  // The peer ends the transfer with a name of its own that is too long and
+  // holds control characters: the GUI gets what is printable of it, cut to
+  // the length of a name of the wire.
+  const QString dirty = QStringLiteral("a\u0001\u001Fb\u007Fc.txt ") + QString(200, QChar(0x4E2D));
+  rig.proxy.arrive(FileResultMsg{1, TransferResultOk, dirty.toStdString()});
+  const // 8 bytes of the head leave room for 57 characters of 3 bytes: 179 of 180.
+      QString expected = QStringLiteral("abc.txt ") + QString(57, QChar(0x4E2D));
+
+  QCOMPARE(rig.lastState(), TransferStates::Finished);
+  QCOMPARE(rig.states.back().name, expected);
+  QVERIFY(rig.states.back().name.toUtf8().size() <= filetransfer::MaxNameBytes);
+  QCOMPARE(rig.states.back().name.contains(QChar(0x01)), false);
+
+  // Nothing printable is left: the name the request started with stays.
+  ManagerRig plain;
+  plain.connect();
+  plain.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+  plain.proxy.arrive(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
+  plain.proxy.arrive(FileAckMsg{1, 0});
+  plain.proxy.arrive(FileResultMsg{1, TransferResultOk, std::string("\x01\x02")});
+  QCOMPARE(plain.states.back().name, QStringLiteral("notes.txt"));
 }
 
 void FileTransferSendTests::send_declinedByThePeer_isFailedWithTheResultCode()

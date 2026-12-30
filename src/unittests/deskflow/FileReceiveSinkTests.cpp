@@ -7,8 +7,10 @@
 #include "deskflow/filetransfer/FileReceiveSink.h"
 
 #include "../shared/FileDiskTestUtil.h"
+#include "../shared/LogCapture.h"
 #include "FileReceiverTestFakes.h"
 
+#include "arch/Arch.h"
 #include "base/Log.h"
 
 #include <QCryptographicHash>
@@ -28,6 +30,7 @@ using deskflow::filetransfer::AnswerNoSpace;
 using deskflow::filetransfer::FileReceiver;
 using deskflow::filetransfer::FileReceiveSink;
 using deskflow::filetransfer::ReceiverState;
+using deskflow::test::LogCapture;
 using deskflow::test::TestTempDir;
 
 namespace {
@@ -62,6 +65,9 @@ class FileReceiveSinkTests : public QObject
   Q_OBJECT
 
 private Q_SLOTS:
+  // Tests are run in order top to bottom
+  void initTestCase();
+
   void openTemp_createsOnePartFile();
   void write_goesToTheTempFile();
   void renameTemp_landsTheFileUnderThatName();
@@ -71,6 +77,7 @@ private Q_SLOTS:
   void discardTemp_removesTheTempFile();
   void discardTemp_twice_isHarmless();
   void openTemp_missingFolder_failsAndCreatesNothing();
+  void openTemp_missingFolder_logsAWarningWithTheCode();
   void openTemp_fileInsteadOfFolder_fails();
   void openTemp_readOnlyFolder_fails();
   void write_withoutTempFile_fails();
@@ -82,8 +89,15 @@ private Q_SLOTS:
 
 private:
   // ProtocolUtil logs on every read and write and needs the log to exist.
+  // The log goes to the console, which needs the arch layer.
+  Arch m_arch;
   [[maybe_unused]] Log m_log;
 };
+
+void FileReceiveSinkTests::initTestCase()
+{
+  m_arch.init();
+}
 
 void FileReceiveSinkTests::openTemp_createsOnePartFile()
 {
@@ -256,6 +270,24 @@ void FileReceiveSinkTests::openTemp_missingFolder_failsAndCreatesNothing()
   // A missing folder is not created.
   QVERIFY(!QFileInfo::exists(missing));
   QVERIFY(deskflow::test::entries(dir.path()).isEmpty());
+}
+
+void FileReceiveSinkTests::openTemp_missingFolder_logsAWarningWithTheCode()
+{
+  TestTempDir dir{QStringLiteral("FileReceiveSinkTests")};
+  QVERIFY(dir.isValid());
+  FileReceiveSink files(dir.filePath(QStringLiteral("missing")));
+  LogCapture capture(QStringLiteral("receive folder"));
+  Log::getInstance()->insert(&capture);
+
+  QVERIFY(!files.sink().openTemp());
+
+  Log::getInstance()->remove(&capture);
+  // One line for the one failure, and it names the code of the error.
+  QCOMPARE(capture.count(), 1);
+  QVERIFY(!capture.lines().empty());
+  QVERIFY(capture.lines().front().contains(QStringLiteral("(error ")));
+  QVERIFY(capture.lines().front().contains(files.lastError()));
 }
 
 void FileReceiveSinkTests::openTemp_fileInsteadOfFolder_fails()

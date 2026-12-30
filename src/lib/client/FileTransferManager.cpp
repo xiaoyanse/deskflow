@@ -23,6 +23,29 @@ namespace {
 
 using filetransfer::FileFailure;
 constexpr uint64_t noBytes = 0;
+//! kRefusalReportSeconds is how far apart two reports of refused offers of one
+//! connection are at least, while the computer asks before it takes a file.
+constexpr double kRefusalReportSeconds = 1.0;
+
+/**
+ * @brief nameForReport is what the GUI is told of a file name the peer sent:
+ * its printable characters only and no longer than a name of the wire, as the
+ * peer is not trusted to send either.
+ */
+QString nameForReport(const QString &name)
+{
+  QString out;
+  qsizetype bytes = 0;
+  for (const QChar &ch : name) {
+    const auto width = QString(ch).toUtf8().size();
+    if (!ch.isPrint() || bytes + width > filetransfer::MaxNameBytes) {
+      continue;
+    }
+    out += ch;
+    bytes += width;
+  }
+  return out;
+}
 
 } // namespace
 
@@ -81,6 +104,10 @@ void FileTransferManager::unbind()
   setEndpoints(nullptr, nullptr);
   m_connection.reset();
   m_ledger.clear();
+  m_asking = false;
+  m_refusalReportedAt.reset();
+  m_refusalMergedLoggedAt.reset();
+  m_refusalsMerged = 0;
   // The server can no longer be a target.
   requestFileTargets();
 }
@@ -227,6 +254,8 @@ void FileTransferManager::fileOffer(const FileOfferMsg &msg)
   if (m_settings.askBeforeReceive) {
     // Asking first is not built yet, so the offer is refused rather than
     // taken for one that needs no answer. Nothing is written.
+    // The report of the refusal is judged in onOfferRefused by this mark.
+    m_asking = true;
     m_connection->receive().rejectOffer(msg, filetransfer::AnswerDenied);
     return;
   }
@@ -288,6 +317,23 @@ void FileTransferManager::onReceiveFailed(uint32_t id, FileFailure failure, uint
 
 void FileTransferManager::onOfferRefused(uint32_t id, uint8_t answer, const QString &name)
 {
+  if (m_asking) {
+    m_asking = false;
+    // Every offer gets its answer on the wire; the GUI is told once a second at
+    // most, so that a peer that keeps offering cannot flood it. What is not
+    // told is counted, and the count is written to the log once a second at most.
+    const auto now = m_deps.clock();
+    if (m_refusalReportedAt && now - *m_refusalReportedAt < kRefusalReportSeconds) {
+      m_refusalsMerged++;
+      if (!m_refusalMergedLoggedAt || now - *m_refusalMergedLoggedAt >= kRefusalReportSeconds) {
+        LOG_INFO("%u offers refused without a report of their own", m_refusalsMerged);
+        m_refusalMergedLoggedAt = now;
+        m_refusalsMerged = 0;
+      }
+      return;
+    }
+    m_refusalReportedAt = now;
+  }
   const auto slot = m_ledger.fileRefused(id, name);
   // An endpoint that is off denies as an ask-first computer does; the answer
   // alone does not tell them apart.
@@ -305,7 +351,10 @@ void FileTransferManager::onSendProgress(uint32_t id, uint64_t done, uint64_t to
 void FileTransferManager::onSendFinished(uint32_t id, const QString &name)
 {
   if (const auto slot = m_ledger.find(TransferWay::Sending, id)) {
-    m_ledger.rename(slot->guiId, name);
+    // The name is the one the peer sent at the end, for the report only; the
+    // name the request started with stays when nothing printable is left.
+    const auto reported = nameForReport(name);
+    m_ledger.rename(slot->guiId, reported.isEmpty() ? slot->name : reported);
     m_ledger.end(*slot, payload::TransferStates::Finished, QString());
   }
 }

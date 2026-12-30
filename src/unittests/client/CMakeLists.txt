@@ -53,7 +53,6 @@ create_test(
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/client"
 )
 
-
 create_test(
   NAME FileTransferIpcBridgeTests
   DEPENDS client
