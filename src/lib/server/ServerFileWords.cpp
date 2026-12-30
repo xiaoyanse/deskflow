@@ -8,6 +8,11 @@
 
 #include "common/IpcPayload.h"
 
+#include "deskflow/filetransfer/FileMessages.h"
+
+#include <QByteArray>
+#include <QString>
+
 namespace deskflow::server {
 
 namespace proto = ::deskflow::filetransfer;
@@ -82,6 +87,27 @@ QString reason(proto::FileFailure failure, uint32_t detail)
     return payload::TransferReasons::TooLarge;
   }
   return payload::TransferReasons::Disk;
+}
+
+QString displayName(const QString &name)
+{
+  // one unit at a time: a character outside the basic plane is two units
+  QString printable;
+  for (const QChar &unit : name) {
+    if (unit.isPrint()) {
+      printable += unit;
+    }
+  }
+  const QByteArray bytes = printable.toUtf8();
+  if (bytes.size() <= static_cast<qsizetype>(deskflow::filetransfer::MaxFileNameBytes)) {
+    return printable;
+  }
+  // cut before the limit, not inside a multi-byte character
+  qsizetype cut = static_cast<qsizetype>(deskflow::filetransfer::MaxFileNameBytes);
+  while ((static_cast<unsigned char>(bytes.at(cut)) & 0xc0) == 0x80) {
+    --cut;
+  }
+  return QString::fromUtf8(bytes.left(cut));
 }
 
 QString refusalReason(uint8_t answer, bool asked)

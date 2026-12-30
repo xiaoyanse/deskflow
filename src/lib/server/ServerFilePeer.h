@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <utility>
 
 namespace deskflow::server {
 
@@ -87,6 +88,20 @@ public:
     m_askRefused = wireId;
   }
 
+  /// @name offers refused by policy
+  /// A peer that keeps offering while this computer refuses by policy gets
+  /// every offer answered, but the GUI is told at most once in
+  /// kPolicyRefusalReportSeconds: a report per offer would flood it and spend
+  /// its numbers for nothing.
+  //@{
+  /// notePolicyRefusal counts an offer refused at \p now and tells whether
+  /// this one is to be reported.
+  bool notePolicyRefusal(double now);
+  /// takePolicyRefusals is how many were counted since the last report, and
+  /// counts from zero again.
+  uint32_t takePolicyRefusals();
+  //@}
+
   /// @name what the router hands over
   //@{
   void takeOffer(const proto::FileOfferMsg &msg);
@@ -119,8 +134,28 @@ private:
   std::unique_ptr<proto::FileReceiveEndpoint> m_receive;
   std::unique_ptr<proto::FileSendEndpoint> m_send;
   uint32_t m_askRefused = 0;
+  uint32_t m_policyRefusals = 0;
+  double m_policyRefusalAt = 0.0;
+  bool m_policyReported = false;
   bool m_closed = false;
 };
+
+inline bool ServerFilePeer::notePolicyRefusal(double now)
+{
+  ++m_policyRefusals;
+  // the first refusal is news, whatever the clock says
+  const bool due = !m_policyReported || now - m_policyRefusalAt >= kPolicyRefusalReportSeconds;
+  if (due) {
+    m_policyReported = true;
+    m_policyRefusalAt = now;
+  }
+  return due;
+}
+
+inline uint32_t ServerFilePeer::takePolicyRefusals()
+{
+  return std::exchange(m_policyRefusals, 0);
+}
 
 inline void ServerFilePeer::reportProgress(bool sending, uint32_t wireId, uint64_t done, uint64_t total) const
 {

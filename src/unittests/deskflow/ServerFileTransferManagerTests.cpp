@@ -58,6 +58,8 @@ private Q_SLOTS:
   void switchPause_isAppliedAndReleased();
   void guiNumbers_doNotClashAcrossPeersAndCancelReachesTheRightEnd();
   void settingsTurnedOff_refuseAgain();
+  void floodOfOffersRefusedByPolicy_isReportedOnceASecond();
+  void peerGivenName_isShownWithoutControlBytes();
 
 private:
   // One per test program: the code under test logs through it.
@@ -373,6 +375,19 @@ void ServerFileTransferManagerTests::switchPause_isAppliedAndReleased()
   world.manager->setSwitchPause(30);
   world.manager->peerMessages(&world.b)->switchPause(SwitchPauseMsg{0});
   QVERIFY(world.manager->switchPauseState().paused);
+
+  // while the GUI holds the pause, a peer can neither shorten it, release it,
+  // nor replace it with a lease of its own
+  const auto pausesSoFar = world.pauses.size();
+  world.manager->peerMessages(&world.b)->switchPause(SwitchPauseMsg{5});
+  world.manager->peerMessages(&world.b)->switchPause(SwitchPauseMsg{600});
+  world.manager->peerMessages(&world.b)->switchPause(SwitchPauseMsg{0});
+  QCOMPARE(world.pauses.size(), pausesSoFar);
+  QVERIFY(world.manager->switchPauseState().paused);
+  QVERIFY(world.manager->switchPauseState().secondsLeft > 25);
+  // and a peer that leaves does not end it either
+  world.manager->removePeer(&world.b);
+  QVERIFY(world.manager->switchPauseState().paused);
   world.now += 31.0;
   world.manager->tick();
   QVERIFY(!world.manager->switchPauseState().paused);
@@ -406,6 +421,76 @@ void ServerFileTransferManagerTests::guiNumbers_doNotClashAcrossPeersAndCancelRe
   world.manager->cancel(999);
   world.manager->cancel(1);
   QCOMPARE(world.portA->sink.count(), size_t(3));
+}
+
+void ServerFileTransferManagerTests::floodOfOffersRefusedByPolicy_isReportedOnceASecond()
+{
+  ManagerWorld world;
+  // the feature is off, as it is by default: every offer is refused
+  world.portA = world.connect(&world.a, QString("alpha"));
+  auto &messages = *world.manager->peerMessages(&world.a);
+
+  for (uint32_t id = 1; id <= 100; ++id) {
+    messages.fileOffer(offerOf(id, Body.size()));
+  }
+
+  // every offer got its refusal on the wire
+  QCOMPARE(world.portA->sink.count(), size_t(100));
+  for (size_t i = 0; i < 100; ++i) {
+    QCOMPARE((world.portA->sink.at<FileAcceptMsg>(i).result), static_cast<uint8_t>(AnswerDenied));
+  }
+  // the GUI heard of it once, under one number
+  QCOMPARE(world.gui, (std::vector<std::string>{"1 failed 0 0 disabled notes.txt"}));
+
+  // a second later the next refusal is news again
+  world.now += 2.0;
+  messages.fileOffer(offerOf(101, Body.size()));
+  QCOMPARE(world.gui.size(), size_t(2));
+
+  // two numbers were spent in all: the next transfer takes the third
+  world.enable();
+  world.files[Path] = Body;
+  QVERIFY(world.manager->sendFile(QString("alpha"), Path));
+  QCOMPARE(world.gui.back(), std::string("3 sending 0 5"));
+
+  // the same holds when this computer asks first
+  world.enable(filetransfer::kMaxSizeMbDefault, true);
+  world.portB = world.connect(&world.b, QString("beta"));
+  auto &beta = *world.manager->peerMessages(&world.b);
+  beta.fileOffer(offerOf(1, Body.size()));
+  beta.fileOffer(offerOf(2, Body.size()));
+  beta.fileOffer(offerOf(3, Body.size()));
+  QCOMPARE(world.portB->sink.count(), size_t(3));
+  QCOMPARE(world.gui.back(), std::string("4 failed 0 0 ask notes.txt"));
+  QCOMPARE(world.gui.size(), size_t(4));
+}
+
+void ServerFileTransferManagerTests::peerGivenName_isShownWithoutControlBytes()
+{
+  ManagerWorld world;
+  world.enable();
+  world.files[Path] = Body;
+  world.portA = world.connect(&world.a, QString("alpha"));
+  auto &messages = *world.manager->peerMessages(&world.a);
+
+  QVERIFY(world.manager->sendFile(QString("alpha"), Path));
+  // the name the peer reports is its own text: a newline and a terminal
+  // escape in it could fake a log line, and it may be far too long
+  std::string name = "good\n\x1b[31m.txt";
+  name.append(400, 'x');
+  messages.fileAccept(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
+  messages.fileAck(FileAckMsg{1, 0});
+  messages.fileResult(FileResultMsg{1, TransferResultOk, name});
+
+  const std::string line = world.gui.back();
+  QVERIFY(line.rfind("1 finished 5 5 ", 0) == 0);
+  const std::string shown = line.substr(std::string("1 finished 5 5 ").size());
+  QVERIFY(shown.rfind("good[31m.txt", 0) == 0);
+  QVERIFY(shown.find('\n') == std::string::npos);
+  QVERIFY(shown.find('\x1b') == std::string::npos);
+  QVERIFY(QString::fromStdString(shown).toUtf8().size() <= 255);
+  // the file offered keeps its own name
+  QCOMPARE(world.portA->sink.at<FileOfferMsg>(0).fileName, std::string("demo.txt"));
 }
 
 void ServerFileTransferManagerTests::settingsTurnedOff_refuseAgain()

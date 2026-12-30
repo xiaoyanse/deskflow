@@ -13,6 +13,7 @@
 #include "server/ServerFileTransferManager.h"
 
 #include "base/Log.h"
+#include "server/ServerFilePeer.h"
 #include "server/ServerFileWords.h"
 
 #include <QString>
@@ -42,8 +43,11 @@ void ServerFileTransferManager::reportFinished(const void *key, bool sending, ui
   }
   uint64_t total = 0;
   const auto id = track(key, sending, wireId, true, 0, &total);
-  tell(id, sending ? fileWords::finished() : fileWords::received(), total, total, QString(), finalName);
-  LOG_INFO("file \"%s\" %s", finalName.toStdString().c_str(), sending ? "sent" : "received");
+  // the name of a landed file is one this computer chose; the name the peer
+  // reports for a file sent to it is the peer's own text, shown as such
+  const QString shown = sending ? fileWords::displayName(finalName) : finalName;
+  tell(id, sending ? fileWords::finished() : fileWords::received(), total, total, QString(), shown);
+  LOG_INFO("file \"%s\" %s", shown.toStdString().c_str(), sending ? "sent" : "received");
 }
 
 void ServerFileTransferManager::reportCancelled(const void *key, bool sending, uint32_t wireId)
@@ -69,15 +73,25 @@ void ServerFileTransferManager::reportFailed(
 }
 
 void ServerFileTransferManager::reportRefused(
-    const void *, uint32_t wireId, uint8_t answer, const QString &name, bool asked
+    const void *key, uint32_t wireId, uint8_t answer, const QString &name, bool asked
 )
 {
   if (m_closing) {
     return;
   }
+  const QString shown = fileWords::displayName(name);
+  if (asked || answer == proto::AnswerDenied) {
+    // refused by policy, which holds until the user changes it: a peer that
+    // keeps offering is answered every time, but reported once in a while
+    auto *found = peer(key);
+    if (found == nullptr || !found->notePolicyRefusal(m_env.clock())) {
+      return;
+    }
+    LOG_INFO("offers of a peer refused by policy since the last report: %u", found->takePolicyRefusals());
+  }
   // an offer that was refused is whole in one report: it gets its own number
   const auto id = m_nextId++;
-  tell(id, fileWords::failed(), 0, 0, fileWords::refusalReason(answer, asked), name);
+  tell(id, fileWords::failed(), 0, 0, fileWords::refusalReason(answer, asked), shown);
 }
 
 void ServerFileTransferManager::failAtOnce(const QString &reason)

@@ -106,6 +106,11 @@ struct ServerFileEnvironment
   GuiReports gui;
 };
 
+class ServerFilePeer;
+
+//! How often one peer's offers refused by policy are reported to the GUI.
+constexpr double kPolicyRefusalReportSeconds = 1.0;
+
 /**
  * @brief ServerFileTransferManager runs file transfer on the primary: it owns
  * the endpoints of every peer that speaks 1.10, answers the target list, sends

@@ -249,8 +249,13 @@ void ServerFileTransferManager::setSwitchPause(int seconds)
 
 void ServerFileTransferManager::applyPeerPause(const void *key, uint16_t leaseSeconds)
 {
+  // the pause the GUI asked for is its own: a peer can neither shorten it,
+  // release it, nor put a lease of its own in its place
+  if (m_pauseOwner == kPauseGui) {
+    return;
+  }
   if (leaseSeconds == 0) {
-    // a peer ends its own pause, not the one the GUI asked for
+    // a peer ends its own pause
     if (m_pauseOwner == kPausePeer && m_pausePeer == key) {
       releaseSwitchPause();
     }

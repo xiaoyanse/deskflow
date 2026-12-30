@@ -37,6 +37,11 @@ QString cancelled();
 /// reason is the word for why a transfer of this computer ended without
 /// landing. A protocol code the peer sent is added in brackets.
 QString reason(proto::FileFailure failure, uint32_t detail);
+/// displayName is \p name as the peer gave it, made fit for a log line and
+/// for the GUI: only printable text is kept, cut to the length limit of a
+/// name. The name of a file of this computer is not passed through it.
+QString displayName(const QString &name);
+
 /// refusalReason is the word for why an offer of the peer was not accepted;
 /// \p asked tells that the ask policy of this computer refused it.
 QString refusalReason(uint8_t answer, bool asked);
