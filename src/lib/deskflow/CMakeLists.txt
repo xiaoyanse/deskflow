@@ -59,6 +59,8 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   filetransfer/FileSendEndpoint.h
   filetransfer/FileWorkerSendEngine.cpp
   filetransfer/FileWorkerSendEngine.h
+  filetransfer/FileEventQueueSendEngine.cpp
+  filetransfer/FileEventQueueSendEngine.h
   filetransfer/FileReceiveEndpoint.cpp
   filetransfer/FileReceiveEndpoint.h
   filetransfer/FileReadSource.cpp

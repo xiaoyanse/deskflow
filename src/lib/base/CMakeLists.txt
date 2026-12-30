@@ -20,6 +20,8 @@ add_library(base STATIC ${PLATFORM_CODE}
   EventQueue.h
   EventQueueTimer.h
   EventTypes.h
+  CoreThreadCommand.cpp
+  CoreThreadCommand.h
   FinalAction.h
   FunctionEventJob.cpp
   FunctionEventJob.h

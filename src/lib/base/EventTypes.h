@@ -252,6 +252,12 @@ enum class EventTypes : uint32_t
 
   /// Stop libei
   EISessionClosed,
+
+  /** Hands a callable to the object that handles this event type with the
+      target of the event, on the thread of the event queue. The event data is
+      a pointer to CoreThreadCommand.
+  */
+  CoreThreadCommand,
 };
 
 //! Local cursor entering the jump zone of an edge

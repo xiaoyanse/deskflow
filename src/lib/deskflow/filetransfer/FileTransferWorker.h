@@ -56,6 +56,13 @@ inline double steadyNow()
  *
  * A source that has nothing to give is asked again on every tick, so a slow
  * source needs no pump from the caller. The tick also checks the stall timeout.
+ *
+ * The object that holds the timer lives on the worker thread and is deleted
+ * there, inside the event loop of that thread, when this object goes away: an
+ * object with a running timer must be destroyed by its own thread. The
+ * destructor waits for the thread to end; it returns once the work the thread
+ * was doing, such as a read, has finished. An owner that must not wait, as
+ * the core thread, calls retire() instead and lets go of the object.
  */
 class FileTransferWorker : public QObject
 {
@@ -66,6 +73,19 @@ public:
   FileTransferWorker(const FileTransferWorker &) = delete;
   FileTransferWorker &operator=(const FileTransferWorker &) = delete;
   ~FileTransferWorker() override;
+
+  /**
+   * @brief retire hands this object over to its own thread and returns at
+   * once, whether or not the thread is inside a read.
+   *
+   * The signals of this object are cut off first, so nothing it still says
+   * reaches anybody. Once the work the thread is doing has finished, it
+   * deletes the object with the timer on its own thread and ends; the thread
+   * of the application then deletes this object. This object must have been
+   * made on the heap: after retire() its caller no longer owns it and must
+   * neither use nor delete it.
+   */
+  void retire();
 
   /// @name Inputs
   /// Called on the thread of this object. None of them answers: an offer that

@@ -16,6 +16,19 @@ add_library(client STATIC
   ServerProxy1_9.h
   ServerProxy1_10.cpp
   ServerProxy1_10.h
+  FileTransferConnection.h
+  FileTransferCoreBinding.cpp
+  FileTransferCoreBinding.h
+  FileTransferIpcBridge.cpp
+  FileTransferIpcBridge.h
+  FileTransferLedger.cpp
+  FileTransferLedger.h
+  FileTransferManager.cpp
+  FileTransferManager.h
+  FileTransferProductDeps.cpp
+  FileTransferProductDeps.h
+  FileTransferReporter.cpp
+  FileTransferReporter.h
   UpstreamInput.cpp
   UpstreamInput.h
 )

@@ -12,12 +12,14 @@
 #include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "client/Client.h"
+#include "client/FileTransferCoreBinding.h"
 #include "common/ExitCodes.h"
 #include "common/PlatformInfo.h"
 #include "common/Settings.h"
 #include "deskflow/Computer.h"
 #include "deskflow/DisplayException.h"
 #include "deskflow/ipc/CoreIpc.h"
+#include "deskflow/ipc/CoreIpcServer.h"
 #include "net/NetworkAddress.h"
 #include "net/SocketException.h"
 #include "net/SocketMultiplexer.h"
@@ -46,6 +48,11 @@
 ClientApp::ClientApp(IEventQueue *events, const QString &processName) : App(events, processName)
 {
   // do nothing
+}
+
+ClientApp::~ClientApp()
+{
+  // do nothing; the destructor is here for the incomplete type of m_fileTransfer
 }
 
 void ClientApp::parseArgs()
@@ -253,7 +260,16 @@ Client *ClientApp::openClient(const std::string &name, const NetworkAddress &add
     throw ba;
   }
 
+  // The client is complete here, so its proxy can be bound when it is built.
+  wireFileTransfer(*client);
+
   return client;
+}
+
+void ClientApp::wireFileTransfer(Client &client)
+{
+  m_fileTransfer =
+      deskflow::client::attachFileTransfer(*getEvents(), deskflow::core::ipc::CoreIpcServer::instance(), client);
 }
 
 void ClientApp::closeClient(Client *client)
@@ -267,7 +283,9 @@ void ClientApp::closeClient(Client *client)
   getEvents()->removeHandler(ClientConnectionFailed, target);
   getEvents()->removeHandler(ClientConnectionRefused, target);
   getEvents()->removeHandler(ClientDisconnected, target);
+  // The client lets go of its proxy when it goes away, so the binding outlives it.
   delete client;
+  m_fileTransfer.reset();
 }
 
 bool ClientApp::startClient()

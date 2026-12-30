@@ -1,0 +1,346 @@
+/*
+ * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-exception
+ */
+
+#include "client/FileTransferManager.h"
+
+#include "base/Log.h"
+#include "client/FileTransferReporter.h"
+#include "deskflow/filetransfer/FileNames.h"
+
+#include <QStringList>
+
+#include <algorithm>
+
+#include <cstdint>
+#include <utility>
+
+namespace deskflow::client {
+
+namespace {
+
+using filetransfer::FileFailure;
+constexpr uint64_t noBytes = 0;
+
+} // namespace
+
+FileTransferManager::FileTransferManager(ManagerDeps deps, ManagerReports reports)
+    : m_deps(std::move(deps)),
+      m_reports(reports),
+      m_ledger(std::move(reports))
+{
+}
+
+FileTransferManager::~FileTransferManager()
+{
+  // Nothing of the manager itself is told from here on; a connection that is
+  // still bound is detached.
+  m_reports = ManagerReports();
+  unbind();
+}
+
+void FileTransferManager::bindConnection(
+    std::unique_ptr<FileMessageSink> out, FileTransferConnection::SetMessages setMessages,
+    FileTransferConnection::SetEnabled setEnabled, FileTransferConnection::SendPause sendPause
+)
+{
+  unbind();
+  m_connection = std::make_unique<FileTransferConnection>(
+      std::move(out), std::move(setMessages), std::move(setEnabled), std::move(sendPause), m_deps.engineFactory,
+      m_deps.clock
+  );
+  installReports();
+  // The router hands what the proxy parsed to the endpoints of this connection.
+  setEndpoints(&m_connection->receive(), &m_connection->send());
+  m_connection->setMessages(this);
+  // The gate of the proxy is open from here on: with it closed the proxy
+  // drops what it parsed, and an offer would get no answer at all. The
+  // endpoints answer by the settings, which are off until they arrive.
+  m_connection->setEnabled(true);
+  applyToConnection();
+  requestFileTargets();
+}
+
+void FileTransferManager::unbind()
+{
+  if (!m_connection) {
+    return;
+  }
+
+  // The proxy must not hand anything more over while the endpoints go; its
+  // gate closes for good, as the proxy is about to go away.
+  m_connection->setMessages(nullptr);
+  m_connection->setEnabled(false);
+  // abort tells the GUI about a transfer that ran, and sends nothing.
+  m_connection->receive().abort();
+  m_connection->send().abort();
+  m_connection->receive().setReports({});
+  m_connection->send().setReports({});
+  setEndpoints(nullptr, nullptr);
+  m_connection.reset();
+  m_ledger.clear();
+  // The server can no longer be a target.
+  requestFileTargets();
+}
+
+void FileTransferManager::applySettings(const filetransfer::FileSettings &settings)
+{
+  const bool wasEnabled = m_settings.enabled;
+  m_settings = settings;
+  if (m_connection) {
+    applyToConnection();
+  }
+  if (wasEnabled != settings.enabled) {
+    requestFileTargets();
+  }
+}
+
+void FileTransferManager::applyToConnection()
+{
+  const auto limit = filetransfer::maxBytesOfMb(m_settings.maxSizeMb);
+  auto &receive = m_connection->receive();
+  auto &send = m_connection->send();
+
+  // The limit comes first, so that nothing is judged by the default.
+  receive.setMaxSizeBytes(limit);
+  send.setMaxSizeBytes(limit);
+  if (m_deps.sinkFactory) {
+    receive.setSinkFactory(m_deps.sinkFactory(m_settings.receiveDir));
+  }
+  // Turning the endpoints off ends what runs; the reports that follow say why.
+  m_switchingOff = !m_settings.enabled;
+  receive.setEnabled(m_settings.enabled);
+  send.setEnabled(m_settings.enabled);
+  m_switchingOff = false;
+}
+
+void FileTransferManager::installReports()
+{
+  filetransfer::ReceiveReports receive;
+  receive.progress = [this](uint32_t id, uint64_t done, uint64_t total) { onReceiveProgress(id, done, total); };
+  receive.finished = [this](uint32_t id, const QString &name) { onReceiveFinished(id, name); };
+  receive.cancelled = [this](uint32_t id) { onReceiveCancelled(id); };
+  receive.failed = [this](uint32_t id, FileFailure failure, uint32_t detail) { onReceiveFailed(id, failure, detail); };
+  receive.offerRefused = [this](uint32_t id, uint8_t answer, const QString &name) { onOfferRefused(id, answer, name); };
+  m_connection->receive().setReports(std::move(receive));
+
+  filetransfer::SendReports send;
+  send.progress = [this](uint32_t id, uint64_t done, uint64_t total) { onSendProgress(id, done, total); };
+  send.finished = [this](uint32_t id, const QString &name) { onSendFinished(id, name); };
+  send.cancelled = [this](uint32_t id) { onSendCancelled(id); };
+  send.failed = [this](uint32_t id, FileFailure failure, uint32_t detail) { onSendFailed(id, failure, detail); };
+  m_connection->send().setReports(std::move(send));
+}
+
+void FileTransferManager::setEngineFactory(filetransfer::SendEngineFactory engineFactory)
+{
+  m_deps.engineFactory = std::move(engineFactory);
+  if (m_connection) {
+    m_connection->send().setEngineFactory(m_deps.engineFactory);
+  }
+}
+
+void FileTransferManager::setPeerName(const QString &name)
+{
+  m_peerName = name;
+}
+
+void FileTransferManager::requestFileTargets()
+{
+  // The server is the only target, and only while it can be reached.
+  QStringList targets;
+  if (m_settings.enabled && m_connection && !m_peerName.isEmpty()) {
+    targets.append(m_peerName);
+  }
+  if (m_reports.targets) {
+    m_reports.targets(targets);
+  }
+}
+
+void FileTransferManager::sendFile(const QString &path)
+{
+  const auto name = filetransfer::baseName(path);
+  if (!m_connection) {
+    m_ledger.fileFresh(name, payload::TransferReasons::NoTarget);
+    return;
+  }
+
+  // A file that cannot be read is known here, before anything is offered.
+  auto file = m_deps.opener(path);
+  if (!file.open) {
+    LOG_DEBUG("file could not be read: %s", file.error.toStdString().c_str());
+    m_ledger.fileFresh(name, payload::TransferReasons::Disk);
+    return;
+  }
+
+  // The endpoint reports a request that cannot start with the id 0, so the
+  // id of the GUI is reserved before the call and a report takes it.
+  m_ledger.reserve(name, file.size);
+  const bool started = m_connection->send().sendFile(name, file.size, std::move(file.source));
+  if (started) {
+    m_ledger.fileSent(m_connection->send().transferId());
+  } else if (m_ledger.hasReservation()) {
+    m_ledger.fileUnstarted(failureReason(FileFailure::Disk, 0));
+  }
+}
+
+void FileTransferManager::cancel(quint32 guiId)
+{
+  const auto slot = m_ledger.find(guiId);
+  if (!slot) {
+    LOG_DEBUG("file transfer %u is not running, cancel ignored", guiId);
+    return;
+  }
+  if (slot->way == TransferWay::Sending) {
+    m_connection->send().cancel();
+  } else {
+    m_connection->receive().cancel();
+  }
+}
+
+void FileTransferManager::setSwitchPause(int seconds)
+{
+  if (m_connection) {
+    // The wire takes an unsigned count; a pause past what the core grants is cut.
+    const auto bounded = std::clamp(seconds, 0, payload::MaxPauseSeconds);
+    m_connection->sendPause(static_cast<uint16_t>(bounded));
+  } else {
+    LOG_DEBUG("switch pause of %d seconds not sent: not connected", seconds);
+  }
+}
+
+void FileTransferManager::tick()
+{
+  if (m_connection) {
+    m_connection->receive().tick();
+    m_connection->send().tick();
+  }
+}
+
+void FileTransferManager::fileOffer(const FileOfferMsg &msg)
+{
+  if (!m_connection) {
+    return;
+  }
+  if (m_settings.askBeforeReceive) {
+    // Asking first is not built yet, so the offer is refused rather than
+    // taken for one that needs no answer. Nothing is written.
+    m_connection->receive().rejectOffer(msg, filetransfer::AnswerDenied);
+    return;
+  }
+  filetransfer::FileMessageRouter<ServerProxyFileMessages>::fileOffer(msg);
+  // An offer that was taken is known to the GUI from here on, by name, so
+  // that the reports while it runs can tell which file they are about.
+  const auto &receive = m_connection->receive();
+  if (receive.isReceiving()) {
+    m_ledger.fileReceived(msg.transferId, QString::fromStdString(msg.fileName), receive.totalBytes());
+  }
+}
+
+void FileTransferManager::fileQuery(const FileQueryMsg &)
+{
+  LOG_DEBUG("file list request from the server ignored");
+}
+
+void FileTransferManager::fileList(const FileListMsg &)
+{
+  LOG_DEBUG("file list from the server ignored");
+}
+
+void FileTransferManager::switchPause(const SwitchPauseMsg &msg)
+{
+  LOG_DEBUG("switch pause of %u seconds from the server ignored", msg.leaseSeconds);
+}
+
+void FileTransferManager::onReceiveProgress(uint32_t id, uint64_t done, uint64_t total)
+{
+  if (const auto slot = m_ledger.fileReceived(id, QString(), total)) {
+    m_ledger.progress(*slot, done);
+  }
+}
+
+void FileTransferManager::onReceiveFinished(uint32_t id, const QString &name)
+{
+  // The whole file arrived, whatever the size field of the slot knew.
+  const auto total = m_connection->receive().totalBytes();
+  if (const auto slot = m_ledger.fileReceived(id, name, total != 0 ? total : noBytes)) {
+    m_ledger.rename(slot->guiId, name);
+    m_ledger.end(*slot, payload::TransferStates::Received, QString());
+  }
+}
+
+void FileTransferManager::onReceiveCancelled(uint32_t id)
+{
+  // A transfer can end before it reported any progress, so it is filed here.
+  if (const auto slot = m_ledger.fileReceived(id, QString(), noBytes)) {
+    m_ledger.end(*slot, payload::TransferStates::Cancelled, cancelReason());
+  }
+}
+
+void FileTransferManager::onReceiveFailed(uint32_t id, FileFailure failure, uint32_t detail)
+{
+  if (const auto slot = m_ledger.fileReceived(id, QString(), noBytes)) {
+    m_ledger.end(*slot, payload::TransferStates::Failed, failureReason(failure, detail));
+  }
+}
+
+void FileTransferManager::onOfferRefused(uint32_t id, uint8_t answer, const QString &name)
+{
+  const auto slot = m_ledger.fileRefused(id, name);
+  // An endpoint that is off denies as an ask-first computer does; the answer
+  // alone does not tell them apart.
+  const bool off = answer == filetransfer::AnswerDenied && !m_settings.enabled;
+  m_ledger.end(slot, payload::TransferStates::Failed, off ? payload::TransferReasons::Disabled : refusalReason(answer));
+}
+
+void FileTransferManager::onSendProgress(uint32_t id, uint64_t done, uint64_t total)
+{
+  if (const auto slot = m_ledger.find(TransferWay::Sending, id)) {
+    m_ledger.progress(*slot, done);
+  }
+}
+
+void FileTransferManager::onSendFinished(uint32_t id, const QString &name)
+{
+  if (const auto slot = m_ledger.find(TransferWay::Sending, id)) {
+    m_ledger.rename(slot->guiId, name);
+    m_ledger.end(*slot, payload::TransferStates::Finished, QString());
+  }
+}
+
+void FileTransferManager::onSendCancelled(uint32_t id)
+{
+  if (const auto slot = m_ledger.find(TransferWay::Sending, id)) {
+    m_ledger.end(*slot, payload::TransferStates::Cancelled, cancelReason());
+  }
+}
+
+void FileTransferManager::onSendFailed(uint32_t id, FileFailure failure, uint32_t detail)
+{
+  // A report inside sendFile, before the transfer was filed: the id 0 of a
+  // request that could not start, or the id of one whose engine was not made.
+  auto slot = m_ledger.find(TransferWay::Sending, id);
+  if (!slot) {
+    if (!m_ledger.hasReservation()) {
+      return;
+    }
+    if (id == 0) {
+      m_ledger.fileUnstarted(failureReason(failure, detail));
+      return;
+    }
+    slot = m_ledger.fileSent(id);
+  }
+  if (slot) {
+    m_ledger.end(*slot, payload::TransferStates::Failed, failureReason(failure, detail));
+  }
+}
+
+QString FileTransferManager::cancelReason() const
+{
+  // A cancel of this computer has no reason, unless the settings ended the transfer.
+  return m_switchingOff ? payload::TransferReasons::Disabled : QString();
+}
+
+} // namespace deskflow::client

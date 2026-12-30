@@ -1,0 +1,218 @@
+/*
+ * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-exception
+ */
+
+#include "FileTransferManagerFixture.h"
+
+#include "base/Log.h"
+
+#include <QTest>
+
+#include <cstdint>
+#include <string>
+
+namespace deskflow::test {
+
+namespace {
+
+using client::failureReason;
+using filetransfer::AnswerAccept;
+using filetransfer::AnswerDenied;
+using filetransfer::CancelReason;
+using filetransfer::DefaultCredit;
+using filetransfer::TransferResultOk;
+
+} // namespace
+
+class FileTransferSendTests : public QObject
+{
+  Q_OBJECT
+
+private Q_SLOTS:
+  void initTestCase();
+
+  void send_offersStreamsAndReportsFinishedWithTheNameOfThePeer();
+  void send_declinedByThePeer_isFailedWithTheResultCode();
+  void send_cancelledByTheGui_sendsCancelAndReportsCancelled();
+  void send_tooLarge_failsBeforeTheOffer();
+  void send_whileOneRuns_isRefusedBusy();
+  void send_unreadableFile_failsBeforeTheOffer();
+  void send_withoutAConnection_isFailedAtOnce();
+  void send_withoutResultInTime_isFailedOnTick();
+  void receivedFile_andSentFile_doNotShareAnId();
+
+private:
+  // One per test program: the code under test logs through it.
+  [[maybe_unused]] Log m_log;
+};
+
+void FileTransferSendTests::initTestCase()
+{
+}
+
+void FileTransferSendTests::send_offersStreamsAndReportsFinishedWithTheNameOfThePeer()
+{
+  ManagerRig rig;
+  rig.connect();
+
+  rig.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+  QCOMPARE(rig.proxy.codes(), std::string("FTOF"));
+  const auto offer = rig.proxy.at<FileOfferMsg>(0);
+  QCOMPARE(offer.transferId, 1u);
+  QCOMPARE(filetransfer::joinFileSize(offer.sizeHigh, offer.sizeLow), uint64_t(Body.size()));
+  QCOMPARE(offer.fileName, std::string("notes.txt"));
+  QVERIFY(rig.states.empty());
+
+  rig.proxy.arrive(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
+  QCOMPARE(rig.proxy.codes(), std::string("FTOF FTCH FTEN"));
+  QVERIFY(rig.proxy.at<FileDataEndMsg>(2).digest == digestBytesOf(Body));
+  QVERIFY(rig.states.empty());
+
+  rig.proxy.arrive(FileAckMsg{1, 0});
+  QCOMPARE(rig.stateTexts(), statesOf(QStringLiteral("1 sending")));
+  QCOMPARE(rig.states.back().transferred, qint64(5));
+  QCOMPARE(rig.states.back().size, qint64(5));
+
+  rig.proxy.arrive(FileResultMsg{1, TransferResultOk, "notes (1).txt"});
+  QCOMPARE(rig.stateTexts(), statesOf(QStringLiteral("1 sending"), QStringLiteral("1 finished")));
+  QCOMPARE(rig.states.back().name, QStringLiteral("notes (1).txt"));
+  QCOMPARE(rig.lastError(), QString());
+}
+
+void FileTransferSendTests::send_declinedByThePeer_isFailedWithTheResultCode()
+{
+  ManagerRig rig;
+  rig.connect();
+  rig.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+
+  rig.proxy.arrive(FileAcceptMsg{1, AnswerDenied, 0});
+
+  QCOMPARE(rig.proxy.codes(), std::string("FTOF"));
+  QCOMPARE(rig.stateTexts(), statesOf(QStringLiteral("1 failed")));
+  QCOMPARE(rig.lastError(), QStringLiteral("peer-rejected (2)"));
+}
+
+void FileTransferSendTests::send_cancelledByTheGui_sendsCancelAndReportsCancelled()
+{
+  ManagerRig rig;
+  rig.connect();
+  rig.manager.sendFile(QStringLiteral("C:/tmp/long.bin"));
+  // One chunk of credit: the first chunk is out, the rest waits for an ack.
+  rig.proxy.arrive(FileAcceptMsg{1, AnswerAccept, 1});
+  QCOMPARE(rig.proxy.codes(), std::string("FTOF FTCH"));
+
+  rig.manager.cancel(1);
+
+  QCOMPARE(rig.proxy.codes(), std::string("FTOF FTCH FTCL"));
+  const auto cancel = rig.proxy.at<FileCancelMsg>(2);
+  QCOMPARE(cancel.transferId, 1u);
+  QCOMPARE(cancel.reason, static_cast<uint8_t>(CancelReason::User));
+  QCOMPARE(rig.lastState(), TransferStates::Cancelled);
+  // The cancel keeps the count of the last report instead of dropping to zero.
+  QCOMPARE(rig.states.back().transferred, rig.states.front().transferred);
+
+  // The transfer is over: a second cancel has nothing to stop.
+  rig.manager.cancel(1);
+  QCOMPARE(rig.proxy.count(), static_cast<size_t>(3));
+  QCOMPARE(rig.states.size(), static_cast<size_t>(1));
+}
+
+void FileTransferSendTests::send_tooLarge_failsBeforeTheOffer()
+{
+  ManagerRig rig;
+  auto settings = enabledSettings();
+  settings.maxSizeMb = filetransfer::kMaxSizeMbMin;
+  rig.manager.bind(rig.proxy);
+  rig.manager.applySettings(settings);
+  const std::string tooBig(filetransfer::maxBytesOfMb(settings.maxSizeMb) + 1, 'x');
+  rig.disk["C:/tmp/big.bin"] = tooBig;
+
+  rig.manager.sendFile(QStringLiteral("C:/tmp/big.bin"));
+
+  QCOMPARE(rig.proxy.count(), static_cast<size_t>(0));
+  QCOMPARE(rig.lastState(), TransferStates::Failed);
+  QCOMPARE(rig.lastError(), TransferReasons::TooLarge);
+}
+
+void FileTransferSendTests::send_whileOneRuns_isRefusedBusy()
+{
+  ManagerRig rig;
+  rig.connect();
+  rig.manager.sendFile(QStringLiteral("C:/tmp/long.bin"));
+  rig.proxy.arrive(FileAcceptMsg{1, AnswerAccept, 1});
+
+  rig.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+
+  QCOMPARE(rig.proxy.codes(), std::string("FTOF FTCH"));
+  QCOMPARE(rig.stateTexts().back(), QStringLiteral("2 failed"));
+  QCOMPARE(rig.lastError(), TransferReasons::Busy);
+}
+
+void FileTransferSendTests::send_unreadableFile_failsBeforeTheOffer()
+{
+  ManagerRig rig;
+  rig.connect();
+
+  rig.manager.sendFile(QStringLiteral("C:/tmp/missing.txt"));
+
+  QCOMPARE(rig.proxy.count(), static_cast<size_t>(0));
+  QCOMPARE(rig.stateTexts(), statesOf(QStringLiteral("1 failed")));
+  QCOMPARE(rig.lastError(), TransferReasons::Disk);
+  QCOMPARE(rig.states.back().name, QStringLiteral("missing.txt"));
+}
+
+void FileTransferSendTests::send_withoutAConnection_isFailedAtOnce()
+{
+  ManagerRig rig;
+
+  rig.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+
+  QVERIFY(!rig.manager.isBound());
+  QCOMPARE(rig.stateTexts(), statesOf(QStringLiteral("1 failed")));
+  QCOMPARE(rig.lastError(), TransferReasons::NoTarget);
+}
+
+void FileTransferSendTests::send_withoutResultInTime_isFailedOnTick()
+{
+  ManagerRig rig;
+  rig.connect();
+  rig.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+  rig.proxy.arrive(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
+  QVERIFY(rig.states.empty());
+
+  rig.now += filetransfer::StallTimeoutSeconds + 1.0;
+  rig.manager.tick();
+
+  QCOMPARE(rig.lastState(), TransferStates::Failed);
+  QCOMPARE(rig.lastError(), failureReason(filetransfer::FileFailure::NoResult, 0));
+}
+
+void FileTransferSendTests::receivedFile_andSentFile_doNotShareAnId()
+{
+  ManagerRig rig;
+  rig.connect();
+
+  // Both directions count their ids on the wire from 1.
+  rig.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+  rig.proxy.arrive(offerOf(1, Body.size()));
+  rig.proxy.arrive(FileChunkMsg{1, 0, Body});
+  rig.proxy.arrive(endOf(1, 1, Body));
+
+  QCOMPARE(rig.lastState(), TransferStates::Received);
+  QCOMPARE(rig.states.back().id, quint32(2));
+
+  // The cancel reaches the sent transfer, and only that one.
+  rig.manager.cancel(1);
+  rig.manager.cancel(2);
+  QCOMPARE(rig.proxy.codes(), std::string("FTOF FTAR FTAK FTDN FTCL"));
+  QCOMPARE((rig.proxy.at<FileCancelMsg>(4).transferId), 1u);
+  QCOMPARE(rig.stateTexts().back(), QStringLiteral("1 cancelled"));
+}
+
+} // namespace deskflow::test
+
+QTEST_GUILESS_MAIN(deskflow::test::FileTransferSendTests)
+
+#include "FileTransferSendTests.moc"

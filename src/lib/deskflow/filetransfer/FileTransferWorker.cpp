@@ -6,6 +6,7 @@
 
 #include "deskflow/filetransfer/FileTransferWorker.h"
 
+#include <QCoreApplication>
 #include <QMetaObject>
 #include <QObject>
 #include <QThread>
@@ -46,12 +47,70 @@ FileTransferWorker::FileTransferWorker(ReadCallback source, Clock clock, QObject
 
 FileTransferWorker::~FileTransferWorker()
 {
-  // The thread is stopped first, so no work of this object is left behind.
-  if (m_thread.isRunning()) {
-    m_thread.quit();
-    m_thread.wait();
+  if (m_job == nullptr) {
+    // Retired: the job is gone and the loop was told to end; at most the
+    // thread is still finishing.
+    if (m_thread.isRunning() && QThread::currentThread() != &m_thread) {
+      m_thread.wait();
+    }
+    return;
   }
-  delete m_job;
+
+  if (QThread::currentThread() == &m_thread || !m_thread.isRunning()) {
+    // Already on the thread of the job, or the thread is gone: the job can go.
+    delete m_job;
+    return;
+  }
+
+  // The job and its timer live on the worker thread, so they are deleted
+  // there, inside its event loop. The work the thread is doing ends first,
+  // such as a read that waits; then the job goes and the loop with it.
+  QMetaObject::invokeMethod(
+      m_job,
+      [job = m_job, thread = &m_thread] {
+        delete job;
+        thread->quit();
+      },
+      Qt::QueuedConnection
+  );
+  m_thread.wait();
+  m_job = nullptr;
+}
+
+void FileTransferWorker::retire()
+{
+  // Nothing this object still says reaches anybody.
+  QObject::disconnect(this, nullptr, nullptr, nullptr);
+  // Owned by its own thread from here on, so no parent may delete it.
+  setParent(nullptr);
+  auto self = std::unique_ptr<FileTransferWorker>(this);
+
+  if (!m_thread.isRunning()) {
+    // The thread never ran or has ended: the plain destructor has nothing to wait for.
+    return;
+  }
+
+  // The job is deleted on its own thread, after the work that goes on there,
+  // such as a read that waits; then the loop ends.
+  QMetaObject::invokeMethod(
+      m_job,
+      [self = std::move(self)]() mutable {
+        delete self->m_job;
+        self->m_job = nullptr;
+        self->m_thread.quit();
+        // The object itself goes on the thread of the application, which runs
+        // the event loop that queued commands need; without one it is left to
+        // the process rather than deleted on the thread that is still running.
+        if (auto *application = QCoreApplication::instance(); application != nullptr) {
+          QMetaObject::invokeMethod(
+              application, [self = std::move(self)]() mutable { self.reset(); }, Qt::QueuedConnection
+          );
+        } else {
+          (void)self.release();
+        }
+      },
+      Qt::QueuedConnection
+  );
 }
 
 void FileTransferWorker::runOnWorker(const std::function<void()> &work)
