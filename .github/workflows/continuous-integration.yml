@@ -5,9 +5,6 @@
 name: Continuous Integration
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
 
 concurrency:

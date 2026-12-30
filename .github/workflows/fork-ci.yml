@@ -1,11 +1,14 @@
 # Fork CI: license check, format check, build, unit tests and packages on
-# two targets; artifacts are uploaded for download from the Actions page.
+# three targets. Pushing a v* tag publishes a formal Release; a push to dev
+# publishes a rolling "dev-preview" pre-release. Artifacts are also uploaded
+# for download from the Actions page.
 
 name: Fork CI
 
 on:
   push:
     branches: [dev, "feature/**"]
+    tags: ["v*"]
   workflow_dispatch:
 
 concurrency:
@@ -78,7 +81,7 @@ jobs:
         shell: bash
         run: apt update -qqq > /dev/null && apt install -qqq git devscripts > /dev/null
 
-      # Fancy checkout gets all the tags so git describe works
+      # Full-history checkout keeps the build commit hash resolvable
       - name: Fancy Checkout
         uses: sithlord48/fancy-checkout@v2
 
@@ -153,3 +156,105 @@ jobs:
         with:
           name: fork-${{ matrix.target.name }}
           path: ${{ github.workspace }}/build/deskflow[-_]*.*
+
+  release:
+    needs: build-test
+    if: >-
+      github.event_name == 'push' &&
+      (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/dev')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Get version
+        uses: ./.github/actions/get-version
+
+      - name: Download packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: fork-*
+          merge-multiple: true
+
+      - name: Generate package checksums
+        shell: bash
+        run: |
+          echo "Deskflow ${{ env.DESKFLOW_VERSION }} (commit ${{ github.sha }})" > sums.txt
+          sha256sum deskflow-* >> sums.txt
+
+      - name: Write release notes
+        shell: bash
+        run: |
+          {
+            echo "## Deskflow ${{ env.DESKFLOW_VERSION }}"
+            echo ""
+            echo "- Version: ${{ env.DESKFLOW_VERSION }}"
+            echo "- Commit: ${{ github.sha }}"
+            echo "- Date: $(date -u +%Y-%m-%d)"
+            echo "- Packages: Windows x64 installer and portable archive, Debian x86_64 package, macOS arm64 disk image"
+            echo "- Checksums: SHA256 checksums for all packages are provided in sums.txt"
+            echo ""
+            if [[ "$GITHUB_REF" == "refs/tags/v"* ]]; then
+              echo "This release passed the license check, format check, and the full build, unit test, and package steps on all supported platforms."
+            else
+              echo "Development preview: built automatically from the development branch. It has not been verified on real hardware; use it for testing and early feedback."
+            fi
+          } > body.md
+
+      # Rolling pre-release: drop the old release together with its tag, then
+      # let the publish step recreate both at the new commit, so that only the
+      # newest packages remain attached.
+      - name: Replace previous development preview
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view dev-preview > /dev/null 2>&1; then
+            gh release delete dev-preview --cleanup-tag --yes
+          fi
+
+      - name: Publish development preview
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: dev-preview
+          target_commitish: ${{ github.sha }}
+          name: "Deskflow v${{ env.DESKFLOW_VERSION }} Development Preview"
+          body_path: body.md
+          generate_release_notes: false
+          make_latest: "false"
+          prerelease: true
+          files: |
+            deskflow-*
+            sums.txt
+
+      # Guard: a mistyped tag would publish a Release whose name and package
+      # names disagree with the version built into the binaries.
+      - name: Verify tag matches version
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          expected="v${{ env.DESKFLOW_VERSION }}"
+          if [[ "$GITHUB_REF_NAME" != "$expected" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match the expected tag $expected." >&2
+            echo "The tag must match the version derived from the upstream major/minor numbers and FORK_RELEASE, for example v1.27.100." >&2
+            exit 1
+          fi
+
+      - name: Publish release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: "Deskflow ${{ env.DESKFLOW_VERSION }}"
+          body_path: body.md
+          generate_release_notes: true
+          make_latest: "true"
+          prerelease: false
+          files: |
+            deskflow-*
+            sums.txt
