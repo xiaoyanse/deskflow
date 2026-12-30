@@ -10,13 +10,17 @@
 #include "server/ServerFileTransferManager.h"
 #include "server/ServerPeerObserver.h"
 
+#include <QList>
+#include <QMetaObject>
 #include <QObject>
 #include <QString>
 
 #include <cstdint>
 #include <functional>
+#include <list>
 #include <memory>
 
+class ClientProxy1_10;
 class EventQueueTimer;
 class IEventQueue;
 namespace deskflow::core::ipc {
@@ -86,7 +90,17 @@ public:
   /// safe to call from any thread once the event queue runs.
   void post(std::function<void()> work);
 
+  /// alive is the keep-alive of the commands in flight: a command that is
+  /// still queued when this object goes does nothing.
+  const std::shared_ptr<int> &alive() const
+  {
+    return m_alive;
+  }
+
 private:
+  /// onCommand runs the command an event carries.
+  void onCommand(const Event &event);
+
   /// @name ServerPeerObserver
   //@{
   void peerAdopted(BaseClientProxy *client, const std::string &canonicalName) override;
@@ -98,13 +112,25 @@ private:
   //! shared with the callbacks of the environment, which are bound once
   std::shared_ptr<Server *> m_serverSlot;
   std::unique_ptr<ServerFileTransferManager> m_manager;
+  std::shared_ptr<int> m_alive = std::make_shared<int>(0);
+  QList<QMetaObject::Connection> m_connections;
   EventQueueTimer *m_timer = nullptr;
 };
 
 /**
- * @brief fillProductEnvironment completes \p environment with what the product
- * uses where the caller left it empty.
+ * @brief makeProxyFilePeerPort is the connection of a real 1.10 proxy: the
+ * proxy is the receiver of its own parsed messages and its send methods are
+ * the outlet. It is what the glue binds for every client that speaks 1.10.
+ * The proxy is not owned and must live as long as the port.
  */
-void fillProductEnvironment(ServerFileEnvironment &environment);
+std::unique_ptr<FilePeerPort> makeProxyFilePeerPort(ClientProxy1_10 &proxy);
+
+/**
+ * @brief fillProductEnvironment completes \p environment with what the product
+ * uses where the caller left it empty. \p target is the object that handles
+ * EventTypes::CoreThreadCommand on the thread of \p events: the send engine
+ * of the product reports back to it.
+ */
+void fillProductEnvironment(ServerFileEnvironment &environment, IEventQueue &events, void *target);
 
 } // namespace deskflow::server

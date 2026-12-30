@@ -6,6 +6,7 @@
 
 #include "server/ServerFileTransferGlue.h"
 
+#include "base/CoreThreadCommand.h"
 #include "base/Event.h"
 #include "base/EventQueueTimer.h"
 #include "base/IEventQueue.h"
@@ -35,30 +36,6 @@ namespace {
 
 //! How often the timeouts of the endpoints are checked.
 constexpr double kTickSeconds = 1.0;
-
-//! Carries one call to the event thread; freed with its event.
-class CallData : public EventData
-{
-public:
-  explicit CallData(std::function<void()> call) : m_call(std::move(call))
-  {
-    // do nothing
-  }
-  ~CallData() override = default;
-
-  void run()
-  {
-    m_call();
-  }
-
-private:
-  std::function<void()> m_call;
-};
-
-//! The event that hands a call to the event thread.
-//! 待同步：the name of the generic event type of EventTypes.h is not here
-//! yet; this line is the only one to change when it arrives.
-constexpr auto kCallOnEventThread = EventTypes::RunOnEventThread;
 
 /**
  * @brief ProxyFilePeerPort is the connection of a real 1.10 proxy: the proxy
@@ -96,7 +73,29 @@ private:
   proto::ProxyFileMessageSink<ClientProxy1_10> m_sink;
 };
 
+/**
+ * @brief postCommand carries \p work to the glue as a command of the event
+ * queue. The glue is reached through the keep-alive, so a command that is
+ * still queued when the glue is gone does nothing.
+ */
+void postCommand(
+    IEventQueue &events, const std::weak_ptr<int> &alive, ServerFileTransferGlue *glue,
+    const std::function<void(ServerFileTransferGlue &)> &work
+)
+{
+  CoreThreadCommand::post(events, glue, [alive, glue, work] {
+    if (const auto keep = alive.lock()) {
+      work(*glue);
+    }
+  });
+}
+
 } // namespace
+
+std::unique_ptr<FilePeerPort> makeProxyFilePeerPort(ClientProxy1_10 &proxy)
+{
+  return std::make_unique<ProxyFilePeerPort>(proxy);
+}
 
 ServerFileTransferGlue::ServerFileTransferGlue(
     IEventQueue &events, const QString &primaryName, ServerFileEnvironment environment
@@ -118,27 +117,32 @@ ServerFileTransferGlue::ServerFileTransferGlue(
   if (!environment.neighbourSides) {
     environment.neighbourSides = [slot] { return *slot != nullptr ? (*slot)->getPrimaryNeighbourSides() : 0; };
   }
-  fillProductEnvironment(environment);
+  // the engine of the product reports back as commands for this object
+  fillProductEnvironment(environment, m_events, this);
   m_manager = std::make_unique<ServerFileTransferManager>(primaryName, std::move(environment));
 
-  m_events.addHandler(kCallOnEventThread, this, [](const Event &event) {
-    auto *call = static_cast<CallData *>(event.getDataObject());
-    if (call != nullptr) {
-      call->run();
-    }
-  });
+  // the commands of the GUI, and what the send engine reports, arrive here
+  m_events.addHandler(EventTypes::CoreThreadCommand, this, [this](const Event &event) { onCommand(event); });
   m_timer = m_events.newTimer(kTickSeconds, this);
   m_events.addHandler(EventTypes::Timer, this, [this](const auto &) { m_manager->tick(); });
 }
 
 ServerFileTransferGlue::~ServerFileTransferGlue()
 {
+  // the keep-alive ends first, so a command that is still queued does nothing
+  m_alive.reset();
   detach();
   m_events.removeHandler(EventTypes::Timer, this);
-  m_events.removeHandler(kCallOnEventThread, this);
-  if (m_timer != nullptr) {
-    m_events.deleteTimer(m_timer);
+  m_events.deleteTimer(m_timer);
+  m_events.removeHandler(EventTypes::CoreThreadCommand, this);
+  for (const auto &connection : m_connections) {
+    QObject::disconnect(connection);
   }
+}
+
+void ServerFileTransferGlue::onCommand(const Event &event)
+{
+  static_cast<CoreThreadCommand *>(event.getDataObject())->run();
 }
 
 void ServerFileTransferGlue::attach(Server &server)
@@ -163,46 +167,74 @@ void ServerFileTransferGlue::detach()
 void ServerFileTransferGlue::connectCommands(deskflow::core::ipc::CoreIpcServer &ipc)
 {
   using deskflow::core::ipc::CoreIpcServer;
-  using payload::FileSend;
-  // Direct: the lambda runs on the thread of the IPC server and does nothing
-  // there but hand the command over
+  // Direct: each lambda runs where the signal is raised, the thread of the
+  // IPC server, and only posts a command. What a lambda needs is held by
+  // value: this object is never touched where a command arrives.
   const auto direct = Qt::DirectConnection;
-  QObject::connect(
-      &ipc, &CoreIpcServer::fileSettingsReceived, this,
-      [this](const proto::FileSettings &settings) { post([this, settings] { applySettings(settings); }); }, direct
+  const auto post = [events = &m_events, alive = m_alive,
+                     target = this](const std::function<void(ServerFileTransferGlue &)> &work) {
+    postCommand(*events, alive, target, work);
+  };
+
+  m_connections.append(
+      QObject::connect(
+          &ipc, &CoreIpcServer::fileSettingsReceived, this,
+          [post](const proto::FileSettings &settings) {
+            post([settings](ServerFileTransferGlue &glue) { glue.applySettings(settings); });
+          },
+          direct
+      )
   );
-  QObject::connect(
-      &ipc, &CoreIpcServer::fileSendRequested, this,
-      [this](const FileSend &file) { post([this, file] { sendFile(file.target, file.path); }); }, direct
+  m_connections.append(
+      QObject::connect(
+          &ipc, &CoreIpcServer::fileSendRequested, this,
+          [post](const payload::FileSend &file) {
+            post([file](ServerFileTransferGlue &glue) { glue.sendFile(file.target, file.path); });
+          },
+          direct
+      )
   );
-  QObject::connect(
-      &ipc, &CoreIpcServer::fileCancelRequested, this, [this](quint32 id) { post([this, id] { cancelFile(id); }); },
-      direct
+  m_connections.append(
+      QObject::connect(
+          &ipc, &CoreIpcServer::fileCancelRequested, this,
+          [post](quint32 id) { post([id](ServerFileTransferGlue &glue) { glue.cancelFile(id); }); }, direct
+      )
   );
-  QObject::connect(
-      &ipc, &CoreIpcServer::fileTargetsRequested, this, [this] { post([this] { requestTargets(); }); }, direct
+  m_connections.append(
+      QObject::connect(
+          &ipc, &CoreIpcServer::fileTargetsRequested, this,
+          [post] { post([](ServerFileTransferGlue &glue) { glue.requestTargets(); }); }, direct
+      )
   );
-  QObject::connect(
-      &ipc, &CoreIpcServer::fileReceiveReplyRequested, this,
-      [this](quint32 id, bool accept) { post([this, id, accept] { replyFileReceive(id, accept); }); }, direct
+  // asking first is not built yet: a reply has nothing to answer to
+  m_connections.append(
+      QObject::connect(
+          &ipc, &CoreIpcServer::fileReceiveReplyRequested, this,
+          [](quint32, bool) { LOG_DEBUG("file receive reply ignored: asking first is not supported"); }, direct
+      )
   );
-  QObject::connect(
-      &ipc, &CoreIpcServer::switchPauseRequested, this,
-      [this](int seconds) { post([this, seconds] { setSwitchPause(seconds); }); }, direct
+  m_connections.append(
+      QObject::connect(
+          &ipc, &CoreIpcServer::switchPauseRequested, this,
+          [post](int seconds) { post([seconds](ServerFileTransferGlue &glue) { glue.setSwitchPause(seconds); }); },
+          direct
+      )
   );
 
   // The settings the GUI pushed before anyone listened are kept by the IPC
-  // server, on its own thread. That thread reads them out and hands them over;
-  // this thread never reads them.
-  // the guard keeps a glue that is long gone from being called
-  const QPointer<ServerFileTransferGlue> self(this);
+  // server, on its own thread. That thread reads them out and hands them
+  // over; this thread never reads them.
+  //
+  // The keep-alive is held weakly here: this call waits on the thread of the
+  // IPC server until its event loop runs, which can be after this object is
+  // long gone. Held strongly it would keep the keep-alive alive past the
+  // destructor, and the command would then run on whatever is at this address.
   QMetaObject::invokeMethod(
       &ipc,
-      [self, &ipc] {
-        if (self != nullptr) {
-          const auto settings = ipc.fileSettings();
-          self->post([self, settings] { self->applySettings(settings); });
-        }
+      [events = &m_events, alive = std::weak_ptr<int>(m_alive), target = this, &ipc] {
+        postCommand(*events, alive, target, [settings = ipc.fileSettings()](ServerFileTransferGlue &glue) {
+          glue.applySettings(settings);
+        });
       },
       Qt::QueuedConnection
   );
@@ -215,7 +247,7 @@ void ServerFileTransferGlue::peerAdopted(BaseClientProxy *client, const std::str
   auto *proxy = dynamic_cast<ClientProxy1_10 *>(client);
   std::unique_ptr<FilePeerPort> port;
   if (proxy != nullptr) {
-    port = std::make_unique<ProxyFilePeerPort>(*proxy);
+    port = makeProxyFilePeerPort(*proxy);
   }
   const auto *base = dynamic_cast<ClientProxy1_0 *>(client);
   const int minor = base != nullptr ? base->peerMinorVersion() : ClientProxy1_0::kPeerVersionUnknown;
@@ -260,8 +292,12 @@ void ServerFileTransferGlue::setSwitchPause(int seconds)
 
 void ServerFileTransferGlue::post(std::function<void()> work)
 {
-  auto *call = new CallData(std::move(work)); // NOSONAR - owned by the event
-  m_events.addEvent(Event(kCallOnEventThread, this, call));
+  const std::weak_ptr<int> alive = m_alive;
+  CoreThreadCommand::post(m_events, this, [alive, work = std::move(work)] {
+    if (const auto keep = alive.lock()) {
+      work();
+    }
+  });
 }
 
 } // namespace deskflow::server

@@ -185,6 +185,14 @@ target_sources(
 )
 
 create_test(
+  NAME ServerFileTransferProductTests
+  DEPENDS app
+  LIBS arch mt server net base io Qt6::Core ${extra_libs}
+  SOURCE ServerFileTransferProductTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+
+create_test(
   NAME ServerPauseTests
   DEPENDS server
   LIBS app arch base io mt net platform ${extra_libs}

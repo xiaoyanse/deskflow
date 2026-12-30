@@ -126,7 +126,6 @@ private Q_SLOTS:
   void switchPauseMessage_pausesTheServer();
   void disconnectedPeer_leavesNothingBehind();
   void peerBelow110_isNotBound();
-  void postedCommand_runsOnTheEventThread();
 
 private:
   // One per test program: the code under test logs through it.
@@ -280,26 +279,6 @@ void ServerFileTransferTests::disconnectedPeer_leavesNothingBehind()
 
   QVERIFY(!wired.glue->manager().sendFile(PeerA, Path));
   QCOMPARE(wired.world.gui.back(), std::string("3 failed 0 0 no-target"));
-}
-
-void ServerFileTransferTests::postedCommand_runsOnTheEventThread()
-{
-  // The fixture pumps its queue with settle() rather than running loop(): what
-  // this shows is that a posted command waits for the event queue and runs
-  // once there, which is how the commands of the GUI reach the manager.
-  WiredServer wired;
-  int runs = 0;
-  const auto *proxy = wired.fixture->proxy(Peer::A);
-
-  wired.glue->post([&runs, proxy, &wired] {
-    ++runs;
-    // on the event thread the proxies may be used
-    QVERIFY(wired.glue->manager().peerMessages(proxy) != nullptr);
-  });
-
-  QCOMPARE(runs, 0);
-  wired.fixture->settle();
-  QCOMPARE(runs, 1);
 }
 
 void ServerFileTransferTests::peerBelow110_isNotBound()

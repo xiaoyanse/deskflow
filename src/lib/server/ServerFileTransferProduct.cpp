@@ -11,9 +11,10 @@
  * this computer over the local IPC.
  */
 
+#include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "common/IpcPayload.h"
-#include "deskflow/filetransfer/FileMessageSink.h"
+#include "deskflow/filetransfer/FileEventQueueSendEngine.h"
 #include "deskflow/filetransfer/FileReadSource.h"
 #include "deskflow/filetransfer/FileReceiveDir.h"
 #include "deskflow/filetransfer/FileReceiveSink.h"
@@ -87,7 +88,7 @@ GuiReports productGui()
 
 } // namespace
 
-void fillProductEnvironment(ServerFileEnvironment &environment)
+void fillProductEnvironment(ServerFileEnvironment &environment, IEventQueue &events, void *target)
 {
   if (!environment.sinkFactory) {
     environment.sinkFactory = &diskSinkFactory;
@@ -95,11 +96,10 @@ void fillProductEnvironment(ServerFileEnvironment &environment)
   if (!environment.openSource) {
     environment.openSource = &openLocalFile;
   }
-  // 待同步：the engine that reads on a thread of its own and reports back
-  // through the event queue of the core. Until it is here no file is sent:
-  // the send endpoint refuses a request that has no engine.
+  // the engine reads on a thread of its own and reports back through the
+  // event queue, as commands for the handler of the commands
   if (!environment.engineFactory) {
-    environment.engineFactory = nullptr;
+    environment.engineFactory = proto::makeEventQueueEngineFactory(events, target, environment.clock);
   }
   if (!environment.gui.transfer) {
     environment.gui = productGui();
