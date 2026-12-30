@@ -104,6 +104,14 @@ create_test(
   SOURCE FileTransferWorkerTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
 )
+
+create_test(
+  NAME FileEventQueueSendEngineTests
+  DEPENDS app
+  LIBS arch mt base io ${extra_libs} Qt6::Core
+  SOURCE FileEventQueueSendEngineTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
 create_test(
   NAME FileReceiveEndpointTests
   DEPENDS app

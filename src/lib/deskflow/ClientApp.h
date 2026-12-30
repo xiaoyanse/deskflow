@@ -20,6 +20,9 @@ class ClientArgs;
 
 class Event;
 class Client;
+namespace deskflow::client {
+class FileTransferCoreBinding;
+}
 class Thread;
 class ISocketFactory;
 
@@ -27,7 +30,7 @@ class ClientApp : public App
 {
 public:
   explicit ClientApp(IEventQueue *events, const QString &processName = QString());
-  ~ClientApp() override = default;
+  ~ClientApp() override;
 
   //
   // IApp overrides
@@ -61,6 +64,8 @@ public:
   void handleClientRefused(const Event &e);
   void handleClientDisconnected();
   Client *openClient(const std::string &name, const NetworkAddress &address, deskflow::Computer *computer);
+  //! wireFileTransfer connects the file transfer of \p client to the GUI.
+  void wireFileTransfer(Client &client);
   void closeClient(Client *client);
   bool startClient();
   void stopClient();
@@ -91,6 +96,7 @@ private:
 
   bool m_suspended = false;
   Client *m_client = nullptr;
+  std::unique_ptr<deskflow::client::FileTransferCoreBinding> m_fileTransfer;
   deskflow::Computer *m_clientComputer = nullptr;
   QList<NetworkAddress> m_serverAddresses;
   size_t m_currentServerIndex = 0;

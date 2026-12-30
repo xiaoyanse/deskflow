@@ -52,18 +52,28 @@ EventQueue::~EventQueue()
 int EventQueue::loop()
 {
   m_buffer->init();
-  {
-    Lock lock(m_readyMutex);
-    *m_readyCondVar = true;
-    m_readyCondVar->signal();
+  for (;;) {
+    std::queue<Event> pending;
+    {
+      Lock lock(m_readyMutex);
+      pending.swap(m_pending);
+      if (pending.empty()) {
+        // The queue is marked ready only once its reserve is empty: an event
+        // posted straight into the buffer before that would get ahead of the
+        // events still being taken over from the reserve.
+        *m_readyCondVar = true;
+        m_readyCondVar->signal();
+        break;
+      }
+    }
+    while (!pending.empty()) {
+      LOG_DEBUG("add pending events to buffer");
+      Event &event = pending.front();
+      addEventToBuffer(std::move(event));
+      pending.pop();
+    }
   }
   LOG_DEBUG("event queue is ready");
-  while (!m_pending.empty()) {
-    LOG_DEBUG("add pending events to buffer");
-    Event &event = m_pending.front();
-    addEventToBuffer(std::move(event));
-    m_pending.pop();
-  }
 
   Event event;
   getEvent(event);
@@ -205,9 +215,15 @@ void EventQueue::addEvent(Event &&event)
   if ((event.getFlags() & Event::EventFlags::DeliverImmediately) != 0) {
     dispatchEvent(event);
     Event::deleteData(event);
-  } else if (!(*m_readyCondVar)) {
-    m_pending.push(std::move(event));
   } else {
+    // The mark is read under its lock, and the buffer is filled without it.
+    {
+      Lock lock(m_readyMutex);
+      if (!(*m_readyCondVar)) {
+        m_pending.push(std::move(event));
+        return;
+      }
+    }
     addEventToBuffer(std::move(event));
   }
 }

@@ -19,6 +19,7 @@
 
 #include <climits>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 class Event;
@@ -139,6 +140,18 @@ public:
   */
   virtual void handshakeComplete();
 
+  /**
+   * Set the handler that is told when the proxy of the connection was built
+   * and, with \c nullptr, right before it goes away. The proxy is a
+   * ServerProxy1_10 when the server speaks 1.10, another one otherwise. The
+   * handler must not keep the proxy.
+   */
+  using ProxyBinding = std::function<void(ServerProxy *)>;
+  void setProxyBinding(ProxyBinding binding)
+  {
+    m_proxyBinding = std::move(binding);
+  }
+
   //@}
   //! @name accessors
   //@{
@@ -251,6 +264,7 @@ private:
   deskflow::IStream *m_stream = nullptr;
   EventQueueTimer *m_timer = nullptr;
   ServerProxy *m_server = nullptr;
+  ProxyBinding m_proxyBinding;
   bool m_ready = false;
   bool m_active = false;
   bool m_suspended = false;

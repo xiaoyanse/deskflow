@@ -534,6 +534,10 @@ bool Client::setupComputer(int16_t protocolMinor)
       handleClipboardGrabbed(e);
     });
     m_upstreamInput.addHandlers(getEventTarget());
+    // the proxy is complete here, so its file transfer side can be bound
+    if (m_proxyBinding) {
+      m_proxyBinding(m_server);
+    }
   }
   return m_server != nullptr;
 }
@@ -580,6 +584,10 @@ void Client::cleanupConnection()
 void Client::cleanupComputer()
 {
   if (m_server != nullptr) {
+    // whatever holds on to the proxy lets go of it before it is deleted
+    if (m_proxyBinding) {
+      m_proxyBinding(nullptr);
+    }
     if (m_ready) {
       m_computer->disable();
       m_ready = false;

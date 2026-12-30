@@ -579,3 +579,14 @@ Rules of the session layer:
   for one of the peer. The receive endpoint composes it: it drops the temp
   file through the sink it made, sends FTCL and releases the receiver. This
   stays registered as an interface gap; `FileReceiver` is unchanged.
+- The core thread runs no Qt event loop. `App::run` calls `appUtil().run()`
+  from the `QThread::started` slot, and that ends in the blocking loop of the
+  `EventQueue`; `QThread::exec()` never starts there. The endpoints therefore
+  live on a thread where a queued Qt signal is never delivered. The product
+  must use `FileEventQueueSendEngine`: the worker's signals go to a relay on
+  the thread of the Qt application, which posts them as
+  `EventTypes::CoreThreadCommand` to the event queue, and the callbacks run on
+  the thread of the queue. `FileWorkerSendEngine` is correct only for an
+  endpoint on a thread with a Qt event loop, which the unit tests have. The
+  commands of the GUI take the same event: the IPC server raises its signals
+  on the thread of the Qt application.
