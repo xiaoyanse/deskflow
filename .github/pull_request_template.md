@@ -1,15 +1,8 @@
-## Description
-<!--- Describe what your changes do -->
+## Description / 描述
+<!--- Describe what your changes do / 说明本次改动做了什么 -->
 
-## AI tools used for this PR
-<!--- If any AI tools were used to create this PR you must tell us  -->
-<!--- Include the model version as well as what it was used for  -->
+## Related issues / 关联议题
+<!--- Add a `fixes` line for each issue fixed / 每个修复的议题各加一行 fixes -->
 
-## Fixed/related issues
-<!--- If fixing an issue you must add a `fixes` line for each issues fixed-->
-<!--- Example, if fixing Issues #1234 you would add -->
-<!--- fixes: #1234 -->
-
-## How has this been tested?
-<!--- Please describe how you tested your changes -->
-<!--- Include details of your testing environment -->
+## Verification / 自测
+<!--- Commands run and results / 执行的命令与结果 -->

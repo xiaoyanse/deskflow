@@ -1,53 +1,17 @@
-# Contributing to this fork
+# 问题反馈 / Reporting Issues
 
-This repository is a locally maintained fork of
-[Deskflow](https://github.com/deskflow/deskflow). It does not contribute
-upstream. Work here follows the fork's own maintenance rules.
+中文：本仓库是 Deskflow 的独立维护分支，以开发线直接合并为主。发现缺陷或有功能建议，请到本仓库的 Issues 页面提交。合并请求的处理方式由仓库所有者另行决定。
 
-## Read first
+English: This repository is an independently maintained fork of Deskflow; work lands through direct merges to the development line. For defects and feature suggestions, please open an issue on the Issues page of this repository. How merge requests are handled is decided separately by the repository owner.
 
-- [MAINTENANCE.md](MAINTENANCE.md): branch model, remotes, day-to-day
-  workflow, upstream sync rules, and this repository's own rules.
-- [.github/project-workflow.md](.github/project-workflow.md): the project
-  development workflow specification (versioned) that governs how work items
-  are tracked and verified.
+## 提交前 / Before you report
 
-## Branches
+中文：先检索现有议题避免重复；写明使用的版本（含发布号）、操作系统与复现步骤；不要附带凭据或私密数据。
 
-- The default working branch is `dev`: the fork's long-term line
-  (upstream mainline plus the fork's own changes).
-- The repository default branch `master` is only a read-only mirror of the
-  upstream mainline. Never commit to it.
+English: Search existing issues first to avoid duplicates; state your version (including the release number), operating system and reproduction steps; do not attach credentials or private data.
 
-## Tracking work
+## 阅读材料 / Further reading
 
-- The fork's Project board is the single place where dynamic progress is
-  recorded.
-- Create one Issue per independently acceptable piece of work.
-- Issues are not assigned to individuals.
+中文：维护口径见 [MAINTENANCE.md](MAINTENANCE.md)，工作项跟踪规范见 [.github/project-workflow.md](.github/project-workflow.md)。
 
-## Verification
-
-Verification runs on this repository's GitHub Actions; no local build
-environment is required. See [MAINTENANCE.md](MAINTENANCE.md) for the CI
-entry points.
-
-## Public scope
-
-The repository and its Issues are public. Never put customer data or
-credentials in Issues, attachments, or CI logs.
-
-## Authorization
-
-Commits and pushes require the repository owner's consent.
-
-## Fork exception
-
-Do not create or edit Pull Requests, Issues, or comments on the upstream
-repository. This fork maintains its own line locally.
-
-## Local entry file
-
-`CLAUDE.md` is a local entry file for tools and is not committed (it is
-excluded by the upstream `.gitignore`). In a fresh clone, create it manually
-with the single line `@AGENTS.md`.
+English: See [MAINTENANCE.md](MAINTENANCE.md) for maintenance rules and [.github/project-workflow.md](.github/project-workflow.md) for the work tracking specification.
