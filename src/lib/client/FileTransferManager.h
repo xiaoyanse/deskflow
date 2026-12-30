@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace deskflow::client {
 
@@ -184,6 +185,15 @@ private:
   /// cancel by the user.
   QString cancelReason() const;
 
+  /// m_asking is set while an offer is refused on a computer that asks first;
+  /// the report of the endpoint that follows is held back by the rate below.
+  bool m_asking = false;
+  /// m_refusalReportedAt is when the GUI was last told of a refused offer of
+  /// this connection; m_refusalsMerged counts those not told since, and
+  /// m_refusalMergedLoggedAt is when that count was last written to the log.
+  std::optional<double> m_refusalReportedAt;
+  std::optional<double> m_refusalMergedLoggedAt;
+  uint32_t m_refusalsMerged = 0;
   QString m_peerName;
   std::unique_ptr<FileTransferConnection> m_connection;
   /// m_reports tells the GUI what the manager itself has to say; the ledger

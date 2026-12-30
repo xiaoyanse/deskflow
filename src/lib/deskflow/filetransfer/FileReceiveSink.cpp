@@ -6,6 +6,8 @@
 
 #include "deskflow/filetransfer/FileReceiveSink.h"
 
+#include "base/Log.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QUuid>
@@ -56,18 +58,20 @@ bool FileReceiveSink::open()
   m_error.clear();
   m_finalPath.clear();
 
-  const QFileInfo info(m_dir);
-  if (!info.isDir()) {
-    m_error = QStringLiteral("Receive folder is not a folder: %1").arg(m_dir);
-    return false;
-  }
-
   const QDir dir(m_dir);
   m_tempName = QStringLiteral(".deskflow-transfer-%1.part").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
   m_file.setFileName(dir.filePath(m_tempName));
-  // NewOnly creates the file and fails if the name is taken, in one step.
+  // NewOnly creates the file and fails if the name is taken, in one step. A
+  // folder that is missing or is a file fails here the same way: nothing is
+  // made beside it.
   if (!m_file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-    m_error = QStringLiteral("Cannot create %1: %2").arg(m_file.fileName(), m_file.errorString());
+    const auto code = static_cast<int>(m_file.error());
+    if (!QFileInfo(m_dir).isDir()) {
+      m_error = QStringLiteral("Receive folder is not a folder: %1").arg(m_dir);
+    } else {
+      m_error = QStringLiteral("Cannot create %1: %2").arg(m_file.fileName(), m_file.errorString());
+    }
+    LOG_WARN("cannot create a temp file in the receive folder: %s (error %d)", qPrintable(m_error), code);
     m_tempName.clear();
     return false;
   }
@@ -114,6 +118,7 @@ bool FileReceiveSink::land(const QString &name)
   const QString target = QDir(m_dir).filePath(name);
   if (!m_file.rename(target)) {
     m_error = QStringLiteral("Cannot name the received file %1: %2").arg(target, m_file.errorString());
+    LOG_WARN("cannot name the received file: %s (error %d)", qPrintable(m_error), static_cast<int>(m_file.error()));
     discard();
     return false;
   }
@@ -131,8 +136,13 @@ void FileReceiveSink::discard()
   if (!m_tempName.isEmpty()) {
     const QString path = QDir(m_dir).filePath(m_tempName);
     m_tempName.clear();
-    if (!QFile::remove(path)) {
+    QFile left(path);
+    if (!left.remove()) {
       m_error = QStringLiteral("Cannot remove %1").arg(path);
+      LOG_WARN(
+          "cannot remove the temp file of a transfer: %s (error %d)", qPrintable(m_error),
+          static_cast<int>(left.error())
+      );
     }
   }
 }
@@ -147,6 +157,7 @@ bool FileReceiveSink::closeTemp()
   m_file.close();
   if (!flushed || error != QFileDevice::NoError) {
     m_error = QStringLiteral("Cannot write %1: %2").arg(path, errorText);
+    LOG_WARN("cannot write the received file to its end: %s (error %d)", qPrintable(m_error), static_cast<int>(error));
     return false;
   }
   return true;

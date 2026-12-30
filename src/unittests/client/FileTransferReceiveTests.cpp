@@ -37,6 +37,7 @@ private Q_SLOTS:
   void enabledOffer_isTakenAndTheFileLandsWithAReceivedState();
   void digestMismatch_failsAndLeavesNoFile();
   void askFirstSetting_refusesTheOfferAndWritesNothing();
+  void askFirst_manyOffersAreAllAnswered_andTheGuiIsToldOnceASecond();
   void receive_cancelledByTheGui_sendsCancelAndDropsTheTempFile();
   void receive_withoutChunksForTooLong_failsOnTick();
   // Settings and connection
@@ -145,6 +146,36 @@ void FileTransferReceiveTests::askFirstSetting_refusesTheOfferAndWritesNothing()
   QCOMPARE(rig.file.opens(), 0u);
   QCOMPARE(rig.stateTexts(), statesOf(QStringLiteral("1 failed")));
   QCOMPARE(rig.lastError(), TransferReasons::Ask);
+}
+
+void FileTransferReceiveTests::askFirst_manyOffersAreAllAnswered_andTheGuiIsToldOnceASecond()
+{
+  ManagerRig rig;
+  rig.connect();
+  auto asking = enabledSettings();
+  asking.askBeforeReceive = true;
+  rig.manager.applySettings(asking);
+
+  // A peer that keeps offering within one second: every offer is answered on
+  // the wire, and the GUI is told of the first only.
+  std::string answered;
+  for (uint32_t id = 1; id <= 100; id++) {
+    rig.proxy.arrive(offerOf(id, Body.size()));
+    answered += (id > 1 ? " " : "") + std::string("FTAR");
+  }
+  QCOMPARE(rig.proxy.codes(), answered);
+  for (size_t i = 0; i < 100; i++) {
+    QCOMPARE((rig.proxy.at<FileAcceptMsg>(i).result), AnswerDenied);
+  }
+  QCOMPARE(rig.stateTexts(), statesOf(QStringLiteral("1 failed")));
+  QCOMPARE(rig.lastError(), TransferReasons::Ask);
+
+  // A second later the next refusal is told, and the ones after it are not.
+  rig.now += 1.0;
+  rig.proxy.arrive(offerOf(101, Body.size()));
+  rig.proxy.arrive(offerOf(102, Body.size()));
+  QCOMPARE(rig.stateTexts(), statesOf(QStringLiteral("1 failed"), QStringLiteral("2 failed")));
+  QCOMPARE(rig.proxy.codes(), answered + " FTAR FTAR");
 }
 
 void FileTransferReceiveTests::receive_cancelledByTheGui_sendsCancelAndDropsTheTempFile()

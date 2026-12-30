@@ -4,8 +4,35 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-exception
  */
 
-//! The thread of the event queue as the core runs it, for tests of code that
-//! hands its work over to that thread.
+/**
+ * @file CoreThreadTestHarness.h
+ *
+ * @brief The core thread as the core of the product runs it, for tests of code
+ * that hands its work over to that thread with CoreThreadCommand.
+ *
+ * The thread model:
+ * - @c Core owns an EventQueue and a thread of its own that runs the real
+ *   loop() of that queue. There is no Qt event loop on it, so nothing is
+ *   dispatched until the loop runs.
+ * - Work reaches that thread only as a CoreThreadCommand meant for the target
+ *   of the @c Core: the queue has one handler, which runs the command.
+ * - @c runOnCore hands work over and waits for it, at most kTimeoutMs (5 s);
+ *   a core thread that does not get to it fails the test where it was asked.
+ *   @c postToCore hands work over and returns at once.
+ * - @c pumpFor lets the thread run what it holds, waits, and runs it again.
+ * - Construction is a start barrier: the constructor returns once the loop
+ *   ran its first command. The queue keeps what is posted before its loop
+ *   runs in reserve and moves it without one lock over both sides, so the
+ *   first command is handed over again until it ran.
+ * - @c stop posts Quit and joins the thread; the destructor calls it, so a
+ *   @c Core that goes out of scope never leaves its thread behind.
+ * - The test itself runs on another thread and reads @c id() to tell which
+ *   thread a callback ran on.
+ *
+ * The test program needs an arch layer that is initialised and a log that
+ * outlives every @c Core: declare both in the test class, before any @c Core
+ * is made in a slot.
+ */
 
 #pragma once
 
@@ -128,10 +155,13 @@ public:
     std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
     runOnCore([] {});
   }
+  //! id is the thread the loop of the queue runs on; the test runs on another.
   std::thread::id id() const
   {
     return m_thread.get_id();
   }
+  //! stop posts Quit, which ends the loop once what was posted before it ran,
+  //! and joins the thread. Calling it again does nothing.
   void stop()
   {
     if (!m_thread.joinable()) {
@@ -141,6 +171,8 @@ public:
     m_thread.join();
   }
 
+  //! events is the queue of the core thread; events posted to it are
+  //! dispatched on that thread only while its loop runs.
   EventQueue &events()
   {
     return m_events;
