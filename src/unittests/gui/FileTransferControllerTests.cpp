@@ -75,6 +75,9 @@ private Q_SLOTS:
   void switchPause_encodesSeconds();
   void transferState_isDecodedIntoStatus();
   void transferState_secondUpdateReplacesTheFirst();
+  void transferState_keepsOnlyTheLatestResults();
+  void transferState_neverEvictsRunningTransfers();
+  void transferState_resultThatRunsAgainIsKept();
   void targets_areDecodedIntoProperties();
   void receiveRequest_isDecodedIntoProperties();
   void switchPauseState_isDecodedIntoProperties();
@@ -214,6 +217,99 @@ void FileTransferControllerTests::transferState_secondUpdateReplacesTheFirst()
   const auto status = controller.transferStatus(7);
   QCOMPARE(status.state, QStringLiteral("done"));
   QCOMPARE(status.transferred, qint64(8192));
+}
+
+namespace {
+
+/**
+ * @brief KeptResults is the number of ended transfers the controller keeps.
+ */
+constexpr int KeptResults = 200;
+
+/**
+ * @brief feedState hands one core state message for \p id to the controller.
+ */
+void feedState(RecordingClient &client, quint32 id, const QString &state)
+{
+  client.feed(Commands::FileTransferState, encodePayload(FileTransferState{id, state, 1, 2, QString()}));
+}
+
+/**
+ * @brief isKept tells whether the controller still holds an entry for \p id.
+ */
+bool isKept(const FileTransferController &controller, quint32 id)
+{
+  return !controller.transferStatus(id).state.isEmpty();
+}
+
+} // namespace
+
+void FileTransferControllerTests::transferState_keepsOnlyTheLatestResults()
+{
+  RecordingClient client;
+  FileTransferController controller(&client);
+  QSignalSpy spy(&controller, &FileTransferController::transferStatusUpdated);
+
+  for (quint32 id = 1; id <= KeptResults + 50; ++id) {
+    feedState(client, id, QStringLiteral("finished"));
+  }
+
+  // every report is still delivered to the views
+  QCOMPARE(spy.size(), KeptResults + 50);
+  QCOMPARE(controller.transferIds().size(), KeptResults);
+  QVERIFY(!isKept(controller, 50));
+  QVERIFY(!isKept(controller, 1));
+  for (quint32 id = KeptResults - 50; id <= KeptResults + 50; ++id) {
+    QVERIFY2(isKept(controller, id), qPrintable(QString::number(id)));
+    QCOMPARE(controller.transferStatus(id).state, QStringLiteral("finished"));
+  }
+}
+
+void FileTransferControllerTests::transferState_neverEvictsRunningTransfers()
+{
+  using namespace deskflow::ipc;
+  RecordingClient client;
+  FileTransferController controller(&client);
+
+  // the running transfers are older than every result
+  constexpr quint32 firstRunning = 1000;
+  for (quint32 id = firstRunning; id < firstRunning + 100; ++id) {
+    feedState(client, id, id % 2 == 0 ? TransferStates::Sending : TransferStates::Receiving);
+  }
+  for (quint32 id = 1; id <= KeptResults + 50; ++id) {
+    feedState(client, id, TransferStates::Failed);
+  }
+
+  QCOMPARE(controller.transferIds().size(), KeptResults + 100);
+  for (quint32 id = firstRunning; id < firstRunning + 100; ++id) {
+    QVERIFY2(isKept(controller, id), qPrintable(QString::number(id)));
+  }
+  QVERIFY(!isKept(controller, 50));
+  QVERIFY(isKept(controller, 51));
+}
+
+void FileTransferControllerTests::transferState_resultThatRunsAgainIsKept()
+{
+  using namespace deskflow::ipc;
+  RecordingClient client;
+  FileTransferController controller(&client);
+
+  feedState(client, 1, TransferStates::Received);
+  for (quint32 id = 2; id <= KeptResults; ++id) {
+    feedState(client, id, TransferStates::Cancelled);
+  }
+
+  // a transfer that reports a running state again is no longer an old result
+  feedState(client, 1, TransferStates::Sending);
+  for (quint32 id = KeptResults + 1; id <= KeptResults * 2; ++id) {
+    feedState(client, id, TransferStates::Finished);
+  }
+
+  QVERIFY2(isKept(controller, 1), "running transfer was evicted");
+  QCOMPARE(controller.transferStatus(1).state, TransferStates::Sending);
+  QCOMPARE(controller.transferIds().size(), KeptResults + 1);
+  QVERIFY(!isKept(controller, KeptResults));
+  QVERIFY(isKept(controller, KeptResults * 2));
 }
 
 void FileTransferControllerTests::targets_areDecodedIntoProperties()

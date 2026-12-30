@@ -37,6 +37,7 @@ struct FileTransferStatus
  *
  * The controller owns no lifecycle rules: it keeps the last state reported per
  * transfer id and leaves the interpretation of the state strings to the views.
+ * Ended transfers leave the table after a fixed count; running ones stay.
  */
 class FileTransferController : public QObject
 {
@@ -86,8 +87,13 @@ private Q_SLOTS:
   void onCommandReceived(const QString &command, const QString &args);
 
 private:
+  void onTransferState(const QString &args);
+  void storeTransferState(const deskflow::ipc::FileTransferState &state);
+
+private:
   ipc::CoreIpcClient *m_client = nullptr;
   QHash<quint32, FileTransferStatus> m_statuses;
+  QList<quint32> m_resultOrder;
   deskflow::ipc::FileTargets m_targets;
   deskflow::ipc::FileReceiveRequest m_receiveRequest;
   deskflow::ipc::SwitchPauseState m_switchPauseState;
