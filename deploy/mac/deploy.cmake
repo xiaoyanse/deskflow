@@ -18,6 +18,16 @@ if (OSX_BUNDLE)
     \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_PROJECT_PROPER_NAME}.app\"
     -hardened-runtime -timestamp \"-codesign=${_codesign_identity}\"
   )")
+  if (NOT APPLE_CODESIGN_DEV)
+    # An ad-hoc signature has no team ID, so the hardened runtime of the
+    # executables would reject the ad-hoc signed Qt frameworks deployed
+    # above; library validation is turned off for such bundles.
+    install(CODE "execute_process(COMMAND /usr/bin/codesign
+      --force --deep --options runtime
+      --entitlements \"${MY_DIR}/entitlements-adhoc.plist\"
+      --sign - \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_PROJECT_PROPER_NAME}.app\"
+    )")
+  endif()
   set(CPACK_PACKAGE_ICON "${MY_DIR}/dmg-volume.icns")
   set(CPACK_DMG_BACKGROUND_IMAGE "${MY_DIR}/dmg-background.tiff")
   set(CPACK_DMG_DS_STORE_SETUP_SCRIPT "${MY_DIR}/generate_ds_store.applescript")
