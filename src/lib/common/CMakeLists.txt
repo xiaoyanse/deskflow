@@ -21,6 +21,8 @@ add_library(common STATIC
   IpcPayload.h
   I18N.h
   I18N.cpp
+  Instance.cpp
+  Instance.h
   KeyModifierID.h
   KeyboardModifier.h
   KeySequence.h

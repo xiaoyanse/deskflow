@@ -8,6 +8,7 @@
 
 #include "base/Log.h"
 #include "common/Constants.h"
+#include "common/Instance.h"
 
 #include <QLocalSocket>
 
@@ -17,7 +18,7 @@ namespace deskflow::core::ipc {
 
 static CoreIpcServer *s_instance = nullptr;
 
-CoreIpcServer::CoreIpcServer(QObject *parent) : IpcServer(parent, kCoreIpcName, QStringLiteral("core"))
+CoreIpcServer::CoreIpcServer(QObject *parent) : IpcServer(parent, common::coreIpcName(), QStringLiteral("core"))
 {
   assert(s_instance == nullptr);
   s_instance = this;

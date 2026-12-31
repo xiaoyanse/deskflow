@@ -9,6 +9,7 @@
 #include "common/Constants.h"
 #include "common/ExitCodes.h"
 #include "common/I18N.h"
+#include "common/Instance.h"
 #include "common/PlatformInfo.h"
 #include "common/UrlConstants.h"
 #include "common/VersionInfo.h"
@@ -95,7 +96,7 @@ int main(int argc, char *argv[])
     return s_exitSuccess;
   }
 
-  const auto shmId = QStringLiteral("%1-gui").arg(kAppId);
+  const auto shmId = deskflow::common::instanceName(QStringLiteral("%1-gui").arg(kAppId));
   // Create a shared memory segment with a unique key
   // This is to prevent a new instance from running if one is already running
   QSharedMemory sharedMemory(shmId);

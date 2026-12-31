@@ -9,6 +9,7 @@
 #include "LogLevel.h"
 #include "NetworkProtocol.h"
 #include "UrlConstants.h"
+#include "common/Instance.h"
 #include "common/KeyboardModifier.h"
 
 #include <QCoreApplication>
@@ -70,13 +71,19 @@ void Settings::clearState()
 Settings::Settings(QObject *parent) : QObject(parent), m_settingsWatcher{new QFileSystemWatcher(this)}
 {
   QString fileToLoad;
+  // An explicit settings file outranks every built-in location, so a parallel instance never shares one.
+  const auto overrideFile = deskflow::common::settingsFileOverride();
 #ifdef Q_OS_WIN
   const auto portableFile = portableSettingsFile();
   qDebug().noquote() << "checking for portable settings file at:" << portableFile;
-  if (QFile(portableFile).exists())
+  if (overrideFile)
+    fileToLoad = *overrideFile;
+  else if (QFile(portableFile).exists())
     fileToLoad = portableFile;
 #else
-  if (const auto xdgConfigHome = qEnvironmentVariable("XDG_CONFIG_HOME"); !xdgConfigHome.isEmpty())
+  if (overrideFile)
+    fileToLoad = *overrideFile;
+  else if (const auto xdgConfigHome = qEnvironmentVariable("XDG_CONFIG_HOME"); !xdgConfigHome.isEmpty())
     fileToLoad = QStringLiteral("%1/%2/%2.conf").arg(xdgConfigHome, kAppName);
 #endif
   else if (QFile(UserSettingFile).exists())
@@ -98,9 +105,10 @@ Settings::Settings(QObject *parent) : QObject(parent), m_settingsWatcher{new QFi
   const auto stateBase = !xdgStateHome.isEmpty()
                              ? xdgStateHome
                              : QStandardPaths::standardLocations(QStandardPaths::GenericStateLocation).at(0);
-  const auto stateFile = QStringLiteral("%1/%2.state").arg(stateBase, kAppName);
+  const auto defaultStateFile = QStringLiteral("%1/%2.state").arg(stateBase, kAppName);
 
-  m_stateSettings = new QSettings(stateFile, QSettings::IniFormat, this);
+  m_stateSettings =
+      new QSettings(deskflow::common::stateFileOverride().value_or(defaultStateFile), QSettings::IniFormat, this);
 
   upgradeSettings();
   cleanSettings();
@@ -452,6 +460,10 @@ QString Settings::settingsFile()
 QString Settings::settingsPath()
 {
 #ifdef Q_OS_WIN
+  // An explicit settings file moves the derived files (server config, certificates) with it.
+  if (deskflow::common::settingsFileOverride())
+    return QFileInfo(instance()->m_settings->fileName()).absolutePath();
+
   if (!isPortableMode())
     return SystemDir;
 #endif

@@ -9,6 +9,20 @@ create_test(
 )
 
 create_test(
+  NAME InstanceTests
+  DEPENDS common
+  SOURCE InstanceTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/common"
+)
+
+create_test(
+  NAME InstanceFallbackTests
+  DEPENDS common
+  SOURCE InstanceFallbackTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/common"
+)
+
+create_test(
   NAME LogLevelTests
   DEPENDS common
   SOURCE LogLevelTests.cpp
