@@ -36,3 +36,8 @@ add_library(client STATIC
 )
 
 target_link_libraries(client PUBLIC common)
+
+# The product file-transfer assembly in this library uses the engine of the app library.
+if(UNIX AND NOT APPLE)
+  target_link_libraries(client PRIVATE app)
+endif()
