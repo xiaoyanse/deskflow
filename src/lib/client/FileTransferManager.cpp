@@ -394,14 +394,15 @@ void FileTransferManager::onReceiveProgress(uint32_t id, uint64_t done, uint64_t
 
 void FileTransferManager::onReceiveFinished(uint32_t id, const QString &name)
 {
-  // The whole file arrived, whatever the size field of the slot knew.
-  const auto total = m_connection->receive().totalBytes();
-  if (const auto slot = m_ledger.fileReceived(id, name, total != 0 ? total : noBytes)) {
+  // The endpoint has stopped receiving and tells no size any more; the slot
+  // kept the one the offer declared.
+  if (const auto slot = m_ledger.fileReceived(id, name, noBytes)) {
     m_ledger.rename(slot->guiId, name);
     m_ledger.end(*slot, payload::TransferStates::Received, QString());
     LOG_INFO(
         "file transfer with \"%s\" finished: \"%s\" (%llu/%llu bytes)", m_peerName.toStdString().c_str(),
-        name.toStdString().c_str(), static_cast<unsigned long long>(total), static_cast<unsigned long long>(total)
+        name.toStdString().c_str(), static_cast<unsigned long long>(slot->size),
+        static_cast<unsigned long long>(slot->size)
     );
   }
 }

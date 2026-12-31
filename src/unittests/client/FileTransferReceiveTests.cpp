@@ -8,6 +8,8 @@
 
 #include "base/Log.h"
 
+#include "../shared/LogCapture.h"
+
 #include <QTest>
 
 #include <cstdint>
@@ -35,6 +37,7 @@ private Q_SLOTS:
 
   void settingsNotArrived_offerIsRefusedAndNothingIsWritten();
   void enabledOffer_isTakenAndTheFileLandsWithAReceivedState();
+  void receivedFile_reportsItsSizeToTheGuiAndTheLog();
   void digestMismatch_failsAndLeavesNoFile();
   void askFirstSetting_holdsTheOfferAsksTheGuiAndWritesNothing();
   void askFirst_manyOffers_fourAreHeldAndTheRestAnsweredBusy();
@@ -108,6 +111,27 @@ void FileTransferReceiveTests::enabledOffer_isTakenAndTheFileLandsWithAReceivedS
   QCOMPARE(rig.lastError(), QString());
   QCOMPARE(rig.states.back().name, QStringLiteral("notes.txt"));
   QCOMPARE(rig.states.back().transferred, qint64(5));
+}
+
+void FileTransferReceiveTests::receivedFile_reportsItsSizeToTheGuiAndTheLog()
+{
+  ManagerRig rig;
+  rig.connect();
+  rig.receive(Body);
+
+  LogCapture capture(QStringLiteral("finished:"));
+  Log::getInstance()->insert(&capture);
+  rig.proxy.arrive(endOf(OfferId, 1, Body));
+  Log::getInstance()->remove(&capture);
+
+  QCOMPARE(rig.lastState(), TransferStates::Received);
+  QCOMPARE(rig.states.back().size, qint64(Body.size()));
+  QCOMPARE(rig.states.back().transferred, qint64(Body.size()));
+  QCOMPARE(capture.count(), 1);
+  const auto bytes = QStringLiteral("(%1/%2 bytes)")
+                          .arg(QString::number(Body.size()))
+                          .arg(QString::number(Body.size()));
+  QVERIFY2(capture.lines().back().contains(bytes), qPrintable(capture.lines().back()));
 }
 
 void FileTransferReceiveTests::digestMismatch_failsAndLeavesNoFile()
