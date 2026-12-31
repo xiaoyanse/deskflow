@@ -160,40 +160,42 @@ jobs:
         with:
           like: ${{ matrix.target.like }}
 
-      - name: Test Windows portable ZIP
-        id: windows-zip-check
-        if: >-
-          ${{ success() && runner.os == 'Windows' &&
-          steps.package-build.outcome == 'success' &&
-          steps.checkout-clean.outcome == 'success' &&
-          steps.package-unit-tests.outcome == 'success' }}
-        timeout-minutes: 2
-        shell: bash
-        run: |
-          commit=$(git rev-parse HEAD)
-          test "$commit" = "$GITHUB_SHA"
-          short_sha=$(git rev-parse --short=8 HEAD)
-          python -I -B .github/scripts/diagnose_windows_portable.py \
-            --build "$GITHUB_WORKSPACE/build" --scratch "$RUNNER_TEMP" \
-            --version "$DESKFLOW_VERSION" --label "$DESKFLOW_PACKAGE_VERSION" \
-            --commit "$commit" --short-sha "$short_sha" \
-            --report "$RUNNER_TEMP/windows-portable-zip-diagnostic-$GITHUB_RUN_ATTEMPT.json"
-
-      # Diagnostic artifacts are not release inputs. A verified uploader is not wired yet.
+      # Diagnostic artifacts are not release inputs.
       - name: Upload
         uses: actions/upload-artifact@v7
         with:
           name: fork-${{ matrix.target.name }}
           path: ${{ github.workspace }}/build/deskflow[-_]*.*
 
-      - name: Upload Windows ZIP diagnostic report
-        if: ${{ !cancelled() && steps.windows-zip-check.outcome == 'success' }}
-        continue-on-error: true
-        timeout-minutes: 2
+      # Verified release input: unpack each package, run core --version,
+      # write manifest.json beside the packages. The packages directory is the
+      # artifact root. Native unpacking refuses to run outside a hosted runner.
+      - name: Verify packages
+        id: verified-packages
+        if: ${{ success() }}
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit=$(git rev-parse HEAD)
+          test "$commit" = "$GITHUB_SHA"
+          short_sha=$(git rev-parse --short=8 HEAD)
+          work="$RUNNER_TEMP/fork-verified-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          python_cmd=python3
+          if [ "$RUNNER_OS" == "Windows" ]; then python_cmd=python; fi
+          "$python_cmd" -I -B .github/scripts/stage_verified_packages.py \
+            --build "$GITHUB_WORKSPACE/build" --work "$work" \
+            --group "${{ matrix.target.name }}" \
+            --version "$DESKFLOW_VERSION" --commit "$commit" --short-sha "$short_sha"
+          cat "$work"/evidence/*.json
+
+      - name: Upload verified packages
+        if: ${{ success() }}
+        timeout-minutes: 10
         uses: actions/upload-artifact@v7
         with:
-          name: fork-diagnostic-windows-portable-zip-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/windows-portable-zip-diagnostic-${{ github.run_attempt }}.json
+          name: fork-verified-${{ matrix.target.name }}
+          path: ${{ runner.temp }}/fork-verified-${{ github.run_id }}-${{ github.run_attempt }}/packages
           if-no-files-found: error
 
   release:
