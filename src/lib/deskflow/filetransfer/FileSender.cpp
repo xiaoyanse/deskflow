@@ -6,6 +6,8 @@
 
 #include "deskflow/filetransfer/FileSender.h"
 
+#include "deskflow/filetransfer/FileSessionTypes.h"
+
 #include <QByteArray>
 #include <QByteArrayView>
 
@@ -122,6 +124,12 @@ void FileSender::onAccept(const FileAcceptMsg &msg, double now)
     return;
   }
 
+  if (msg.result == AnswerAsked) {
+    // the peer asks its user: the offer stands and the final answer comes
+    // after; the peer is alive, so the stall clock starts again
+    restartTimer(now);
+    return;
+  }
   if (msg.result != AcceptResultOk) {
     cancelWith(CancelReason::Declined);
     return;

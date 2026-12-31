@@ -79,9 +79,8 @@ public:
   void sendFile(const QString &target, const QString &path);
   void cancelFile(quint32 id);
   void requestTargets();
-  /// replyFileReceive answers a request to take a file. There is no ask flow
-  /// yet: every offer is refused under the ask policy, so the answer is
-  /// dropped with a log line.
+  /// replyFileReceive answers a request to take a file that the manager
+  /// holds for the user; one that ended meanwhile is dropped with a log line.
   void replyFileReceive(quint32 id, bool accept);
   void setSwitchPause(int seconds);
   //@}

@@ -130,6 +130,9 @@ public:
   uint64_t receivedBytes() const;
   /// totalBytes is the size the running offer declared.
   uint64_t totalBytes() const;
+  /// isAnswered tells whether an offer with \p offerId counts as answered,
+  /// so another with it is ignored: its own, or one of a later number.
+  bool isAnswered(uint32_t offerId) const;
   //@}
 
 private:
@@ -146,8 +149,6 @@ private:
   void refuse(const FileOfferMsg &msg, uint8_t answer);
   /// drop releases the receiver; the temp file is left to the caller.
   void drop();
-  /// isAnswered tells whether an id was already used by an offer.
-  bool isAnswered(uint32_t offerId) const;
   /// isCurrent tells whether a message belongs to the running transfer.
   bool isCurrent(uint32_t transferId) const;
 

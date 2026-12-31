@@ -8,6 +8,7 @@
 
 #include "client/FileTransferConnection.h"
 #include "client/FileTransferLedger.h"
+#include "deskflow/filetransfer/FileAskGate.h"
 #include "client/ServerProxy1_10.h"
 #include "deskflow/filetransfer/FileMessageRouter.h"
 #include "deskflow/filetransfer/FileMessageSink.h"
@@ -19,7 +20,6 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <optional>
 
 namespace deskflow::client {
 
@@ -118,19 +118,27 @@ public:
   /// from; for an owner that knows the event queue only once it exists.
   void setEngineFactory(filetransfer::SendEngineFactory engineFactory);
 
-  /// setPeerName names the server this computer is connected to; it is the
-  /// only target a file can be sent to from here.
+  /// setPeerName names the server this computer is connected to; a file is
+  /// sent to it by that name.
   void setPeerName(const QString &name);
+  /// setPeerKnowsAsk tells whether the server negotiated 1.11 or later, the
+  /// only version whose answers tell a held offer apart from a refusal.
+  void setPeerKnowsAsk(bool knows);
   /// requestFileTargets tells the GUI the current target list.
   void requestFileTargets();
 
   /// @name Actions of the GUI
   //@{
-  /// sendFile offers a local file to the server. A request that cannot start
-  /// is reported as failed at once, under an id of its own.
-  void sendFile(const QString &path);
+  /// sendFile offers a local file to the computer named \p target, which is
+  /// the server when \p target is empty or its name; another name goes on
+  /// the wire for the server to relay. A request that cannot start is
+  /// reported as failed at once, under an id of its own.
+  void sendFile(const QString &path, const QString &target = QString());
   /// cancel stops the transfer the GUI knows by \p guiId.
   void cancel(quint32 guiId);
+  /// replyFileReceive answers the receive request the GUI knows as \p
+  /// guiId. A request that ended meanwhile is dropped with a log line.
+  void replyFileReceive(quint32 guiId, bool accept);
   /// setSwitchPause asks the server to pause edge switching for \p seconds,
   /// 0 releases it. It does not depend on the feature switch.
   void setSwitchPause(int seconds);
@@ -141,9 +149,12 @@ public:
 
   /// @name Messages of the server that the router leaves to this class
   //@{
-  /// fileOffer takes an offer, unless this computer asks first: then the
-  /// offer is answered with a refusal and nothing is written.
+  /// fileOffer takes an offer, or holds it until the user agreed while the
+  /// settings ask first. Nothing is written before that.
   void fileOffer(const FileOfferMsg &msg) override;
+  /// fileCancel ends the transfer the server cancelled, or the receive
+  /// request of an offer it withdrew.
+  void fileCancel(const FileCancelMsg &msg) override;
   /// fileQuery is not expected on this side: only the server asks for a list.
   void fileQuery(const FileQueryMsg &) override;
   /// fileList is not expected on this side; the targets are pushed instead.
@@ -163,6 +174,22 @@ private:
   /// installReports wires the reports of the endpoints to this class.
   void installReports();
 
+  /// @name offers held for an answer of the user
+  //@{
+  /// holdOffer keeps \p msg back and asks the GUI.
+  void holdOffer(const FileOfferMsg &msg);
+  /// takeOffer hands an offer to the endpoint of the connection.
+  void takeOffer(const FileOfferMsg &msg);
+  /// rejectAsk answers \p request with the FTAR result \p answer.
+  void rejectAsk(const filetransfer::AskRequest &request, uint8_t answer);
+  /// resolveAsk ends \p request for the GUI, with the reason \p reason.
+  void resolveAsk(const filetransfer::AskRequest &request, const QString &reason);
+  /// expireAsks ends the requests whose deadline passed.
+  void expireAsks();
+  /// dropAsks ends the requests of the connection, which went away.
+  void dropAsks();
+  //@}
+
   /// @name The reports of the endpoints
   //@{
   void onReceiveProgress(uint32_t id, uint64_t done, uint64_t total);
@@ -173,14 +200,15 @@ private:
   void onSendProgress(uint32_t id, uint64_t done, uint64_t total);
   void onSendFinished(uint32_t id, const QString &name);
   void onSendCancelled(uint32_t id);
+  void onSendAsked(uint32_t id);
   void onSendFailed(uint32_t id, filetransfer::FileFailure failure, uint32_t detail);
   //@}
 
   ManagerDeps m_deps;
   filetransfer::FileSettings m_settings;
-  /// m_receiveDirSwept keeps the sweep of the remains of dead transfers to
-  /// the first enabled settings that resolve a receive folder.
-  bool m_receiveDirSwept = false;
+  /// m_sweptReceiveDirs are the receive folders whose remains of dead
+  /// transfers were swept: a folder the settings name later is swept too.
+  QStringList m_sweptReceiveDirs;
   /// m_switchingOff is set while the endpoints are turned off by the
   /// settings: a transfer they cancel for that reports why.
   bool m_switchingOff = false;
@@ -188,21 +216,21 @@ private:
   /// cancel by the user.
   QString cancelReason() const;
 
-  /// m_asking is set while an offer is refused on a computer that asks first;
-  /// the report of the endpoint that follows is held back by the rate below.
+  /// m_asking is set while the endpoint answers an offer whose receive
+  /// request ended without a yes; the report it raises is held back, as
+  /// the GUI was told by receiveResolved.
   bool m_asking = false;
-  /// m_refusalReportedAt is when the GUI was last told of a refused offer of
-  /// this connection; m_refusalsMerged counts those not told since, and
-  /// m_refusalMergedLoggedAt is when that count was last written to the log.
-  std::optional<double> m_refusalReportedAt;
-  std::optional<double> m_refusalMergedLoggedAt;
-  uint32_t m_refusalsMerged = 0;
   QString m_peerName;
   std::unique_ptr<FileTransferConnection> m_connection;
   /// m_reports tells the GUI what the manager itself has to say; the ledger
   /// holds a copy for the transfer states.
   ManagerReports m_reports;
   TransferLedger m_ledger;
+  /// m_ask holds the offers that wait for an answer of the user.
+  filetransfer::FileAskGate m_ask;
+  /// m_peerKnowsAsk tells whether the server's answers tell a held offer
+  /// apart from a refusal; it is so from 1.11 on.
+  bool m_peerKnowsAsk = false;
 };
 
 } // namespace deskflow::client

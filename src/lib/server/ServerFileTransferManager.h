@@ -7,6 +7,7 @@
 #pragma once
 
 #include "common/IpcPayload.h"
+#include "deskflow/filetransfer/FileAskGate.h"
 #include "deskflow/filetransfer/FileReceiveEndpoint.h"
 #include "deskflow/filetransfer/FileSendEndpoint.h"
 #include "deskflow/filetransfer/FileSettings.h"
@@ -20,6 +21,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -76,6 +78,10 @@ struct GuiReports
   std::function<void(const payload::FileTransferState &state)> transfer;
   std::function<void(const payload::FileTargets &targets)> targets;
   std::function<void(const payload::SwitchPauseState &state)> pause;
+  /// receiveRequest asks the user to take a file; receiveResolved ends
+  /// such a request that ended without the user's answer.
+  std::function<void(const payload::FileReceiveRequest &request)> receiveRequest;
+  std::function<void(const payload::FileReceiveResolved &resolved)> receiveResolved;
 };
 
 /**
@@ -109,8 +115,11 @@ struct ServerFileEnvironment
 
 class ServerFilePeer;
 
-//! How often one peer's offers refused by policy are reported to the GUI.
+//! How often one peer's offers refused because the feature is off are
+//! reported to the GUI.
 constexpr double kPolicyRefusalReportSeconds = 1.0;
+//! The minor version from which a peer knows the answers of the ask flow.
+constexpr int kAskMinorVersion = 11;
 
 /**
  * @brief ServerFileTransferManager runs file transfer on the primary: it owns
@@ -136,6 +145,12 @@ constexpr double kPolicyRefusalReportSeconds = 1.0;
  * ServerFileRelay, message by message. Nothing of it is written here and the
  * GUI of this computer is told nothing; it needs the feature to be on no
  * more than a switch pause does.
+ *
+ * An offer for this computer that arrives while the settings ask first is
+ * held by FileAskGate: the GUI of this computer is asked, and the offer
+ * goes to the endpoint only once the user agreed. Nobody's answer by the
+ * deadline, a cancel of the sender or the connection going away ends the
+ * request, and the offer is then refused.
  */
 class ServerFileTransferManager
 {
@@ -190,6 +205,9 @@ public:
   bool sendFile(const QString &target, const QString &path);
   /// cancel ends the transfer the GUI knows as \p id, whichever direction.
   void cancel(quint32 id);
+  /// replyFileReceive answers the receive request the GUI knows as \p id.
+  /// A request that ended meanwhile is dropped with a log line.
+  void replyFileReceive(quint32 id, bool accept);
   /// requestTargets answers the GUI with the computers a file can go to.
   void requestTargets();
   /// setSwitchPause applies the pause the GUI asked for; 0 releases it.
@@ -227,12 +245,35 @@ private:
   void reportFinished(const void *key, bool sending, uint32_t wireId, const QString &name);
   void reportCancelled(const void *key, bool sending, uint32_t wireId);
   void reportFailed(const void *key, bool sending, uint32_t wireId, proto::FileFailure failure, uint32_t detail);
+  /// reportAsked notes that the peer is asking its user about the offer.
+  void reportAsked(const void *key, uint32_t wireId);
   void reportRefused(const void *key, uint32_t wireId, uint8_t answer, const QString &name, bool asked);
   //@}
 
   /// onPeerOffer answers an offer the peer sent, or relays it when it is
   /// for another peer.
   void onPeerOffer(const void *key, const proto::FileOfferMsg &msg);
+
+  /// @name offers held for an answer of the user
+  //@{
+  /// holdOffer keeps the offer \p msg of \p peer back and asks the GUI.
+  void holdOffer(ServerFilePeer &peer, const proto::FileOfferMsg &msg);
+  /// takeOffer hands a held offer to the endpoint of its connection.
+  void takeOffer(const void *key, const proto::FileOfferMsg &msg);
+  /// takeCancel ends the request of the offer \p wireId the peer cancelled.
+  /// @return false when no request of that offer waits.
+  bool takeCancel(const void *key, uint32_t wireId);
+  /// dropAsksOf ends the requests that came on \p key: the connection went.
+  void dropAsksOf(const void *key);
+  /// expireAsks ends the requests whose deadline passed.
+  void expireAsks();
+  /// resolveAsk ends \p request for the GUI, with the reason \p reason.
+  void resolveAsk(const proto::AskRequest &request, const QString &reason);
+  /// endAsk refuses \p request on the wire with \p answer, as the version
+  /// of the peer takes it, and ends it for the GUI with \p reason. A peer
+  /// that is gone is told nothing.
+  void endAsk(const proto::AskRequest &request, uint8_t answer, const QString &reason);
+  //@}
 
   /// @name transfers relayed through this computer
   //@{
@@ -253,7 +294,7 @@ private:
   /// applySettings applies the stored settings to one peer.
   void applySettings(ServerFilePeer &peer) const;
   /// sweepReceiveDirOnce removes the remains of transfers that died with the
-  /// core, the first time enabled settings name a receive folder.
+  /// core, once for every receive folder the enabled settings name.
   void sweepReceiveDirOnce();
   /// tell reports one transfer to the GUI under \p id.
   void tell(
@@ -276,9 +317,11 @@ private:
   const QString m_primaryName;
   const ServerFileEnvironment m_env;
   proto::FileSettings m_settings;
-  /// m_sweptReceiveDir keeps the sweep of the remains of dead transfers to
-  /// the first enabled settings that resolve a receive folder.
-  bool m_sweptReceiveDir = false;
+  /// m_sweptReceiveDirs are the receive folders whose remains of dead
+  /// transfers were swept: a folder the settings name later is swept too.
+  std::set<QString> m_sweptReceiveDirs;
+  /// m_ask holds the offers that wait for an answer of the user.
+  proto::FileAskGate m_ask;
   /// m_peers by key; m_order has the keys in the order they connected.
   std::map<const void *, std::unique_ptr<ServerFilePeer>> m_peers;
   std::vector<const void *> m_order;

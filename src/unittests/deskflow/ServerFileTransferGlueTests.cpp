@@ -150,6 +150,7 @@ private Q_SLOTS:
   void settingsPushedBeforeListening_areHandedOver();
   void targetsRequestFromTheGui_isAnsweredOnTheCoreThread();
   void cancelFromTheGui_endsTheTransferOnTheCoreThread();
+  void replyFromTheGui_answersTheHeldOfferOnTheCoreThread();
   void keepAlive_endsWhenTheGlueGoes_whileTheSettingsHandoverIsStillQueued();
 
 private:
@@ -377,6 +378,33 @@ void ServerFileTransferGlueTests::cancelFromTheGui_endsTheTransferOnTheCoreThrea
       lastReport.rfind("1 cancelled", 0) == 0,
       qPrintable(QStringLiteral("the GUI was not told of the cancel: %1").arg(QString::fromStdString(lastReport)))
   );
+}
+
+void ServerFileTransferGlueTests::replyFromTheGui_answersTheHeldOfferOnTheCoreThread()
+{
+  m_core->runOnCore([this] { m_glue->connectCommands(*m_ipc); });
+  m_core->runOnCore([this] { bindPeer(); });
+  GuiSocket gui(m_pipeName);
+  QVERIFY(gui.isConnected());
+  gui.handshake();
+  // the feature is on and this computer asks before it takes a file
+  auto asking = enabledSettings();
+  asking.askBeforeReceive = true;
+  gui.push(payload::Commands::FileSettings, payload::encodePayload(asking));
+  QTRY_VERIFY_WITH_TIMEOUT(isEnabled(), kTimeoutMs);
+
+  // the offer is held, and the GUI is asked under the number 1
+  m_core->runOnCore([this] { m_glue->manager().peerMessages(&m_peer)->fileOffer(offerOf(1, 5)); });
+  QCOMPARE(onCore<size_t>([this] { return m_world.asks(); }), size_t(1));
+  QVERIFY(!wireHas("FTAR"));
+  QCOMPARE(onCore<std::string>([this] { return m_world.gui.back(); }), std::string("ask 1 notes.txt 5 peer"));
+
+  // the reply is raised on the thread of the IPC server and reaches the
+  // manager on the core thread: the offer is taken there
+  gui.push(payload::Commands::FileReceiveReply, payload::encodePayload(payload::FileReceiveReply{1, true}));
+  QTRY_VERIFY_WITH_TIMEOUT(wireHas("FTAR"), kTimeoutMs);
+  QCOMPARE(onCore<std::string>([this] { return m_world.gui.back(); }), std::string("resolved 1 accepted"));
+  QVERIFY(!wireHas("FTCL"));
 }
 
 void ServerFileTransferGlueTests::keepAlive_endsWhenTheGlueGoes_whileTheSettingsHandoverIsStillQueued()

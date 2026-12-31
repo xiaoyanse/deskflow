@@ -36,8 +36,8 @@ private Q_SLOTS:
   void settingsNotArrived_offerIsRefusedAndNothingIsWritten();
   void enabledOffer_isTakenAndTheFileLandsWithAReceivedState();
   void digestMismatch_failsAndLeavesNoFile();
-  void askFirstSetting_refusesTheOfferAndWritesNothing();
-  void askFirst_manyOffersAreAllAnswered_andTheGuiIsToldOnceASecond();
+  void askFirstSetting_holdsTheOfferAsksTheGuiAndWritesNothing();
+  void askFirst_manyOffers_fourAreHeldAndTheRestAnsweredBusy();
   void receive_cancelledByTheGui_sendsCancelAndDropsTheTempFile();
   void receive_withoutChunksForTooLong_failsOnTick();
   // Settings and connection
@@ -130,52 +130,64 @@ void FileTransferReceiveTests::digestMismatch_failsAndLeavesNoFile()
   QCOMPARE(rig.states.back().transferred, qint64(5));
 }
 
-void FileTransferReceiveTests::askFirstSetting_refusesTheOfferAndWritesNothing()
+void FileTransferReceiveTests::askFirstSetting_holdsTheOfferAsksTheGuiAndWritesNothing()
 {
   ManagerRig rig;
   rig.connect();
-  auto asking = enabledSettings();
-  asking.askBeforeReceive = true;
-  rig.manager.applySettings(asking);
+  rig.askFirst();
 
   rig.proxy.arrive(offerOf(OfferId, Body.size()));
 
-  QCOMPARE(rig.proxy.codes(), std::string("FTAR"));
-  QCOMPARE((rig.proxy.at<FileAcceptMsg>(0).result), AnswerDenied);
+  // The server is taken for a 1.10 one: it gets no answer while the offer
+  // waits, and nothing is written before the user says yes.
+  QCOMPARE(rig.proxy.codes(), std::string());
   QCOMPARE(rig.file.factories(), static_cast<size_t>(0));
   QCOMPARE(rig.file.opens(), 0u);
-  QCOMPARE(rig.stateTexts(), statesOf(QStringLiteral("1 failed")));
-  QCOMPARE(rig.lastError(), TransferReasons::Ask);
+  QVERIFY(rig.states.empty());
+  QCOMPARE(rig.asks.size(), size_t(1));
+  QCOMPARE(rig.asks.at(0).id, quint32(1));
+  QCOMPARE(rig.asks.at(0).name, QStringLiteral("notes.txt"));
+  QCOMPARE(rig.asks.at(0).size, qint64(Body.size()));
+  QCOMPARE(rig.asks.at(0).source, QStringLiteral("server"));
 }
 
-void FileTransferReceiveTests::askFirst_manyOffersAreAllAnswered_andTheGuiIsToldOnceASecond()
+void FileTransferReceiveTests::askFirst_manyOffers_fourAreHeldAndTheRestAnsweredBusy()
 {
   ManagerRig rig;
   rig.connect();
-  auto asking = enabledSettings();
-  asking.askBeforeReceive = true;
-  rig.manager.applySettings(asking);
+  rig.askFirst();
 
-  // A peer that keeps offering within one second: every offer is answered on
-  // the wire, and the GUI is told of the first only.
-  std::string answered;
+  // A peer that keeps offering: four requests wait for the user; every
+  // offer after them is answered busy on the wire and told as a failure,
+  // one per offer, as a refusal of a computer that takes unasked is.
   for (uint32_t id = 1; id <= 100; id++) {
     rig.proxy.arrive(offerOf(id, Body.size()));
-    answered += (id > 1 ? " " : "") + std::string("FTAR");
   }
-  QCOMPARE(rig.proxy.codes(), answered);
-  for (size_t i = 0; i < 100; i++) {
+  std::string busy;
+  for (uint32_t id = 5; id <= 100; id++) {
+    busy += (id > 5 ? " " : "") + std::string("FTAR");
+  }
+  QCOMPARE(rig.proxy.codes(), busy);
+  for (size_t i = 0; i < 96; i++) {
+    QCOMPARE((rig.proxy.at<FileAcceptMsg>(i).result), filetransfer::AnswerBusy);
+  }
+  QCOMPARE(rig.asks.size(), size_t(4));
+  QCOMPARE(rig.states.size(), size_t(96));
+  QCOMPARE(rig.lastError(), TransferReasons::Busy);
+
+  // When the four requests time out they are refused and the GUI is told
+  // how each ended; no failed transfer is reported for them.
+  const auto statesBefore = rig.states.size();
+  rig.now += payload::ReceiveAskTimeoutSeconds + 1.0;
+  rig.manager.tick();
+  QCOMPARE(rig.proxy.codes(), busy + " FTAR FTAR FTAR FTAR");
+  for (size_t i = 96; i < 100; i++) {
     QCOMPARE((rig.proxy.at<FileAcceptMsg>(i).result), AnswerDenied);
   }
-  QCOMPARE(rig.stateTexts(), statesOf(QStringLiteral("1 failed")));
-  QCOMPARE(rig.lastError(), TransferReasons::Ask);
-
-  // A second later the next refusal is told, and the ones after it are not.
-  rig.now += 1.0;
-  rig.proxy.arrive(offerOf(101, Body.size()));
-  rig.proxy.arrive(offerOf(102, Body.size()));
-  QCOMPARE(rig.stateTexts(), statesOf(QStringLiteral("1 failed"), QStringLiteral("2 failed")));
-  QCOMPARE(rig.proxy.codes(), answered + " FTAR FTAR");
+  QCOMPARE(rig.states.size(), statesBefore);
+  QCOMPARE(rig.resolved.size(), size_t(4));
+  QCOMPARE(rig.resolved.at(0).id, quint32(1));
+  QCOMPARE(rig.resolved.at(0).reason, payload::ReceiveResolutionReasons::TimedOut);
 }
 
 void FileTransferReceiveTests::receive_cancelledByTheGui_sendsCancelAndDropsTheTempFile()

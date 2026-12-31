@@ -83,6 +83,12 @@ GuiReports productGui()
   gui.pause = [](const payload::SwitchPauseState &state) {
     ipcSendToClient(payload::Commands::SwitchPauseState, payload::encodePayload(state));
   };
+  gui.receiveRequest = [](const payload::FileReceiveRequest &request) {
+    ipcSendToClient(payload::Commands::FileReceiveRequest, payload::encodePayload(request));
+  };
+  gui.receiveResolved = [](const payload::FileReceiveResolved &resolved) {
+    ipcSendToClient(payload::Commands::FileReceiveResolved, payload::encodePayload(resolved));
+  };
   return gui;
 }
 

@@ -5,6 +5,7 @@
  */
 
 #include "deskflow/filetransfer/FileSender.h"
+#include "deskflow/filetransfer/FileSessionTypes.h"
 
 #include "../shared/MemoryStream.h"
 
@@ -272,6 +273,7 @@ private Q_SLOTS:
   void windowUpdate_keepsTheTransferAlive();
   void cancel_stopsTheSending();
   void declined_sendsNothingMore();
+  void asked_isNotTheEnd_theOfferGoesOnWaiting();
   void slowSource_waitsForPump();
   void sourceFailure_cancelsAsError();
   void lateAndForeignMessages_areIgnored();
@@ -599,6 +601,31 @@ void FileSenderTests::declined_sendsNothingMore()
   QCOMPARE(capture.count(), size_t(1));
   QCOMPARE(source.reads(), uint32_t(0));
   QCOMPARE(capture.codeAt(0), codeOf(kMsgFFileOffer));
+}
+
+void FileSenderTests::asked_isNotTheEnd_theOfferGoesOnWaiting()
+{
+  MemorySource source("abc");
+  Capture capture;
+  FileSender sender(
+      [&source](uint32_t maxBytes) { return source.read(maxBytes); },
+      [&capture](const std::string &message) { capture.record(message); }
+  );
+  sender.offer(offerOf(TransferId, 3), 0.0);
+
+  // the peer asks its user: not a refusal, so the offer is not ended
+  sender.onAccept({TransferId, deskflow::filetransfer::AnswerAsked, 0}, 1.0);
+
+  QCOMPARE(stateOf(sender), static_cast<int>(SenderState::Offering));
+  QCOMPARE(capture.count(), size_t(1));
+  QCOMPARE(source.reads(), uint32_t(0));
+
+  // the final answer ends the wait, as after any acceptance: the small file
+  // is read at once and sent to its end
+  sender.onAccept({TransferId, deskflow::filetransfer::AnswerAccept, Credit16}, 2.0);
+  QCOMPARE(stateOf(sender), static_cast<int>(SenderState::Finished));
+  QCOMPARE(source.reads(), uint32_t(1));
+  QCOMPARE(capture.countOf(codeOf(kMsgFFileDataEnd)), size_t(1));
 }
 
 void FileSenderTests::slowSource_waitsForPump()

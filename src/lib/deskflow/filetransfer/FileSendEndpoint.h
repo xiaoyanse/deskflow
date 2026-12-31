@@ -40,6 +40,9 @@ struct SendReports
   /// failed: the detail is the protocol code that came with the failure, 0
   /// when there is none.
   Report<uint32_t, FileFailure, uint32_t> failed;
+  /// asked: the peer is asking its user about the transfer, which goes on
+  /// until its final answer.
+  Report<uint32_t> asked;
 };
 
 /**
@@ -96,6 +99,11 @@ public:
    * @return false when the request was refused.
    */
   bool sendFile(const QString &fileName, uint64_t size, ReadCallback source);
+  /// setOfferTarget names the computer every offer of this end is made for
+  /// after: empty, the default, is the peer itself. The name is put on the
+  /// offer when it leaves this end, as the engine knows nothing of it; only
+  /// the proxies of 1.11 carry it on the wire.
+  void setOfferTarget(const QString &targetName);
   /// cancel stops the transfer that is being sent and tells the peer.
   void cancel();
   /// abort cleans up after the connection ended; nothing is sent.
@@ -165,6 +173,7 @@ private:
   bool isCurrent(uint32_t transferId) const;
 
   FileMessageSink &m_out;
+  std::string m_offerTarget;
   SendEngineFactory m_engineFactory;
   const Clock m_clock;
   SendReports m_reports;

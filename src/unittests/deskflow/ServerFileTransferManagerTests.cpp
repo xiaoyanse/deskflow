@@ -50,7 +50,7 @@ private Q_SLOTS:
   void enabled_targetListOfTheGuiLeavesThisComputerOut();
   void offer_landsIsVerifiedAndIsReportedWithItsFinalName();
   void badDigest_failsAndLeavesNoFile();
-  void askFirst_refusesEveryOffer();
+  void askFirst_holdsTheOfferAndAsksTheGui();
   void send_offersStreamsAndReportsTheFinalName();
   void send_toUnknownOrOldPeer_failsBeforeTheWire();
   void send_rejectedOrCancelledByPeer_isReported();
@@ -173,7 +173,7 @@ void ServerFileTransferManagerTests::badDigest_failsAndLeavesNoFile()
   QCOMPARE(world.gui.back(), std::string("1 failed 0 5 digest"));
 }
 
-void ServerFileTransferManagerTests::askFirst_refusesEveryOffer()
+void ServerFileTransferManagerTests::askFirst_holdsTheOfferAndAsksTheGui()
 {
   ManagerWorld world;
   world.enable(filetransfer::kMaxSizeMbDefault, true);
@@ -181,14 +181,14 @@ void ServerFileTransferManagerTests::askFirst_refusesEveryOffer()
   auto &messages = *world.manager->peerMessages(&world.a);
 
   messages.fileOffer(offerOf(1, Body.size()));
-  // the number counts as answered, so a repeat gets nothing
+  // the offer waits here, so a repeat of it asks nothing twice
   messages.fileOffer(offerOf(1, Body.size()));
 
-  QCOMPARE(world.portA->sink.codes(), std::string("FTAR"));
-  QCOMPARE(world.portA->sink.at<FileAcceptMsg>(0).result, static_cast<uint8_t>(AnswerDenied));
+  // nothing is answered and nothing is written until the user says yes
+  QCOMPARE(world.portA->sink.codes(), std::string());
   QCOMPARE(world.factories, size_t(0));
   QVERIFY(world.landed.empty());
-  QCOMPARE(world.gui, (std::vector<std::string>{"1 failed 0 0 ask notes.txt"}));
+  QCOMPARE(world.gui, (std::vector<std::string>{"ask 1 notes.txt 5 alpha"}));
 }
 
 void ServerFileTransferManagerTests::send_offersStreamsAndReportsTheFinalName()
@@ -457,16 +457,17 @@ void ServerFileTransferManagerTests::floodOfOffersRefusedByPolicy_isReportedOnce
   QVERIFY(world.manager->sendFile(QString("alpha"), Path));
   QCOMPARE(world.gui.back(), std::string("3 sending 0 5"));
 
-  // the same holds when this computer asks first
+  // with the feature on and asking first, every offer is one the user is
+  // asked about: no refusal, so no report to hold back
   world.enable(filetransfer::kMaxSizeMbDefault, true);
   world.portB = world.connect(&world.b, QString("beta"));
   auto &beta = *world.manager->peerMessages(&world.b);
   beta.fileOffer(offerOf(1, Body.size()));
   beta.fileOffer(offerOf(2, Body.size()));
   beta.fileOffer(offerOf(3, Body.size()));
-  QCOMPARE(world.portB->sink.count(), size_t(3));
-  QCOMPARE(world.gui.back(), std::string("4 failed 0 0 ask notes.txt"));
-  QCOMPARE(world.gui.size(), size_t(4));
+  QCOMPARE(world.portB->sink.count(), size_t(0));
+  QCOMPARE(world.gui.back(), std::string("ask 6 notes.txt 5 beta"));
+  QCOMPARE(world.gui.size(), size_t(6));
 }
 
 void ServerFileTransferManagerTests::peerGivenName_isShownWithoutControlBytes()

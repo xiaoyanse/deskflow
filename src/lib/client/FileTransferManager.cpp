@@ -25,9 +25,6 @@ namespace {
 
 using filetransfer::FileFailure;
 constexpr uint64_t noBytes = 0;
-//! kRefusalReportSeconds is how far apart two reports of refused offers of one
-//! connection are at least, while the computer asks before it takes a file.
-constexpr double kRefusalReportSeconds = 1.0;
 
 /**
  * @brief nameForReport is what the GUI is told of a file name the peer sent:
@@ -54,7 +51,8 @@ QString nameForReport(const QString &name)
 FileTransferManager::FileTransferManager(ManagerDeps deps, ManagerReports reports)
     : m_deps(std::move(deps)),
       m_reports(reports),
-      m_ledger(std::move(reports))
+      m_ledger(std::move(reports)),
+      m_ask(m_deps.clock, static_cast<double>(payload::ReceiveAskTimeoutSeconds))
 {
 }
 
@@ -104,12 +102,11 @@ void FileTransferManager::unbind()
   m_connection->receive().setReports({});
   m_connection->send().setReports({});
   setEndpoints(nullptr, nullptr);
+  // the requests of the ask flow end with the connection they came on
+  dropAsks();
   m_connection.reset();
   m_ledger.clear();
   m_asking = false;
-  m_refusalReportedAt.reset();
-  m_refusalMergedLoggedAt.reset();
-  m_refusalsMerged = 0;
   // The server can no longer be a target.
   requestFileTargets();
 }
@@ -137,10 +134,10 @@ void FileTransferManager::applyToConnection()
   send.setMaxSizeBytes(limit);
   if (m_deps.sinkFactory) {
     receive.setSinkFactory(m_deps.sinkFactory(m_settings.receiveDir));
-    if (!m_receiveDirSwept && m_settings.enabled) {
+    if (m_settings.enabled) {
       const auto dir = filetransfer::resolveReceiveDir(m_settings.receiveDir);
-      if (dir.has_value()) {
-        m_receiveDirSwept = true;
+      if (dir.has_value() && !m_sweptReceiveDirs.contains(*dir)) {
+        m_sweptReceiveDirs.append(*dir);
         filetransfer::sweepOrphanTempFiles(*dir);
       }
     }
@@ -167,6 +164,7 @@ void FileTransferManager::installReports()
   send.finished = [this](uint32_t id, const QString &name) { onSendFinished(id, name); };
   send.cancelled = [this](uint32_t id) { onSendCancelled(id); };
   send.failed = [this](uint32_t id, FileFailure failure, uint32_t detail) { onSendFailed(id, failure, detail); };
+  send.asked = [this](uint32_t id) { onSendAsked(id); };
   m_connection->send().setReports(std::move(send));
 }
 
@@ -183,6 +181,11 @@ void FileTransferManager::setPeerName(const QString &name)
   m_peerName = name;
 }
 
+void FileTransferManager::setPeerKnowsAsk(bool knows)
+{
+  m_peerKnowsAsk = knows;
+}
+
 void FileTransferManager::requestFileTargets()
 {
   // The server is the only target, and only while it can be reached.
@@ -195,7 +198,7 @@ void FileTransferManager::requestFileTargets()
   }
 }
 
-void FileTransferManager::sendFile(const QString &path)
+void FileTransferManager::sendFile(const QString &path, const QString &target)
 {
   const auto name = filetransfer::baseName(path);
   if (!m_connection) {
@@ -214,6 +217,10 @@ void FileTransferManager::sendFile(const QString &path)
   // The endpoint reports a request that cannot start with the id 0, so the
   // id of the GUI is reserved before the call and a report takes it.
   m_ledger.reserve(name, file.size);
+  // The server takes an offer without a target, or with its own name, as
+  // one for itself; any other name is one it is to relay.
+  const bool forTheServer = target.isEmpty() || target.compare(m_peerName, Qt::CaseInsensitive) == 0;
+  m_connection->send().setOfferTarget(forTheServer ? QString() : target);
   const bool started = m_connection->send().sendFile(name, file.size, std::move(file.source));
   if (started) {
     m_ledger.fileSent(m_connection->send().transferId());
@@ -251,8 +258,32 @@ void FileTransferManager::setSwitchPause(int seconds)
   }
 }
 
+void FileTransferManager::replyFileReceive(quint32 guiId, bool accept)
+{
+  auto request = m_ask.reply(guiId);
+  if (!request) {
+    LOG_DEBUG("file receive reply (id: %u, accept: %d) has no request to answer", guiId, accept ? 1 : 0);
+    return;
+  }
+  if (accept) {
+    if (m_connection->receive().isAnswered(request->offer.transferId)) {
+      // a later offer was answered while this one waited: the endpoint would
+      // ignore it, so the server is let go as busy
+      rejectAsk(*request, filetransfer::AnswerBusy);
+      resolveAsk(*request, payload::ReceiveResolutionReasons::Declined);
+      return;
+    }
+    resolveAsk(*request, payload::ReceiveResolutionReasons::Accepted);
+    takeOffer(request->offer);
+    return;
+  }
+  rejectAsk(*request, m_peerKnowsAsk ? filetransfer::AnswerDeclined : filetransfer::AnswerDenied);
+  resolveAsk(*request, payload::ReceiveResolutionReasons::Declined);
+}
+
 void FileTransferManager::tick()
 {
+  expireAsks();
   if (m_connection) {
     m_connection->receive().tick();
     m_connection->send().tick();
@@ -264,14 +295,17 @@ void FileTransferManager::fileOffer(const FileOfferMsg &msg)
   if (!m_connection) {
     return;
   }
-  if (m_settings.askBeforeReceive) {
-    // Asking first is not built yet, so the offer is refused rather than
-    // taken for one that needs no answer. Nothing is written.
-    // The report of the refusal is judged in onOfferRefused by this mark.
-    m_asking = true;
-    m_connection->receive().rejectOffer(msg, filetransfer::AnswerDenied);
+  if (m_settings.enabled && m_settings.askBeforeReceive) {
+    // held here and never handed to the endpoint: a file must not land on
+    // this computer before its user said yes
+    holdOffer(msg);
     return;
   }
+  takeOffer(msg);
+}
+
+void FileTransferManager::takeOffer(const FileOfferMsg &msg)
+{
   filetransfer::FileMessageRouter<ServerProxyFileMessages>::fileOffer(msg);
   // An offer that was taken is known to the GUI from here on, by name, so
   // that the reports while it runs can tell which file they are about.
@@ -284,6 +318,17 @@ void FileTransferManager::fileOffer(const FileOfferMsg &msg)
         static_cast<unsigned long long>(filetransfer::joinFileSize(msg.sizeHigh, msg.sizeLow))
     );
   }
+}
+
+void FileTransferManager::fileCancel(const FileCancelMsg &msg)
+{
+  if (auto request = m_ask.takeWire(m_connection.get(), msg.transferId)) {
+    // the sender withdrew the offer: nothing of it runs here, so the
+    // endpoint is told nothing and no file was touched
+    resolveAsk(*request, payload::ReceiveResolutionReasons::Cancelled);
+    return;
+  }
+  filetransfer::FileMessageRouter<ServerProxyFileMessages>::fileCancel(msg);
 }
 
 void FileTransferManager::fileQuery(const FileQueryMsg &)
@@ -348,21 +393,11 @@ void FileTransferManager::onReceiveFailed(uint32_t id, FileFailure failure, uint
 void FileTransferManager::onOfferRefused(uint32_t id, uint8_t answer, const QString &name)
 {
   if (m_asking) {
+    // ended a request of the ask flow: the GUI was told by
+    // receiveResolved, so no transfer of its own is reported
     m_asking = false;
-    // Every offer gets its answer on the wire; the GUI is told once a second at
-    // most, so that a peer that keeps offering cannot flood it. What is not
-    // told is counted, and the count is written to the log once a second at most.
-    const auto now = m_deps.clock();
-    if (m_refusalReportedAt && now - *m_refusalReportedAt < kRefusalReportSeconds) {
-      m_refusalsMerged++;
-      if (!m_refusalMergedLoggedAt || now - *m_refusalMergedLoggedAt >= kRefusalReportSeconds) {
-        LOG_INFO("%u offers refused without a report of their own", m_refusalsMerged);
-        m_refusalMergedLoggedAt = now;
-        m_refusalsMerged = 0;
-      }
-      return;
-    }
-    m_refusalReportedAt = now;
+    LOG_DEBUG("file receive request answered %u on the wire", answer);
+    return;
   }
   const auto slot = m_ledger.fileRefused(id, name);
   // An endpoint that is off denies as an ask-first computer does; the answer
@@ -426,6 +461,77 @@ void FileTransferManager::onSendFailed(uint32_t id, FileFailure failure, uint32_
         "file transfer with \"%s\" failed %s: (%llu/%llu bytes)", m_peerName.toStdString().c_str(),
         failureReason(failure, detail).toStdString().c_str(), 0ULL, static_cast<unsigned long long>(slot->size)
     );
+  }
+}
+
+void FileTransferManager::holdOffer(const FileOfferMsg &msg)
+{
+  if (!m_connection || m_ask.holds(m_connection.get(), msg.transferId)) {
+    // the same offer again while it waits: nothing new to ask
+    return;
+  }
+  if (m_ask.full()) {
+    // one request too many: answered busy, and reported like any refusal
+    m_connection->receive().rejectOffer(msg, filetransfer::AnswerBusy);
+    return;
+  }
+  const auto guiId = m_ledger.freshId();
+  m_ask.hold(m_connection.get(), guiId, msg, [this, msg] { takeOffer(msg); });
+  if (m_peerKnowsAsk) {
+    m_connection->out().sendFileAccept(FileAcceptMsg{msg.transferId, filetransfer::AnswerAsked, 0});
+  }
+  if (m_reports.receiveRequest) {
+    payload::FileReceiveRequest request;
+    request.id = guiId;
+    request.name = nameForReport(QString::fromStdString(msg.fileName));
+    request.size = static_cast<qint64>(filetransfer::joinFileSize(msg.sizeHigh, msg.sizeLow));
+    request.source = nameForReport(m_peerName);
+    m_reports.receiveRequest(request);
+  }
+}
+
+void FileTransferManager::rejectAsk(const filetransfer::AskRequest &request, uint8_t answer)
+{
+  if (m_connection->receive().isAnswered(request.offer.transferId)) {
+    // a later offer was answered, so the endpoint would say nothing: the
+    // refusal is written for it
+    m_connection->out().sendFileAccept(FileAcceptMsg{request.offer.transferId, answer, 0});
+    return;
+  }
+  // The endpoint marks the offer as answered and sends the refusal; its
+  // report is held back by m_asking, as the GUI knows of the request.
+  m_asking = true;
+  m_connection->receive().rejectOffer(request.offer, answer);
+  m_asking = false;
+}
+
+void FileTransferManager::resolveAsk(const filetransfer::AskRequest &request, const QString &reason)
+{
+  if (m_reports.receiveResolved) {
+    m_reports.receiveResolved(payload::FileReceiveResolved{request.guiId, reason});
+  }
+}
+
+void FileTransferManager::expireAsks()
+{
+  for (const auto &request : m_ask.expire()) {
+    rejectAsk(request, m_peerKnowsAsk ? filetransfer::AnswerAskTimedOut : filetransfer::AnswerDenied);
+    resolveAsk(request, payload::ReceiveResolutionReasons::TimedOut);
+  }
+}
+
+void FileTransferManager::dropAsks()
+{
+  for (const auto &request : m_ask.takeOf(m_connection.get())) {
+    resolveAsk(request, payload::ReceiveResolutionReasons::Cancelled);
+  }
+}
+
+void FileTransferManager::onSendAsked(uint32_t id)
+{
+  // the transfer goes on: the word tells the GUI what the peer is doing
+  if (const auto slot = m_ledger.find(TransferWay::Sending, id)) {
+    m_ledger.note(*slot, payload::TransferReasons::Asked);
   }
 }
 

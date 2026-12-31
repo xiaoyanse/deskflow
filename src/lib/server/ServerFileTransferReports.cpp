@@ -97,9 +97,16 @@ void ServerFileTransferManager::reportRefused(
     return;
   }
   const QString shown = fileWords::displayName(name);
-  if (asked || answer == proto::AnswerDenied) {
-    // refused by policy, which holds until the user changes it: a peer that
-    // keeps offering is answered every time, but reported once in a while
+  if (asked) {
+    // ended a request of the ask flow: the GUI was told by
+    // receiveResolved, so no transfer of its own is reported
+    LOG_DEBUG("file receive request answered %u on the wire", answer);
+    return;
+  }
+  if (answer == proto::AnswerDenied) {
+    // refused because the feature is off, which holds until the user changes
+    // it: a peer that keeps offering is answered every time, but reported
+    // once in a while
     auto *found = peer(key);
     if (found == nullptr || !found->notePolicyRefusal(m_env.clock())) {
       return;
@@ -109,6 +116,18 @@ void ServerFileTransferManager::reportRefused(
   // an offer that was refused is whole in one report: it gets its own number
   const auto id = m_nextId++;
   tell(id, fileWords::failed(), 0, 0, fileWords::refusalReason(answer, asked), shown);
+}
+
+void ServerFileTransferManager::reportAsked(const void *key, uint32_t wireId)
+{
+  if (m_closing) {
+    return;
+  }
+  // the transfer goes on: the word in the error tells the GUI what the
+  // peer is doing meanwhile
+  uint64_t total = 0;
+  const auto id = track(key, true, wireId, false, 0, &total);
+  tell(id, fileWords::sending(), 0, total, payload::TransferReasons::Asked, QString());
 }
 
 void ServerFileTransferManager::failAtOnce(const QString &reason)

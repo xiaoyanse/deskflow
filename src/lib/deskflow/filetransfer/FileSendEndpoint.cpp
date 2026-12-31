@@ -59,6 +59,11 @@ uint64_t FileSendEndpoint::maxSizeBytes() const
   return m_maxSizeBytes;
 }
 
+void FileSendEndpoint::setOfferTarget(const QString &targetName)
+{
+  m_offerTarget = targetName.toStdString();
+}
+
 void FileSendEndpoint::setEngineFactory(SendEngineFactory engineFactory)
 {
   m_engineFactory = std::move(engineFactory);
@@ -125,6 +130,11 @@ void FileSendEndpoint::abort()
 void FileSendEndpoint::onAccept(const FileAcceptMsg &msg)
 {
   if (!isCurrent(msg.transferId) || m_state != State::Active) {
+    return;
+  }
+  if (msg.result == AnswerAsked) {
+    // not an end: the engine is left waiting, and the owner is told
+    makeReport(m_reports.asked, msg.transferId);
     return;
   }
   if (msg.result != AcceptResultOk) {
@@ -232,6 +242,14 @@ uint64_t FileSendEndpoint::bytesAcked() const
 
 void FileSendEndpoint::onMessage(const std::string &bytes)
 {
+  if (!m_offerTarget.empty() && isMessage(kMsgFFileOffer, bytes)) {
+    // the engine knows no target: it is put on the offer here, for the proxy
+    // of 1.11, which carries it on the wire
+    auto offer = *decodeMessage<FileOfferMsg>(kMsgFFileOffer, bytes);
+    offer.targetName = m_offerTarget;
+    m_out.sendFileOffer(offer);
+    return;
+  }
   if (const auto chunk = decodeMessage<FileChunkMsg>(kMsgFFileChunk, bytes)) {
     // The length of a chunk is kept in the order sent, so that an
     // acknowledgement can be turned into bytes.

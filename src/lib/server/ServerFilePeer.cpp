@@ -37,6 +37,7 @@ public:
   std::function<void()> onQuery;
   std::function<void(uint16_t)> onPause;
   std::function<bool(RelayMessage)> onRelay;
+  std::function<bool(uint32_t)> onCancel;
 
   template <typename Msg> bool relayed(const Msg &msg)
   {
@@ -46,6 +47,18 @@ public:
   void fileOffer(const proto::FileOfferMsg &msg) override
   {
     onOffer(msg);
+  }
+
+  // an offer held for an answer of the user owns its number: its cancel
+  // ends the request and reaches no endpoint, which knows nothing of it
+  void fileCancel(const proto::FileCancelMsg &msg) override
+  {
+    if (onCancel && onCancel(msg.transferId)) {
+      return;
+    }
+    if (!relayed(msg)) {
+      proto::FileMessageRouter<ClientProxyFileMessages>::fileCancel(msg);
+    }
   }
 
   // the relay is asked first: a relayed transfer owns its number on that
@@ -60,12 +73,6 @@ public:
   {
     if (!relayed(msg)) {
       proto::FileMessageRouter<ClientProxyFileMessages>::windowUpdate(msg);
-    }
-  }
-  void fileCancel(const proto::FileCancelMsg &msg) override
-  {
-    if (!relayed(msg)) {
-      proto::FileMessageRouter<ClientProxyFileMessages>::fileCancel(msg);
     }
   }
   void fileChunk(const proto::FileChunkMsg &msg) override
@@ -123,6 +130,7 @@ public:
     onQuery = [&peer] { peer.takeQuery(); };
     onPause = [&peer](uint16_t leaseSeconds) { peer.takePause(leaseSeconds); };
     onRelay = [&peer](const RelayMessage &msg) { return peer.relayMessage(msg); };
+    onCancel = [&peer](uint32_t wireId) { return peer.takeCancel(wireId); };
   }
 };
 
@@ -161,6 +169,7 @@ ServerFilePeer::ServerFilePeer(
   send.failed = [this](uint32_t id, proto::FileFailure failure, uint32_t detail) {
     reportFailed(true, id, failure, detail);
   };
+  send.asked = [this](uint32_t id) { reportAsked(id); };
   m_send->setReports(send);
 
   m_router->setEndpoints(m_receive.get(), m_send.get());
@@ -200,6 +209,11 @@ ClientProxyFileMessages &ServerFilePeer::router() const
 void ServerFilePeer::takeOffer(const proto::FileOfferMsg &msg)
 {
   m_owner.onPeerOffer(m_key, msg);
+}
+
+bool ServerFilePeer::takeCancel(uint32_t wireId) const
+{
+  return m_owner.takeCancel(m_key, wireId);
 }
 
 void ServerFilePeer::takeQuery() const

@@ -6,6 +6,7 @@
 
 #include "client/FileTransferCoreBinding.h"
 #include "client/FileTransferIpcBridge.h"
+#include "client/ServerProxy1_11.h"
 #include "client/ServerProxy1_9.h"
 #include "common/Settings.h"
 #include "deskflow/Computer.h"
@@ -19,6 +20,7 @@
 #include <arch/Arch.h>
 #include <base/Log.h>
 
+#include <QLocalServer>
 #include <QStringList>
 #include <QTest>
 
@@ -41,6 +43,66 @@ using deskflow::gui::ipc::CoreIpcClient;
 
 const std::string Body = "abcde";
 
+QString offeredTarget(const std::string &bytes);
+
+/**
+ * @brief offerTargetOf111 sends a file over a fresh connection to a server
+ * of 1.11, whose proxy carries the target of an offer, and gives the
+ * computer that offer names in \p onTheWire.
+ */
+bool offerTargetOf111(const QString &target, QString &onTheWire)
+{
+  const auto attempt = [&](QString &pipeName) {
+    Wire wire;
+    pipeName = wire.pipeName;
+    if (!wire.open() || !wire.until([&] { return wire.gui.isConnected(); })) {
+      return false;
+    }
+    wire.ready();
+    auto proxy = std::make_unique<ServerProxy1_11>(&wire.client, &wire.stream, &wire.events);
+    wire.binding->proxyBound(proxy.get());
+    wire.handshake(*proxy);
+    if (!wire.enable()) {
+      return false;
+    }
+    std::string raw;
+    wire.gui.sendFile(payload::FileSend{target, QStringLiteral("C:/tmp/long.bin")});
+    if (!wire.until([&] {
+          raw += text(wire.stream.takeWritten());
+          return !raw.empty();
+        })) {
+      return false;
+    }
+    onTheWire = offeredTarget(raw);
+    return true;
+  };
+  QString pipeName;
+  // the wire is gone before its pipe is taken down, as the next one needs a
+  // free pipe
+  const bool offered = attempt(pipeName);
+  QLocalServer::removeServer(pipeName);
+  return offered;
+}
+
+//! offeredTarget decodes the first message of \p bytes as the offer that a
+//! proxy of 1.11 writes, and gives the computer it names.
+QString offeredTarget(const std::string &bytes)
+{
+  MessageBytes stream(bytes);
+  stream.read(nullptr, 4);
+  FileOfferMsg plain;
+  decode(stream, plain);
+  if (stream.getSize() == bytes.size()) {
+    // the four fields of 1.10: the offer names nobody
+    return QString();
+  }
+  FileTargetedOfferMsg offer;
+  MessageBytes again(bytes);
+  again.read(nullptr, 4);
+  decode(again, offer);
+  return QString::fromStdString(offer.targetName);
+}
+
 } // namespace
 
 class FileTransferIpcBridgeTests : public QObject
@@ -53,8 +115,11 @@ private Q_SLOTS:
 
   void settings_travelFromTheGuiToTheProxy_andTheTargetsComeBack();
   void incomingFile_landsAndTheGuiIsTold();
+  void receiveRequest_goesToTheGui_andItsReplyTakesTheFile();
+  void receiveRequest_thatTimesOut_isEndedForTheGui();
   void outgoingFile_isOfferedAndFinishesWhenThePeerReports();
   void cancelFromTheGui_stopsTheOutgoingTransfer();
+  void send_offerOf111_namesItsTarget_andTheServerItselfIsLeftOut();
   void switchPause_isSentWhileTheFeatureIsOff();
   void reconnect_releasesTheOldProxyAndBindsTheNewOne();
   void slotsRunningOnTheGuiThread_whileTheBridgeGoesOnAnotherThread_endQuietly();
@@ -143,6 +208,58 @@ void FileTransferIpcBridgeTests::incomingFile_landsAndTheGuiIsTold()
   QCOMPARE(wire.states.back().transferred, qint64(5));
 }
 
+void FileTransferIpcBridgeTests::receiveRequest_goesToTheGui_andItsReplyTakesTheFile()
+{
+  Wire wire;
+  QVERIFY(wire.open());
+  QTRY_VERIFY_WITH_TIMEOUT(wire.gui.isConnected(), kTimeoutMs);
+  wire.ready();
+  QVERIFY(wire.enable());
+  wire.askFirst();
+
+  // The offer is held: nothing is answered or written, and the GUI is asked.
+  QCOMPARE(wire.feed(message(offerOf(1, Body.size()))), std::string());
+  QVERIFY(wire.until([&] { return wire.requests.size() == 1; }));
+  QCOMPARE(wire.requests.at(0).name, QStringLiteral("notes.txt"));
+  QCOMPARE(wire.requests.at(0).size, qint64(Body.size()));
+  QCOMPARE(wire.requests.at(0).source, QStringLiteral("host"));
+  QCOMPARE(wire.file.factories(), static_cast<size_t>(0));
+
+  // The reply of the GUI reaches the manager over the pipe and the queue,
+  // and the file lands.
+  const auto id = wire.requests.at(0).id;
+  wire.gui.sendFileReceiveReply(id, true);
+  QVERIFY(wire.until([&] { return !wire.drain().empty(); }));
+  QCOMPARE(wire.feed(message(FileChunkMsg{1, 0, Body})), std::string("FTAK"));
+  QCOMPARE(wire.feed(message(endOf(1, 1, Body))), std::string("FTDN"));
+  QCOMPARE(wire.file.landed(), QStringLiteral("notes.txt"));
+  QVERIFY(wire.until([&] { return !wire.resolved.empty(); }));
+  QCOMPARE(wire.resolved.at(0).id, id);
+  QCOMPARE(wire.resolved.at(0).reason, payload::ReceiveResolutionReasons::Accepted);
+}
+
+void FileTransferIpcBridgeTests::receiveRequest_thatTimesOut_isEndedForTheGui()
+{
+  Wire wire;
+  QVERIFY(wire.open());
+  QTRY_VERIFY_WITH_TIMEOUT(wire.gui.isConnected(), kTimeoutMs);
+  wire.ready();
+  QVERIFY(wire.enable());
+  wire.askFirst();
+  QCOMPARE(wire.feed(message(offerOf(1, Body.size()))), std::string());
+  QVERIFY(wire.until([&] { return wire.requests.size() == 1; }));
+
+  // The deadline passes: the offer is refused, and the GUI is told how the
+  // request ended.
+  wire.now += payload::ReceiveAskTimeoutSeconds + 1.0;
+  wire.binding->manager().tick();
+  QCOMPARE(wire.drain(), std::string("FTAR"));
+  QCOMPARE(wire.file.factories(), static_cast<size_t>(0));
+  QVERIFY(wire.until([&] { return wire.resolved.size() == 1; }));
+  QCOMPARE(wire.resolved.at(0).id, wire.requests.at(0).id);
+  QCOMPARE(wire.resolved.at(0).reason, payload::ReceiveResolutionReasons::TimedOut);
+}
+
 void FileTransferIpcBridgeTests::outgoingFile_isOfferedAndFinishesWhenThePeerReports()
 {
   Wire wire;
@@ -170,6 +287,21 @@ void FileTransferIpcBridgeTests::outgoingFile_isOfferedAndFinishesWhenThePeerRep
   QCOMPARE(wire.lastState(), payload::TransferStates::Finished);
   QCOMPARE(wire.states.back().name, QStringLiteral("notes.txt"));
   QVERIFY(wire.states.back().error.isEmpty());
+}
+
+void FileTransferIpcBridgeTests::send_offerOf111_namesItsTarget_andTheServerItselfIsLeftOut()
+{
+  // a file for another computer names it: the server relays it
+  QString onTheWire;
+  QVERIFY(offerTargetOf111(QStringLiteral("beta"), onTheWire));
+  QCOMPARE(onTheWire, QStringLiteral("beta"));
+  // a file for the server itself is offered without a target, which is how
+  // the server reads "for me"; its own name, apart from the case, is the
+  // same. (An empty target never reaches the manager: the payload refuses it.)
+  QVERIFY(offerTargetOf111(QStringLiteral("host"), onTheWire));
+  QCOMPARE(onTheWire, QString());
+  QVERIFY(offerTargetOf111(QStringLiteral("HOST"), onTheWire));
+  QCOMPARE(onTheWire, QString());
 }
 
 void FileTransferIpcBridgeTests::cancelFromTheGui_stopsTheOutgoingTransfer()

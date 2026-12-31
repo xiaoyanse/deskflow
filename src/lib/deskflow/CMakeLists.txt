@@ -50,6 +50,8 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   filetransfer/FileReceiver.h
   filetransfer/FileTransferWorker.cpp
   filetransfer/FileTransferWorker.h
+  filetransfer/FileAskGate.cpp
+  filetransfer/FileAskGate.h
   filetransfer/FileEncodedMessages.h
   filetransfer/FileMessageRouter.h
   filetransfer/FileMessageSink.h
@@ -127,6 +129,7 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   ../server/ServerFileTransferRelay.cpp
   ../server/ServerFileTransferManager.cpp
   ../server/ServerFileTransferManager.h
+  ../server/ServerFileTransferAsk.cpp
   ../server/ServerFileTransferReports.cpp
   ../server/ServerFileWords.cpp
   ../server/ServerFileWords.h

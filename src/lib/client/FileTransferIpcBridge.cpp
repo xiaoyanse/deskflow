@@ -7,7 +7,6 @@
 #include "client/FileTransferIpcBridge.h"
 
 #include "base/CoreThreadCommand.h"
-#include "base/Log.h"
 #include "client/FileTransferCoreBinding.h"
 #include "client/FileTransferManager.h"
 #include "common/IpcPayload.h"
@@ -46,6 +45,12 @@ ManagerReports guiReports()
   ManagerReports reports;
   reports.transfer = sendState;
   reports.targets = sendTargets;
+  reports.receiveRequest = [](const payload::FileReceiveRequest &request) {
+    ipcSendToClient(payload::Commands::FileReceiveRequest, payload::encodePayload(request));
+  };
+  reports.receiveResolved = [](const payload::FileReceiveResolved &resolved) {
+    ipcSendToClient(payload::Commands::FileReceiveResolved, payload::encodePayload(resolved));
+  };
   return reports;
 }
 
@@ -75,7 +80,7 @@ FileTransferIpcBridge::FileTransferIpcBridge(
       QObject::connect(
           &server, &Server::fileSendRequested, this,
           [post](const payload::FileSend &file) {
-            post([file](FileTransferManager &manager) { manager.sendFile(file.path); });
+            post([file](FileTransferManager &manager) { manager.sendFile(file.path, file.target); });
           },
           connection
       )
@@ -99,10 +104,14 @@ FileTransferIpcBridge::FileTransferIpcBridge(
           connection
       )
   );
-  // Asking first is not built yet: a reply has nothing to answer to.
-  QObject::connect(
-      &server, &Server::fileReceiveReplyRequested, this,
-      [](quint32, bool) { LOG_DEBUG("file receive reply ignored: asking first is not supported"); }, connection
+  m_connections.append(
+      QObject::connect(
+          &server, &Server::fileReceiveReplyRequested, this,
+          [post](quint32 id, bool accept) {
+            post([id, accept](FileTransferManager &manager) { manager.replyFileReceive(id, accept); });
+          },
+          connection
+      )
   );
 
   // The settings the GUI pushed before the client existed: read on the thread

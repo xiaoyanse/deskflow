@@ -88,7 +88,8 @@ private:
  * @brief ManagerWorld is a manager on everything it takes from its owner, with
  * files in memory and a clock the test turns. The receive folder is one
  * folder in memory: what landed is kept by name, a temp file that was dropped
- * is counted. Every report to the GUI is one line in gui.
+ * is counted. Every report to the GUI is one line in gui: "ask id name size
+ * source" for a request to take a file and "resolved id reason" for its end.
  */
 struct ManagerWorld
 {
@@ -101,6 +102,8 @@ struct ManagerWorld
   //! connect adds a peer called @p name that negotiated @p minor. The port
   //! stays readable after the peer is removed.
   TestFilePeerPort *connect(const void *key, const QString &name, int minor = 10);
+  //! asks is how many requests to take a file wait for an answer.
+  size_t asks() const;
   //! enable turns the feature on, with a receive folder and a limit.
   void enable(int maxSizeMb = filetransfer::kMaxSizeMbDefault, bool ask = false);
 

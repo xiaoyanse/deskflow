@@ -12,6 +12,7 @@
 #include "client/FileTransferIpcBridge.h"
 #include "client/FileTransferProductDeps.h"
 #include "client/ServerProxy1_10.h"
+#include "client/ServerProxy1_11.h"
 #include "common/Settings.h"
 #include "deskflow/filetransfer/FileEventQueueSendEngine.h"
 #include "deskflow/ipc/CoreIpcServer.h"
@@ -74,6 +75,8 @@ void FileTransferCoreBinding::proxyBound(ServerProxy *proxy)
     if (m_client != nullptr) {
       m_manager.setPeerName(peerName(*m_client));
     }
+    // only from 1.11 on do a held offer and a refusal get different answers
+    m_manager.setPeerKnowsAsk(dynamic_cast<ServerProxy1_11 *>(fileProxy) != nullptr);
     m_manager.bind(*fileProxy);
   }
 }

@@ -116,7 +116,9 @@ private:
 
 /**
  * @brief ManagerRig is a manager over a fake proxy, with the files in
- * memory, an engine on the calling thread and a clock the test turns.
+ * memory, an engine on the calling thread and a clock the test turns. The
+ * server is taken for a 1.10 one, which cannot tell a held offer from a
+ * refusal, until askKnowingServer() is called.
  */
 struct ManagerRig
 {
@@ -153,6 +155,8 @@ struct ManagerRig
     client::ManagerReports reports;
     reports.transfer = [this](const FileTransferState &state) { states.push_back(state); };
     reports.targets = [this](const QStringList &targets) { targetLists.push_back(targets); };
+    reports.receiveRequest = [this](const payload::FileReceiveRequest &request) { asks.push_back(request); };
+    reports.receiveResolved = [this](const payload::FileReceiveResolved &end) { resolved.push_back(end); };
     return reports;
   }
 
@@ -169,6 +173,22 @@ struct ManagerRig
   {
     proxy.arrive(offerOf(OfferId, body.size()));
     proxy.arrive(FileChunkMsg{OfferId, 0, body});
+  }
+
+  //! askFirst pushes the settings of a computer that asks before it takes.
+  void askFirst()
+  {
+    auto asking = enabledSettings();
+    asking.askBeforeReceive = true;
+    manager.applySettings(asking);
+    asks.clear();
+  }
+
+  //! askKnowingServer marks the server as one of 1.11, whose answers tell a
+  //! held offer apart from a refusal.
+  void askKnowingServer()
+  {
+    manager.setPeerKnowsAsk(true);
   }
 
   QString lastState() const
@@ -195,6 +215,10 @@ struct ManagerRig
   std::map<std::string, std::string> disk;
   std::vector<FileTransferState> states;
   std::vector<QStringList> targetLists;
+  //! asks are the requests to take a file the GUI was asked; resolved is how
+  //! each ended without its answer.
+  std::vector<payload::FileReceiveRequest> asks;
+  std::vector<payload::FileReceiveResolved> resolved;
   FakeProxy proxy;
   FileTransferManager manager;
 };
