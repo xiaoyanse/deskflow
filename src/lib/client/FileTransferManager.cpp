@@ -9,6 +9,8 @@
 #include "base/Log.h"
 #include "client/FileTransferReporter.h"
 #include "deskflow/filetransfer/FileNames.h"
+#include "deskflow/filetransfer/FileReceiveDir.h"
+#include "deskflow/filetransfer/FileReceiveSink.h"
 
 #include <QStringList>
 
@@ -135,6 +137,13 @@ void FileTransferManager::applyToConnection()
   send.setMaxSizeBytes(limit);
   if (m_deps.sinkFactory) {
     receive.setSinkFactory(m_deps.sinkFactory(m_settings.receiveDir));
+    if (!m_receiveDirSwept && m_settings.enabled) {
+      const auto dir = filetransfer::resolveReceiveDir(m_settings.receiveDir);
+      if (dir.has_value()) {
+        m_receiveDirSwept = true;
+        filetransfer::sweepOrphanTempFiles(*dir);
+      }
+    }
   }
   // Turning the endpoints off ends what runs; the reports that follow say why.
   m_switchingOff = !m_settings.enabled;
@@ -208,6 +217,10 @@ void FileTransferManager::sendFile(const QString &path)
   const bool started = m_connection->send().sendFile(name, file.size, std::move(file.source));
   if (started) {
     m_ledger.fileSent(m_connection->send().transferId());
+    LOG_INFO(
+        "file transfer with \"%s\" sending: \"%s\" (0/%llu bytes)", m_peerName.toStdString().c_str(),
+        name.toStdString().c_str(), static_cast<unsigned long long>(file.size)
+    );
   } else if (m_ledger.hasReservation()) {
     m_ledger.fileUnstarted(failureReason(FileFailure::Disk, 0));
   }
@@ -265,6 +278,11 @@ void FileTransferManager::fileOffer(const FileOfferMsg &msg)
   const auto &receive = m_connection->receive();
   if (receive.isReceiving()) {
     m_ledger.fileReceived(msg.transferId, QString::fromStdString(msg.fileName), receive.totalBytes());
+    LOG_INFO(
+        "file transfer with \"%s\" receiving: \"%s\" (0/%llu bytes)", m_peerName.toStdString().c_str(),
+        nameForReport(QString::fromStdString(msg.fileName)).toStdString().c_str(),
+        static_cast<unsigned long long>(filetransfer::joinFileSize(msg.sizeHigh, msg.sizeLow))
+    );
   }
 }
 
@@ -297,6 +315,10 @@ void FileTransferManager::onReceiveFinished(uint32_t id, const QString &name)
   if (const auto slot = m_ledger.fileReceived(id, name, total != 0 ? total : noBytes)) {
     m_ledger.rename(slot->guiId, name);
     m_ledger.end(*slot, payload::TransferStates::Received, QString());
+    LOG_INFO(
+        "file transfer with \"%s\" finished: \"%s\" (%llu/%llu bytes)", m_peerName.toStdString().c_str(),
+        name.toStdString().c_str(), static_cast<unsigned long long>(total), static_cast<unsigned long long>(total)
+    );
   }
 }
 
@@ -305,6 +327,10 @@ void FileTransferManager::onReceiveCancelled(uint32_t id)
   // A transfer can end before it reported any progress, so it is filed here.
   if (const auto slot = m_ledger.fileReceived(id, QString(), noBytes)) {
     m_ledger.end(*slot, payload::TransferStates::Cancelled, cancelReason());
+    LOG_INFO(
+        "file transfer with \"%s\" cancelled: (%llu/%llu bytes)", m_peerName.toStdString().c_str(), 0ULL,
+        static_cast<unsigned long long>(slot->size)
+    );
   }
 }
 
@@ -312,6 +338,10 @@ void FileTransferManager::onReceiveFailed(uint32_t id, FileFailure failure, uint
 {
   if (const auto slot = m_ledger.fileReceived(id, QString(), noBytes)) {
     m_ledger.end(*slot, payload::TransferStates::Failed, failureReason(failure, detail));
+    LOG_INFO(
+        "file transfer with \"%s\" failed %s: (%llu/%llu bytes)", m_peerName.toStdString().c_str(),
+        failureReason(failure, detail).toStdString().c_str(), 0ULL, static_cast<unsigned long long>(slot->size)
+    );
   }
 }
 
@@ -356,6 +386,11 @@ void FileTransferManager::onSendFinished(uint32_t id, const QString &name)
     const auto reported = nameForReport(name);
     m_ledger.rename(slot->guiId, reported.isEmpty() ? slot->name : reported);
     m_ledger.end(*slot, payload::TransferStates::Finished, QString());
+    LOG_INFO(
+        "file transfer with \"%s\" finished: \"%s\" (%llu/%llu bytes)", m_peerName.toStdString().c_str(),
+        (reported.isEmpty() ? slot->name : reported).toStdString().c_str(),
+        static_cast<unsigned long long>(slot->size), static_cast<unsigned long long>(slot->size)
+    );
   }
 }
 
@@ -363,6 +398,10 @@ void FileTransferManager::onSendCancelled(uint32_t id)
 {
   if (const auto slot = m_ledger.find(TransferWay::Sending, id)) {
     m_ledger.end(*slot, payload::TransferStates::Cancelled, cancelReason());
+    LOG_INFO(
+        "file transfer with \"%s\" cancelled: (%llu/%llu bytes)", m_peerName.toStdString().c_str(), 0ULL,
+        static_cast<unsigned long long>(slot->size)
+    );
   }
 }
 
@@ -383,6 +422,10 @@ void FileTransferManager::onSendFailed(uint32_t id, FileFailure failure, uint32_
   }
   if (slot) {
     m_ledger.end(*slot, payload::TransferStates::Failed, failureReason(failure, detail));
+    LOG_INFO(
+        "file transfer with \"%s\" failed %s: (%llu/%llu bytes)", m_peerName.toStdString().c_str(),
+        failureReason(failure, detail).toStdString().c_str(), 0ULL, static_cast<unsigned long long>(slot->size)
+    );
   }
 }
 

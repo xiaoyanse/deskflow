@@ -47,7 +47,12 @@ void ServerFileTransferManager::reportFinished(const void *key, bool sending, ui
   // reports for a file sent to it is the peer's own text, shown as such
   const QString shown = sending ? fileWords::displayName(finalName) : finalName;
   tell(id, sending ? fileWords::finished() : fileWords::received(), total, total, QString(), shown);
-  LOG_INFO("file \"%s\" %s", shown.toStdString().c_str(), sending ? "sent" : "received");
+  const auto *found = peer(key);
+  LOG_INFO(
+      "file transfer with \"%s\" finished: \"%s\" (%llu/%llu bytes)",
+      (found != nullptr ? found->name() : QString()).toStdString().c_str(), shown.toStdString().c_str(),
+      static_cast<unsigned long long>(total), static_cast<unsigned long long>(total)
+  );
 }
 
 void ServerFileTransferManager::reportCancelled(const void *key, bool sending, uint32_t wireId)
@@ -58,6 +63,12 @@ void ServerFileTransferManager::reportCancelled(const void *key, bool sending, u
   uint64_t total = 0;
   const auto id = track(key, sending, wireId, true, 0, &total);
   tell(id, fileWords::cancelled(), 0, total, QString(), QString());
+  const auto *found = peer(key);
+  LOG_INFO(
+      "file transfer with \"%s\" cancelled: (%llu/%llu bytes)",
+      (found != nullptr ? found->name() : QString()).toStdString().c_str(), 0ULL,
+      static_cast<unsigned long long>(total)
+  );
 }
 
 void ServerFileTransferManager::reportFailed(
@@ -70,6 +81,12 @@ void ServerFileTransferManager::reportFailed(
   uint64_t total = 0;
   const auto id = track(key, sending, wireId, true, 0, &total);
   tell(id, fileWords::failed(), 0, total, fileWords::reason(failure, detail), QString());
+  const auto *found = peer(key);
+  LOG_INFO(
+      "file transfer with \"%s\" failed %s: (%llu/%llu bytes)",
+      (found != nullptr ? found->name() : QString()).toStdString().c_str(),
+      fileWords::reason(failure, detail).toStdString().c_str(), 0ULL, static_cast<unsigned long long>(total)
+  );
 }
 
 void ServerFileTransferManager::reportRefused(

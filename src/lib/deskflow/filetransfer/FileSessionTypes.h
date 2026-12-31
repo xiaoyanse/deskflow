@@ -25,6 +25,13 @@ namespace deskflow::filetransfer {
 constexpr uint8_t AnswerDenied = 2;
 constexpr uint8_t AnswerTooLarge = 3;
 constexpr uint8_t AnswerAskTimedOut = 5;
+/// AnswerNoTarget says the relay found no computer of the offered name.
+constexpr uint8_t AnswerNoTarget = 6;
+/// AnswerDeclined says the peer declined the offer of its own will.
+constexpr uint8_t AnswerDeclined = 7;
+/// AnswerAsked says the peer is asking its user; it is not an end, and a
+/// final answer follows it.
+constexpr uint8_t AnswerAsked = 8;
 
 /**
  * @brief FileFailure classifies why a transfer ended without landing. The

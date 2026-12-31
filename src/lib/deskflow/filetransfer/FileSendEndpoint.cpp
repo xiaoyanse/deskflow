@@ -82,6 +82,7 @@ bool FileSendEndpoint::sendFile(const QString &fileName, uint64_t size, ReadCall
 
   FileOfferMsg offer;
   offer.transferId = m_nextTransferId++;
+  m_lastWireId = offer.transferId;
   const auto words = splitFileSize(size);
   offer.sizeHigh = words.first;
   offer.sizeLow = words.second;
@@ -201,6 +202,11 @@ bool FileSendEndpoint::isAwaitingResult() const
 uint32_t FileSendEndpoint::transferId() const
 {
   return m_transferId;
+}
+
+uint32_t FileSendEndpoint::lastWireId() const
+{
+  return m_lastWireId;
 }
 
 uint64_t FileSendEndpoint::bytesAcked() const

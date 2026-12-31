@@ -124,6 +124,16 @@ QString refusalReason(uint8_t answer, bool asked)
     return payload::TransferReasons::TooLarge;
   case proto::AnswerNoSpace:
     return payload::TransferReasons::Disk;
+  case proto::AnswerAskTimedOut:
+    // the peer never answered the offer, which is no refusal of it
+    return payload::TransferReasons::Unanswered;
+  case proto::AnswerNoTarget:
+    return payload::TransferReasons::NoTarget;
+  case proto::AnswerDeclined:
+    return payload::TransferReasons::PeerRejected;
+  case proto::AnswerAsked:
+    // not an end: the sender waits while the peer asks its user
+    return payload::TransferReasons::Asked;
   }
   return withCode(payload::TransferReasons::PeerRejected, answer);
 }

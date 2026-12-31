@@ -178,6 +178,9 @@ private:
 
   ManagerDeps m_deps;
   filetransfer::FileSettings m_settings;
+  /// m_receiveDirSwept keeps the sweep of the remains of dead transfers to
+  /// the first enabled settings that resolve a receive folder.
+  bool m_receiveDirSwept = false;
   /// m_switchingOff is set while the endpoints are turned off by the
   /// settings: a transfer they cancel for that reports why.
   bool m_switchingOff = false;

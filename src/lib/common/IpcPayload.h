@@ -154,6 +154,8 @@ struct TransferReasons
   inline static const QString NoResult = QStringLiteral("no-result");
   inline static const QString InvalidData = QStringLiteral("invalid-data");
   inline static const QString Ask = QStringLiteral("ask");
+  inline static const QString Unanswered = QStringLiteral("unanswered");
+  inline static const QString Asked = QStringLiteral("asked");
 };
 
 /**

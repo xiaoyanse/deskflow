@@ -6,6 +6,9 @@
 
 #include "server/ServerFileTransferManager.h"
 
+#include "base/Log.h"
+#include "deskflow/filetransfer/FileReceiveDir.h"
+#include "deskflow/filetransfer/FileReceiveSink.h"
 #include "server/ServerFilePeer.h"
 #include "server/ServerFileWords.h"
 
@@ -113,9 +116,23 @@ QStringList ServerFileTransferManager::peerNames() const
 void ServerFileTransferManager::applySettings(const proto::FileSettings &settings)
 {
   m_settings = settings;
+  sweepReceiveDirOnce();
   for (const auto *key : m_order) {
     applySettings(*m_peers.at(key));
   }
+}
+
+void ServerFileTransferManager::sweepReceiveDirOnce()
+{
+  if (m_sweptReceiveDir || !m_settings.enabled) {
+    return;
+  }
+  const auto dir = proto::resolveReceiveDir(m_settings.receiveDir);
+  if (!dir.has_value()) {
+    return;
+  }
+  m_sweptReceiveDir = true;
+  proto::sweepOrphanTempFiles(*dir);
 }
 
 bool ServerFileTransferManager::isEnabled() const
@@ -157,6 +174,10 @@ bool ServerFileTransferManager::sendFile(const QString &target, const QString &p
   }
   const auto id = track(key, true, found->send()->transferId(), false, file->size);
   tell(id, fileWords::sending(), 0, file->size, QString(), QString());
+  LOG_INFO(
+      "file transfer with \"%s\" sending: \"%s\" (0/%llu bytes)", found->name().toStdString().c_str(),
+      lastElement(path).toStdString().c_str(), static_cast<unsigned long long>(file->size)
+  );
   return true;
 }
 
@@ -311,6 +332,13 @@ void ServerFileTransferManager::onPeerOffer(const void *key, const proto::FileOf
     return;
   }
   found->receive()->onOffer(msg);
+  if (found->receive()->isReceiving()) {
+    LOG_INFO(
+        "file transfer with \"%s\" receiving: \"%s\" (0/%llu bytes)", found->name().toStdString().c_str(),
+        fileWords::displayName(QString::fromStdString(msg.fileName)).toStdString().c_str(),
+        static_cast<unsigned long long>(proto::joinFileSize(msg.sizeHigh, msg.sizeLow))
+    );
+  }
 }
 
 ServerFilePeer *ServerFileTransferManager::peer(const void *key) const

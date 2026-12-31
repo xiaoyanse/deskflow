@@ -6,6 +6,7 @@
 
 #include "FileTransferManagerFixture.h"
 
+#include "../shared/LogCapture.h"
 #include "base/Log.h"
 
 #include "deskflow/filetransfer/FileNames.h"
@@ -45,6 +46,8 @@ private Q_SLOTS:
   void send_withoutAConnection_isFailedAtOnce();
   void send_withoutResultInTime_isFailedOnTick();
   void receivedFile_andSentFile_doNotShareAnId();
+  void refusalReason_mapsTheNewAnswers();
+  void transferStartAndEnd_areLoggedWithPeerAndReason();
 
 private:
   // One per test program: the code under test logs through it.
@@ -243,6 +246,48 @@ void FileTransferSendTests::receivedFile_andSentFile_doNotShareAnId()
   QCOMPARE(rig.proxy.codes(), std::string("FTOF FTAR FTAK FTDN FTCL"));
   QCOMPARE((rig.proxy.at<FileCancelMsg>(4).transferId), 1u);
   QCOMPARE(rig.stateTexts().back(), QStringLiteral("1 cancelled"));
+}
+
+void FileTransferSendTests::refusalReason_mapsTheNewAnswers()
+{
+  using client::refusalReason;
+  // the wire values of the new answers of the protocol: 6 the relay found no
+  // target, 7 the peer declined, 8 the peer is asking its user
+  QCOMPARE(refusalReason(6), TransferReasons::NoTarget);
+  QCOMPARE(refusalReason(7), TransferReasons::PeerRejected);
+  QCOMPARE(refusalReason(8), TransferReasons::Asked);
+  // 5 is the ask timeout: the peer never answered, not a refusal of the offer
+  QCOMPARE(refusalReason(5), TransferReasons::Unanswered);
+}
+
+void FileTransferSendTests::transferStartAndEnd_areLoggedWithPeerAndReason()
+{
+  ManagerRig rig;
+  rig.connect();
+
+  LogCapture capture(QStringLiteral("file transfer with"));
+  Log::getInstance()->insert(&capture);
+
+  // a send that the peer refuses: the start and the failure with its reason
+  rig.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+  rig.proxy.arrive(FileAcceptMsg{1, AnswerDenied, 0});
+
+  // a send that lands: the start and the end with the final name
+  rig.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+  rig.proxy.arrive(FileAcceptMsg{2, AnswerAccept, DefaultCredit});
+  rig.proxy.arrive(FileAckMsg{2, 0});
+  rig.proxy.arrive(FileResultMsg{2, TransferResultOk, "notes (1).txt"});
+
+  Log::getInstance()->remove(&capture);
+  QCOMPARE(capture.count(), 4);
+  QVERIFY(capture.lines().at(0).contains(QStringLiteral("sending")));
+  QVERIFY(capture.lines().at(0).contains(QStringLiteral("server")));
+  QVERIFY(capture.lines().at(0).contains(QStringLiteral("notes.txt")));
+  QVERIFY(capture.lines().at(1).contains(QStringLiteral("failed")));
+  QVERIFY(capture.lines().at(1).contains(QStringLiteral("peer-rejected")));
+  QVERIFY(capture.lines().at(2).contains(QStringLiteral("sending")));
+  QVERIFY(capture.lines().at(3).contains(QStringLiteral("finished")));
+  QVERIFY(capture.lines().at(3).contains(QStringLiteral("notes (1).txt")));
 }
 
 } // namespace deskflow::test

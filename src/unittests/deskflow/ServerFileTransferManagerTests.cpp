@@ -5,7 +5,9 @@
  */
 
 #include "ServerFileTransferManagerFixture.h"
+#include "../shared/LogCapture.h"
 #include "base/Log.h"
+#include "server/ServerFileWords.h"
 
 #include <QString>
 #include <QStringList>
@@ -60,6 +62,8 @@ private Q_SLOTS:
   void settingsTurnedOff_refuseAgain();
   void floodOfOffersRefusedByPolicy_isReportedOnceASecond();
   void peerGivenName_isShownWithoutControlBytes();
+  void refusalReason_mapsTheNewAnswers();
+  void transferStartAndEnd_areLoggedWithPeerAndReason();
 
 private:
   // One per test program: the code under test logs through it.
@@ -518,6 +522,48 @@ void ServerFileTransferManagerTests::settingsTurnedOff_refuseAgain()
   QVERIFY(!world.manager->sendFile(QString("beta"), Path));
   QCOMPARE(world.portB->sink.codes(), sent);
   QVERIFY(world.landed.empty());
+}
+
+void ServerFileTransferManagerTests::refusalReason_mapsTheNewAnswers()
+{
+  using fileWords::refusalReason;
+  // the wire values of the new answers of the protocol: 6 the relay found no
+  // target, 7 the peer declined, 8 the peer is asking its user
+  QCOMPARE(refusalReason(6, false), payload::TransferReasons::NoTarget);
+  QCOMPARE(refusalReason(7, false), payload::TransferReasons::PeerRejected);
+  QCOMPARE(refusalReason(8, false), payload::TransferReasons::Asked);
+  // 5 is the ask timeout: the peer never answered, not a refusal of the offer
+  QCOMPARE(refusalReason(5, false), payload::TransferReasons::Unanswered);
+}
+
+void ServerFileTransferManagerTests::transferStartAndEnd_areLoggedWithPeerAndReason()
+{
+  ManagerWorld world;
+  world.enable();
+  world.files[Path] = Body;
+  world.portA = world.connect(&world.a, QString("alpha"));
+  auto &messages = *world.manager->peerMessages(&world.a);
+
+  LogCapture capture(QStringLiteral("file transfer with"));
+  Log::getInstance()->insert(&capture);
+
+  // a send that the peer refuses: the start and the failure with its reason
+  QVERIFY(world.manager->sendFile(QString("alpha"), Path));
+  messages.fileAccept(FileAcceptMsg{1, AnswerDenied, 0});
+
+  // a receive that lands: the start and the end with the final name
+  receiveAll(messages, 1, Body);
+
+  Log::getInstance()->remove(&capture);
+  QCOMPARE(capture.count(), 4);
+  QVERIFY(capture.lines().at(0).contains(QStringLiteral("sending")));
+  QVERIFY(capture.lines().at(0).contains(QStringLiteral("alpha")));
+  QVERIFY(capture.lines().at(0).contains(QStringLiteral("demo.txt")));
+  QVERIFY(capture.lines().at(1).contains(QStringLiteral("failed")));
+  QVERIFY(capture.lines().at(1).contains(QStringLiteral("peer-rejected")));
+  QVERIFY(capture.lines().at(2).contains(QStringLiteral("receiving")));
+  QVERIFY(capture.lines().at(2).contains(QStringLiteral("notes.txt")));
+  QVERIFY(capture.lines().at(3).contains(QStringLiteral("finished")));
 }
 
 QTEST_GUILESS_MAIN(ServerFileTransferManagerTests)

@@ -227,6 +227,9 @@ private:
   ServerFilePeer *peerNamed(const QString &name) const;
   /// applySettings applies the stored settings to one peer.
   void applySettings(ServerFilePeer &peer) const;
+  /// sweepReceiveDirOnce removes the remains of transfers that died with the
+  /// core, the first time enabled settings name a receive folder.
+  void sweepReceiveDirOnce();
   /// tell reports one transfer to the GUI under \p id.
   void tell(
       quint32 id, const QString &state, uint64_t done, uint64_t total, const QString &error, const QString &name
@@ -248,6 +251,9 @@ private:
   const QString m_primaryName;
   const ServerFileEnvironment m_env;
   proto::FileSettings m_settings;
+  /// m_sweptReceiveDir keeps the sweep of the remains of dead transfers to
+  /// the first enabled settings that resolve a receive folder.
+  bool m_sweptReceiveDir = false;
   /// m_peers by key; m_order has the keys in the order they connected.
   std::map<const void *, std::unique_ptr<ServerFilePeer>> m_peers;
   std::vector<const void *> m_order;

@@ -16,6 +16,20 @@
 
 namespace deskflow::filetransfer {
 
+void sweepOrphanTempFiles(const QString &dir)
+{
+  // the temp names are made here alone, so only they are the remains of a
+  // transfer; a landed file or one of another name is never touched
+  const QFileInfoList orphans = QDir(dir).entryInfoList(
+      {QStringLiteral(".deskflow-transfer-*.part")}, QDir::Files, QDir::Name
+  );
+  for (const QFileInfo &orphan : orphans) {
+    if (!QFile::remove(orphan.absoluteFilePath())) {
+      LOG_WARN("cannot remove the remains of a transfer: %s", qPrintable(orphan.absoluteFilePath()));
+    }
+  }
+}
+
 FileReceiveSink::FileReceiveSink(const QString &dir) : m_dir(dir)
 {
 }
