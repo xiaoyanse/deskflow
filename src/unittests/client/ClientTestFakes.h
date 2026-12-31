@@ -216,6 +216,12 @@ public:
     return this;
   }
 
+  //! The fake clock, which a test may also hand out as the clock of a rate limit.
+  double now() const
+  {
+    return m_now;
+  }
+
   //! Move the fake clock forward and fire every timer that comes due.
   void advance(double seconds)
   {
@@ -308,6 +314,12 @@ public:
     return m_allKeysUp;
   }
 
+  //! Every fakeMouseButton() call as button and press.
+  const std::vector<std::pair<ButtonID, bool>> &buttonEvents() const
+  {
+    return m_buttonEvents;
+  }
+
   void *getEventTarget() const override
   {
     return const_cast<FakePlatform *>(this);
@@ -379,8 +391,9 @@ public:
     y = 540;
   }
 
-  void fakeMouseButton(ButtonID, bool) override
+  void fakeMouseButton(ButtonID button, bool press) override
   {
+    m_buttonEvents.emplace_back(button, press);
   }
 
   void fakeMouseMove(int32_t x, int32_t y) override
@@ -536,6 +549,7 @@ protected:
 private:
   LocalMode m_mode = LocalMode::Off;
   int m_allKeysUp = 0;
+  std::vector<std::pair<ButtonID, bool>> m_buttonEvents;
   int32_t m_cursorX = 960;
   int32_t m_cursorY = 540;
   std::vector<std::pair<int32_t, int32_t>> m_cursorMoves;

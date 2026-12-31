@@ -165,6 +165,7 @@ private:
   void handleConfirmSleep(const Event &event);
 
   bool checkAXPermissions();
+  void restoreEventTap();
 
   // global hotkey operating mode
   static bool isGlobalHotKeyOperatingModeAvailable();

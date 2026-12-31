@@ -8,6 +8,8 @@
 
 #include "base/IEventQueue.h"
 #include "base/Log.h"
+#include "arch/Arch.h"
+#include "client/ServerProxy1_11.h"
 #include "client/ServerProxy1_9.h"
 #include "deskflow/AppUtil.h"
 #include "deskflow/IPrimaryComputer.h"
@@ -21,6 +23,10 @@ namespace {
 // and stay at 2 s.  the fast phase covers the usual switch delays, the
 // back-off keeps a cursor resting at the edge fresh without flooding the
 // server.
+// at most this many local input activity reports per second; the first is sent
+// at once, and the server ends the session on the first it accepts
+constexpr double kActivityMinInterval = 0.05;
+
 constexpr double kEdgeFastResendInterval = 0.1;
 constexpr uint32_t kEdgeFastResendCount = 10;
 constexpr std::array<double, 5> kEdgeBackoffIntervals = {0.2, 0.4, 0.8, 1.6, 2.0};
@@ -67,6 +73,7 @@ void UpstreamInput::addHandlers(void *target)
     handleLocalMotion(e);
   });
   m_events->addHandler(EventTypes::PrimaryComputerWheel, target, [this](const auto &e) { handleLocalWheel(e); });
+  m_events->addHandler(EventTypes::LocalInputActivity, target, [this](const auto &e) { handleLocalActivity(e); });
 }
 
 void UpstreamInput::removeHandlers(void *target)
@@ -80,6 +87,7 @@ void UpstreamInput::removeHandlers(void *target)
   m_events->removeHandler(EventTypes::PrimaryComputerButtonUp, target);
   m_events->removeHandler(EventTypes::PrimaryComputerMotionOnSecondary, target);
   m_events->removeHandler(EventTypes::PrimaryComputerWheel, target);
+  m_events->removeHandler(EventTypes::LocalInputActivity, target);
 }
 
 void UpstreamInput::reset()
@@ -88,6 +96,7 @@ void UpstreamInput::reset()
   m_inEdgeZone = false;
   m_edgeResendsSent = 0;
   m_hasLastEdgeHit = false;
+  m_activitySent = false;
 }
 
 void UpstreamInput::cancelZoneTracking()
@@ -99,11 +108,19 @@ void UpstreamInput::cancelZoneTracking()
 
 void UpstreamInput::handleModeChange(LocalMode mode, bool backToWatch)
 {
+  // whatever the change, the next local input in Watch is reported at once
+  m_activitySent = false;
+
   if (backToWatch) {
     placeCursorForReturnToWatch();
   } else if (mode != LocalMode::Watch) {
     cancelZoneTracking();
   }
+}
+
+void UpstreamInput::setClock(std::function<double()> now)
+{
+  m_now = std::move(now);
 }
 
 void UpstreamInput::placeCursorForReturnToWatch()
@@ -134,6 +151,30 @@ void UpstreamInput::placeCursorForReturnToWatch()
   }
 
   m_moveCursor(x, y);
+}
+
+void UpstreamInput::handleLocalActivity(const Event &)
+{
+  // only local input made in Watch is reported: Relay forwards it event by event
+  if (m_localMode() != LocalMode::Watch) {
+    return;
+  }
+
+  // the first is sent at once, the rest are rate limited: a moving mouse makes
+  // a thousand events a second and the server ends the session on the first
+  if (m_activitySent && m_now() - m_activityTime < kActivityMinInterval) {
+    return;
+  }
+
+  // only a proxy of 1.11 knows the message
+  auto *proxy = dynamic_cast<ServerProxy1_11 *>(m_proxy());
+  if (proxy == nullptr) {
+    return;
+  }
+
+  m_activitySent = true;
+  m_activityTime = m_now();
+  proxy->sendLocalInputActivity();
 }
 
 void UpstreamInput::handleLocalEdgeHit(const Event &event)

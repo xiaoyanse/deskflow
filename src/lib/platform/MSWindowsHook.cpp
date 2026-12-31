@@ -514,6 +514,12 @@ static LRESULT CALLBACK keyboardLLHook(int code, WPARAM wParam, LPARAM lParam)
       return CallNextHookEx(g_keyboardLL, code, wParam, lParam);
     }
 
+    // a secondary in Watch reports its local input: the input of a controller is
+    // injected and has been passed on above, so it is never reported
+    if (g_mode == kHOOK_WATCH_JUMP_ZONE && !g_isPrimary) {
+      postLocalInputActivity();
+    }
+
     WPARAM wParam = info->vkCode;
     LPARAM lParam = 1;                // repeat code
     lParam |= (info->scanCode << 16); // scan code
@@ -664,6 +670,12 @@ static LRESULT CALLBACK mouseLLHook(int code, WPARAM wParam, LPARAM lParam)
     bool const injected = info->flags & LLMHF_INJECTED;
     if (isInjectedExempt(injected) || (!g_isPrimary && injected)) {
       return CallNextHookEx(g_mouseLL, code, wParam, lParam);
+    }
+
+    // a secondary in Watch reports its local input, before the jump zone may eat it:
+    // the input of a controller is injected and has been passed on above
+    if (g_mode == kHOOK_WATCH_JUMP_ZONE && !g_isPrimary) {
+      postLocalInputActivity();
     }
 
     int32_t x = static_cast<int32_t>(info->pt.x);
