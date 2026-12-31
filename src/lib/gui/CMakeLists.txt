@@ -105,6 +105,10 @@ add_library(${target} STATIC
   validators/IpAddressValidator.h
   widgets/ComputerSetupView.cpp
   widgets/ComputerSetupView.h
+  widgets/DropTargetLayout.cpp
+  widgets/DropTargetLayout.h
+  widgets/DropTargetMap.cpp
+  widgets/DropTargetMap.h
   widgets/DropWindow.cpp
   widgets/DropWindow.h
   widgets/DropWindowPlacement.cpp
