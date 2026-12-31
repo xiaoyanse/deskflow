@@ -41,6 +41,8 @@ class MainWindow;
 }
 
 namespace deskflow::gui {
+class ConnectionPanel;
+class ConnectionPanelController;
 class DropWindow;
 class FileReceivePromptDialog;
 class FileTransferController;
@@ -232,6 +234,8 @@ private:
   QAction *m_actionTraySendFile = nullptr;
   QAction *m_actionShowHelp = nullptr;
 
+  deskflow::gui::ConnectionPanel *m_connectionPanel = nullptr;
+  deskflow::gui::ConnectionPanelController *m_connectionPanelController = nullptr;
   // Network monitoring
   NetworkMonitor *m_networkMonitor = nullptr;
   QString m_currentIpAddress;

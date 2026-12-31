@@ -1655,6 +1655,191 @@ Enabling this setting will disable the server config GUI.</source>
     </message>
 </context>
 <context>
+    <name>DiagnosticsExporter</name>
+    <message>
+        <source>%1 diagnostics</source>
+        <translation>%1 诊断信息</translation>
+    </message>
+    <message>
+        <source>Version: %1 (%2), Qt %3</source>
+        <translation>版本：%1（%2），Qt %3</translation>
+    </message>
+    <message>
+        <source>OS: %1, kernel %2, %3</source>
+        <translation>系统：%1，内核 %2，%3</translation>
+    </message>
+    <message>
+        <source>Mode: %1</source>
+        <translation>运行模式：%1</translation>
+    </message>
+    <message>
+        <source>Status: %1</source>
+        <translation>状态：%1</translation>
+    </message>
+    <message>
+        <source>Peer address: %1</source>
+        <translation>对端地址：%1</translation>
+    </message>
+    <message>
+        <source>Peer fingerprint: %1</source>
+        <translation>对端指纹：%1</translation>
+    </message>
+    <message>
+        <source>Encryption: %1</source>
+        <translation>加密：%1</translation>
+    </message>
+    <message>
+        <source>enabled (%1)</source>
+        <translation>已启用（%1）</translation>
+    </message>
+    <message>
+        <source>off</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>Connected clients: %1</source>
+        <translation>已连接的客户端：%1</translation>
+    </message>
+    <message>
+        <source>Retry in: %1 s</source>
+        <translation>距离重试：%1 秒</translation>
+    </message>
+    <message>
+        <source>Last failure: %1</source>
+        <translation>上次失败原因：%1</translation>
+    </message>
+    <message>
+        <source>Local addresses: %1</source>
+        <translation>本机地址：%1</translation>
+    </message>
+    <message>
+        <source>Settings:</source>
+        <translation>设置摘要：</translation>
+    </message>
+    <message>
+        <source>Recent log (last %1 lines):</source>
+        <translation>最近日志（最后 %1 行）：</translation>
+    </message>
+</context>
+<context>
+    <name>deskflow::gui::ConnectionPanel</name>
+    <message>
+        <source>No mode selected</source>
+        <translation>未选择模式</translation>
+    </message>
+    <message>
+        <source>Server</source>
+        <translation>服务端</translation>
+    </message>
+    <message>
+        <source>Client</source>
+        <translation>客户端</translation>
+    </message>
+    <message>
+        <source>Retry now</source>
+        <translation>立即重试</translation>
+    </message>
+    <message>
+        <source>Export diagnostics</source>
+        <translation>导出诊断信息</translation>
+    </message>
+    <message>
+        <source>Stops and starts the core process to retry the connection right away</source>
+        <translation>重启核心进程，立即重试连接</translation>
+    </message>
+    <message>
+        <source>Encryption: enabled (%1)</source>
+        <translation>加密：已启用（%1）</translation>
+    </message>
+    <message>
+        <source>Encryption: off</source>
+        <translation>加密：关闭</translation>
+    </message>
+    <message>
+        <source>Listening for clients</source>
+        <translation>正在等待客户端连接</translation>
+    </message>
+    <message>
+        <source>Connecting to %1</source>
+        <translation>正在连接 %1</translation>
+    </message>
+    <message>
+        <source>Connecting</source>
+        <translation>正在连接</translation>
+    </message>
+    <message>
+        <source>Connected to %1</source>
+        <translation>已连接到 %1</translation>
+    </message>
+    <message>
+        <source>Connected to clients</source>
+        <translation>已连接客户端</translation>
+    </message>
+    <message>
+        <source>Disconnected</source>
+        <translation>已断开</translation>
+    </message>
+    <message>
+        <source>Status: %1 (%2)</source>
+        <translation>状态：%1（%2）</translation>
+    </message>
+    <message>
+        <source>Peer: %1</source>
+        <translation>对端：%1</translation>
+    </message>
+    <message>
+        <source>Peer fingerprint: %1</source>
+        <translation>对端指纹：%1</translation>
+    </message>
+    <message>
+        <source>Connected clients: %1</source>
+        <translation>已连接的客户端：%1</translation>
+    </message>
+    <message>
+        <source>Retrying in %1 s</source>
+        <translation>距离重试：%1 秒</translation>
+    </message>
+    <message>
+        <source>Last failure: %1</source>
+        <translation>上次失败原因：%1</translation>
+    </message>
+    <message>
+        <source>Local addresses: %1</source>
+        <translation>本机地址：%1</translation>
+    </message>
+    <message>
+        <source>Starting</source>
+        <translation>正在启动</translation>
+    </message>
+    <message>
+        <source>Not running</source>
+        <translation>未运行</translation>
+    </message>
+</context>
+<context>
+    <name>deskflow::gui::ConnectionPanelController</name>
+    <message>
+        <source>Connection lost</source>
+        <translation>连接已断开</translation>
+    </message>
+    <message>
+        <source>Export diagnostics</source>
+        <translation>导出诊断信息</translation>
+    </message>
+    <message>
+        <source>Refused by the peer (%1)</source>
+        <translation>被对端拒绝（%1）</translation>
+    </message>
+    <message>
+        <source>Text files (*.txt)</source>
+        <translation>文本文件 (*.txt)</translation>
+    </message>
+    <message>
+        <source>The diagnostics file could not be written.</source>
+        <translation>诊断文件写入失败。</translation>
+    </message>
+</context>
+<context>
     <name>deskflow::gui::SwitchNoticeController</name>
     <message>
         <source>Switched to %1</source>

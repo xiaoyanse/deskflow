@@ -28,10 +28,12 @@
 #include "gui/TlsUtility.h"
 #include "gui/core/CoreProcess.h"
 #include "gui/core/FileTransferController.h"
+#include "gui/core/ConnectionPanelController.h"
 #include "gui/core/FileTransferNotifier.h"
 #include "gui/core/SwitchNoticeController.h"
 #include "gui/dialogs/FileReceivePromptDialog.h"
 #include "gui/ipc/DaemonIpcClient.h"
+#include "gui/widgets/ConnectionPanel.h"
 #include "gui/widgets/DropWindow.h"
 #include "gui/widgets/LogDock.h"
 #include "net/FingerprintDatabase.h"
@@ -249,6 +251,11 @@ void MainWindow::setupControls()
     ui->btnSaveServerConfig->setIconSize(QSize(22, 22));
   }
   setStatusBar(m_statusBar);
+
+  m_connectionPanel = new ConnectionPanel(this);
+  ui->_2->addWidget(m_connectionPanel);
+  m_connectionPanelController =
+      new ConnectionPanelController(m_coreProcess, *m_networkMonitor, *m_connectionPanel, this);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -569,11 +576,7 @@ void MainWindow::updateModeControls()
   if (ui->lblIpAddresses->isVisible())
     updateNetworkInfo();
 
-  if (isServer) {
-    m_networkMonitor->startMonitoring();
-  } else {
-    m_networkMonitor->stopMonitoring();
-  }
+  m_connectionPanelController->syncMonitoring();
 
   if (isServer || isClient)
     updateModeControlLabels();
@@ -1152,12 +1155,15 @@ void MainWindow::hide()
 void MainWindow::changeEvent(QEvent *e)
 {
   QMainWindow::changeEvent(e);
-  if (e->type() == QEvent::PaletteChange) {
+  if (e->type() == QEvent::Show || e->type() == QEvent::Hide) {
+    m_connectionPanelController->setWindowVisible(isVisible());
+  } else if (e->type() == QEvent::PaletteChange) {
     updateIconTheme();
     setWindowIcon(QIcon::fromTheme(kRevFqdnName));
     setTrayIcon();
   } else if (e->type() == QEvent::LanguageChange) {
     ui->retranslateUi(this);
+    m_connectionPanelController->retranslate();
     updateModeControlLabels();
     updateNetworkInfo();
     updateStatus();

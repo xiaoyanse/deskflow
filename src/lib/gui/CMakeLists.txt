@@ -42,6 +42,12 @@ add_library(${target} STATIC
   config/ServerConfig.h
   core/CoreProcess.cpp
   core/CoreProcess.h
+  core/AddressChangeReconnect.cpp
+  core/AddressChangeReconnect.h
+  core/ConnectionPanelController.cpp
+  core/ConnectionPanelController.h
+  core/DiagnosticsExporter.cpp
+  core/DiagnosticsExporter.h
   core/FileTransferController.cpp
   core/FileTransferController.h
   core/FileTransferNotifier.cpp
@@ -109,6 +115,8 @@ add_library(${target} STATIC
   validators/IpAddressValidator.h
   widgets/ComputerSetupView.cpp
   widgets/ComputerSetupView.h
+  widgets/ConnectionPanel.cpp
+  widgets/ConnectionPanel.h
   widgets/DropTargetArea.cpp
   widgets/DropTargetArea.h
   widgets/DropTargetLayout.cpp
