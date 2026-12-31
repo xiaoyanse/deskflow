@@ -65,6 +65,7 @@ private Q_SLOTS:
   void prompt_showsSourceNameAndSize();
   void prompt_withoutSource_hidesTheSourceRow();
   void prompt_showsTheNameAsPlainSafeText();
+  void prompt_displayName_replacesSeparatorsAndKeepsReadableText();
   void prompt_isTopmostAndNonModalAndDoesNotActivate();
   void prompt_acceptButton_answersAccept();
   void prompt_declineButton_answersDecline();
@@ -133,6 +134,18 @@ void FileReceivePromptTests::prompt_showsTheNameAsPlainSafeText()
 
   QCOMPARE(FileReceivePromptDialog::displayName(QString(300, QChar('x'))).size(), 200);
   QCOMPARE(FileReceivePromptDialog::displayName(QString()), QString());
+}
+
+void FileReceivePromptTests::prompt_displayName_replacesSeparatorsAndKeepsReadableText()
+{
+  const auto shown = [](const QString &name) { return FileReceivePromptDialog::displayName(name); };
+
+  // the Unicode line and paragraph separators break the line like a newline does
+  QCOMPARE(shown(QStringLiteral("a\u2028b\u2029c\u202Ed\te")), QStringLiteral("a_b_c_d_e"));
+
+  // ordinary text is shown as it is
+  const QString readable = QStringLiteral("\u62A5\u8868 2026 \U0001F600.txt");
+  QCOMPARE(shown(readable), readable);
 }
 
 void FileReceivePromptTests::prompt_isTopmostAndNonModalAndDoesNotActivate()

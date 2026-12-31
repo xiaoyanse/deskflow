@@ -30,8 +30,8 @@ constexpr int kCountdownIntervalMs = 1000;
 bool isUnsafeToRead(const QChar &character)
 {
   const auto category = character.category();
-  return category == QChar::Other_Control || category == QChar::Other_Format || category == QChar::LineSeparator ||
-         category == QChar::ParagraphSeparator;
+  return category == QChar::Other_Control || category == QChar::Other_Format || category == QChar::Separator_Line ||
+         category == QChar::Separator_Paragraph;
 }
 
 /**
