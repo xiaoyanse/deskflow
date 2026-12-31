@@ -18,6 +18,7 @@
 namespace deskflow::filetransfer {
 
 const char *const kMsgFFileOffer = "FTOF%4i%4i%4i%s";
+const char *const kMsgFFileOfferTargeted = "FTOF%4i%4i%4i%s%s";
 const char *const kMsgFFileAccept = "FTAR%4i%1i%2i";
 const char *const kMsgFFileQuery = "FTLQ";
 const char *const kMsgFFileList = "FTLI%2i%1i";
@@ -163,6 +164,23 @@ void decode(deskflow::IStream &stream, FileOfferMsg &msg)
   const bool ok = ProtocolUtil::readf(&stream, "%4i%4i%4i", &msg.transferId, &msg.sizeHigh, &msg.sizeLow);
   requireRead(ok);
   readShortString(stream, msg.fileName, MaxFileNameBytes, "File name exceeds limit");
+}
+
+void encode(deskflow::IStream &stream, const FileTargetedOfferMsg &msg)
+{
+  auto fileName = msg.fileName;
+  auto targetName = msg.targetName;
+  ProtocolUtil::writef(
+      &stream, kMsgFFileOfferTargeted, msg.transferId, msg.sizeHigh, msg.sizeLow, &fileName, &targetName
+  );
+}
+
+void decode(deskflow::IStream &stream, FileTargetedOfferMsg &msg)
+{
+  const bool ok = ProtocolUtil::readf(&stream, "%4i%4i%4i", &msg.transferId, &msg.sizeHigh, &msg.sizeLow);
+  requireRead(ok);
+  readShortString(stream, msg.fileName, MaxFileNameBytes, "File name exceeds limit");
+  readShortString(stream, msg.targetName, MaxListNameBytes, "Target name exceeds limit");
 }
 
 void encode(deskflow::IStream &stream, const FileAcceptMsg &msg)

@@ -14,6 +14,14 @@
 namespace deskflow::filetransfer {
 
 /**
+ * @brief sweepOrphanTempFiles deletes the remains of transfers that died with
+ * their core: the temp files this feature names and nothing else. A file that
+ * cannot be removed is logged and left; nothing is raised. Call it once when
+ * the receive folder is first set up.
+ */
+void sweepOrphanTempFiles(const QString &dir);
+
+/**
  * @brief FileReceiveSink is the ReceiverSink that writes into one folder.
  *
  * openTemp creates a temp file in the folder. The name is random and ends in

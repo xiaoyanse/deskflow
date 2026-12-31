@@ -32,6 +32,7 @@ private Q_SLOTS:
   void disabledRequest_failsAtOnceAndPutsNothingOnTheWire();
   void enabledSend_offersStreamsAndLandsUnderTheFinalNameOfThePeer();
   void ids_growWithEveryTransfer();
+  void lastWireId_survivesTheEndOfATransfer();
   void dataGoesOutInPiecesInsideTheWindow();
   void tooLarge_failsBeforeTheOffer();
   void secondRequest_isRefusedBusyWhileOneRuns();
@@ -119,6 +120,25 @@ void FileSendEndpointTests::ids_growWithEveryTransfer()
 
   QCOMPARE(fixture.sink.count(), static_cast<size_t>(4));
   QCOMPARE((fixture.sink.at<FileOfferMsg>(3).transferId), FirstId + 1);
+}
+
+void FileSendEndpointTests::lastWireId_survivesTheEndOfATransfer()
+{
+  SendFixture fixture;
+  QCOMPARE(fixture.endpoint->lastWireId(), 0U);
+
+  QVERIFY(fixture.send("abcde"));
+  QCOMPARE(fixture.endpoint->lastWireId(), FirstId);
+
+  // the id the offer used is still known after the transfer ended, so an
+  // owner that numbers offers of its own never reuses it
+  fixture.accept();
+  fixture.endpoint->onResult({FirstId, TransferResultOk, "a.txt"});
+  QVERIFY(!fixture.endpoint->isActive());
+  QCOMPARE(fixture.endpoint->lastWireId(), FirstId);
+
+  QVERIFY(fixture.send("f"));
+  QCOMPARE(fixture.endpoint->lastWireId(), FirstId + 1);
 }
 
 void FileSendEndpointTests::dataGoesOutInPiecesInsideTheWindow()

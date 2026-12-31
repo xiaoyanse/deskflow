@@ -25,6 +25,8 @@ namespace deskflow::filetransfer {
  */
 /** FTOF: offer a file to the peer. */
 extern const char *const kMsgFFileOffer;
+/** FTOF: offer a file to a named peer, as the proxies of 1.11 carry it. */
+extern const char *const kMsgFFileOfferTargeted;
 /** FTAR: answer an offer with a result and a window credit. */
 extern const char *const kMsgFFileAccept;
 /** FTLQ: request the list of screens; no payload. */
@@ -56,6 +58,22 @@ struct FileOfferMsg
   uint32_t sizeHigh = 0;
   uint32_t sizeLow = 0;
   std::string fileName;
+};
+
+/**
+ * @brief FileTargetedOfferMsg offers a file to the computer named by the
+ * target, as the proxies of 1.11 carry FTOF. An empty target means the peer
+ * itself. The target is a screen name in UTF-8, at most MaxListNameBytes
+ * bytes; decode refuses an overlong one as any other broken limit, with the
+ * stream left at the start of the next message.
+ */
+struct FileTargetedOfferMsg
+{
+  uint32_t transferId = 0;
+  uint32_t sizeHigh = 0;
+  uint32_t sizeLow = 0;
+  std::string fileName;
+  std::string targetName;
 };
 
 /**
@@ -222,6 +240,7 @@ constexpr uint64_t joinFileSize(uint32_t high, uint32_t low)
  */
 
 void encode(deskflow::IStream &stream, const FileOfferMsg &msg);
+void encode(deskflow::IStream &stream, const FileTargetedOfferMsg &msg);
 void encode(deskflow::IStream &stream, const FileAcceptMsg &msg);
 void encode(deskflow::IStream &stream, const FileQueryMsg &msg);
 void encode(deskflow::IStream &stream, const FileListMsg &msg);
@@ -252,6 +271,7 @@ void encode(deskflow::IStream &stream, const FileResultMsg &msg);
  * decode(FileResultMsg) reads the final name the same way.
  */
 void decode(deskflow::IStream &stream, FileOfferMsg &msg);
+void decode(deskflow::IStream &stream, FileTargetedOfferMsg &msg);
 void decode(deskflow::IStream &stream, FileAcceptMsg &msg);
 void decode(deskflow::IStream &stream, FileQueryMsg &msg);
 void decode(deskflow::IStream &stream, FileListMsg &msg);

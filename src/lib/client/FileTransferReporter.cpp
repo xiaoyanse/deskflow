@@ -71,7 +71,15 @@ QString refusalReason(uint8_t answer)
   case filetransfer::AnswerNoSpace:
     return reasons::Disk;
   case filetransfer::AnswerAskTimedOut:
-    return reasons::Ask;
+    // the peer never answered the offer, which is no refusal of it
+    return reasons::Unanswered;
+  case filetransfer::AnswerNoTarget:
+    return reasons::NoTarget;
+  case filetransfer::AnswerDeclined:
+    return reasons::PeerRejected;
+  case filetransfer::AnswerAsked:
+    // not an end: the sender waits while the peer asks its user
+    return reasons::Asked;
   case filetransfer::AnswerAccept:
     break;
   }

@@ -8,6 +8,8 @@
 
 #include "../shared/MemoryStream.h"
 
+#include "deskflow/filetransfer/FileSessionTypes.h"
+
 #include "base/Log.h"
 #include "deskflow/DeskflowException.h"
 #include "deskflow/ProtocolTypes.h"
@@ -34,7 +36,11 @@ using deskflow::filetransfer::FileListMsg;
 using deskflow::filetransfer::FileOfferMsg;
 using deskflow::filetransfer::FileQueryMsg;
 using deskflow::filetransfer::FileResultMsg;
+using deskflow::filetransfer::FileTargetedOfferMsg;
 using deskflow::filetransfer::joinFileSize;
+using deskflow::filetransfer::AnswerAsked;
+using deskflow::filetransfer::AnswerDeclined;
+using deskflow::filetransfer::AnswerNoTarget;
 using deskflow::filetransfer::BadFileMessageException;
 using deskflow::filetransfer::MaxChunkBytes;
 using deskflow::filetransfer::MaxFileNameBytes;
@@ -195,6 +201,12 @@ private Q_SLOTS:
   void fileResult_nameOverLimit_throwsBadClient();
   void overLimit_consumedToMessageEnd_nextMessageDecodes();
   void hardLimit_refusedWhereItStands_nothingRead();
+  void fileOfferWithTarget_roundTrip();
+  void fileOfferWithTarget_emptyTarget_roundTrips();
+  void fileOfferWithTarget_targetAtLimit_roundTrips();
+  void fileOfferWithTarget_targetOverLimit_consumedToMessageEnd_nextDecodes();
+  void fileOfferWithTarget_targetPastProtocolLimit_refusedWhereItStands();
+  void fileAccept_newResultCodes_roundTrip();
 
 private:
   // ProtocolUtil logs on every read and write and needs the log to exist.
@@ -751,6 +763,122 @@ void FileMessagesTests::hardLimit_refusedWhereItStands_nothingRead()
     expectRefusedAtOnce([&] { decode(stream, list); }, "decode(stream, list)");
     // the first name was skipped, the second was refused by its length prefix
     QCOMPARE(stream.getSize(), following + MaxSkippedListBytes / 2 + 1);
+  }
+}
+
+void FileMessagesTests::fileOfferWithTarget_roundTrip()
+{
+  const std::string name = utf8(QStringLiteral("报告 v2, 最终版.txt"));
+  const std::string target = utf8(QStringLiteral("客厅电脑"));
+  FileTargetedOfferMsg sent;
+  sent.transferId = 0x11223344U;
+  sent.sizeHigh = 0;
+  sent.sizeLow = 4096;
+  sent.fileName = name;
+  sent.targetName = target;
+
+  LoopStream stream;
+  encode(stream, sent);
+  QCOMPARE(stream.getSize(), 24U + static_cast<uint32_t>(name.size() + target.size()));
+
+  stream.consume(4); // the caller reads the code before the payload
+  FileTargetedOfferMsg received;
+  decode(stream, received);
+  QCOMPARE(received.transferId, sent.transferId);
+  QCOMPARE(received.sizeHigh, sent.sizeHigh);
+  QCOMPARE(received.sizeLow, sent.sizeLow);
+  QCOMPARE(received.fileName, name);
+  QCOMPARE(received.targetName, target);
+}
+
+void FileMessagesTests::fileOfferWithTarget_emptyTarget_roundTrips()
+{
+  // a server that sends to the peer it picked leaves the target name empty
+  const std::string name = utf8(QStringLiteral("notes.txt"));
+  FileTargetedOfferMsg sent;
+  sent.transferId = 3;
+  sent.sizeLow = 5;
+  sent.fileName = name;
+
+  LoopStream stream;
+  encode(stream, sent);
+  stream.consume(4);
+
+  FileTargetedOfferMsg received;
+  decode(stream, received);
+  QCOMPARE(received.transferId, 3U);
+  QCOMPARE(received.fileName, name);
+  QVERIFY(received.targetName.empty());
+}
+
+void FileMessagesTests::fileOfferWithTarget_targetAtLimit_roundTrips()
+{
+  FileTargetedOfferMsg sent;
+  sent.transferId = 9;
+  sent.fileName = "doc.bin";
+  sent.targetName.assign(MaxListNameBytes, 't');
+
+  LoopStream stream;
+  encode(stream, sent);
+  stream.consume(4);
+
+  FileTargetedOfferMsg received;
+  decode(stream, received);
+  QCOMPARE(received.fileName, sent.fileName);
+  QCOMPARE(received.targetName.size(), size_t{MaxListNameBytes});
+  QCOMPARE(received.targetName, sent.targetName);
+}
+
+void FileMessagesTests::fileOfferWithTarget_targetOverLimit_consumedToMessageEnd_nextDecodes()
+{
+  const auto following = payload(FileAcceptMsg{7, 1, 16});
+  LoopStream stream;
+  stream.push(payload(FileTargetedOfferMsg{7, 1, 2, "ok", std::string(MaxListNameBytes + 1, 'x')}));
+  stream.push(following);
+
+  FileTargetedOfferMsg discarded;
+  expectThrows<BadFileMessageException>([&] { decode(stream, discarded); }, "decode(stream, discarded)");
+  // the overlong target was consumed to its end; the next message decodes
+  QCOMPARE(stream.getSize(), static_cast<uint32_t>(following.size()));
+  FileAcceptMsg received;
+  decode(stream, received);
+  QCOMPARE(received.transferId, 7U);
+  QCOMPARE(received.result, uint8_t{1});
+  QCOMPARE(stream.getSize(), 0U);
+}
+
+void FileMessagesTests::fileOfferWithTarget_targetPastProtocolLimit_refusedWhereItStands()
+{
+  // a target that claims more than the protocol tools ever read is refused
+  // before its body, and the stream is left unusable for this message
+  LoopStream stream;
+  stream.push(std::string(16, '\0') + word(PROTOCOL_MAX_STRING_LENGTH + 1));
+  stream.push(payload(FileAcceptMsg{7, 2, 0}));
+
+  FileTargetedOfferMsg offer;
+  expectRefusedAtOnce([&] { decode(stream, offer); }, "decode(stream, offer)");
+  QVERIFY(offer.targetName.empty());
+}
+
+void FileMessagesTests::fileAccept_newResultCodes_roundTrip()
+{
+  // 6 no-target, 7 declined, 8 asked: same format, one byte of result each
+  for (const uint8_t result : {AnswerNoTarget, AnswerDeclined, AnswerAsked}) {
+    FileAcceptMsg sent;
+    sent.transferId = 9;
+    sent.result = result;
+    sent.credit = 16;
+
+    LoopStream stream;
+    encode(stream, sent);
+    QCOMPARE(stream.getSize(), 4U + 4U + 1U + 2U);
+
+    stream.consume(4); // the caller reads the code before the payload
+    FileAcceptMsg received;
+    decode(stream, received);
+    QCOMPARE(received.transferId, 9U);
+    QCOMPARE(received.result, result);
+    QCOMPARE(received.credit, uint16_t{16});
   }
 }
 

@@ -86,6 +86,7 @@ private Q_SLOTS:
   void openTemp_afterDiscard_opensANewTempFile();
   void receiver_landsAFileWithTheRealSink();
   void receiver_openFailure_answersNoSpace();
+  void sweep_removesOnlyTheRemainsOfTransfers();
 
 private:
   // ProtocolUtil logs on every read and write and needs the log to exist.
@@ -454,6 +455,28 @@ void FileReceiveSinkTests::receiver_openFailure_answersNoSpace()
   QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("missing"))));
   QVERIFY(deskflow::test::entries(dir.path()).isEmpty());
   QVERIFY(files.finalPath().isEmpty());
+}
+
+void FileReceiveSinkTests::sweep_removesOnlyTheRemainsOfTransfers()
+{
+  using deskflow::filetransfer::sweepOrphanTempFiles;
+  TestTempDir dir{QStringLiteral("FileReceiveSinkTests")};
+  QVERIFY(dir.isValid());
+  // remains of transfers that died with their core, a landed file and a file
+  // of another name that only looks close
+  QVERIFY(deskflow::test::writeFile(
+      dir.filePath(QStringLiteral(".deskflow-transfer-1e41d235-fad3-4f6a-a9b5-64d1a1e11fd1.part")), QByteArray("half")
+  ));
+  QVERIFY(deskflow::test::writeFile(dir.filePath(QStringLiteral(".deskflow-transfer-older.part")), QByteArray("half")));
+  QVERIFY(deskflow::test::writeFile(dir.filePath(QStringLiteral("notes.txt")), QByteArray("landed")));
+  QVERIFY(deskflow::test::writeFile(dir.filePath(QStringLiteral(".deskflow-transfer-not.txt")), QByteArray("mine")));
+
+  sweepOrphanTempFiles(dir.path());
+
+  QCOMPARE(
+      deskflow::test::entries(dir.path()), (QStringList{QStringLiteral(".deskflow-transfer-not.txt"),
+                                                        QStringLiteral("notes.txt")})
+  );
 }
 
 QTEST_MAIN(FileReceiveSinkTests)

@@ -125,6 +125,10 @@ public:
   bool isAwaitingResult() const;
   /// transferId is the id of the running transfer, 0 when there is none.
   uint32_t transferId() const;
+  /// lastWireId is the id the last offer on this connection used, 0 when
+  /// none was sent yet; it survives the end of a transfer, so an owner that
+  /// numbers offers of its own never repeats one of these.
+  uint32_t lastWireId() const;
   uint64_t bytesAcked() const;
   //@}
 
@@ -161,6 +165,8 @@ private:
   State m_state = State::Idle;
   uint32_t m_nextTransferId = 1;
   uint32_t m_transferId = 0;
+  /// m_lastWireId is the id the last offer carried; settle does not clear it.
+  uint32_t m_lastWireId = 0;
   std::unique_ptr<FileSendEngine> m_engine;
   /// m_chunkSizes holds the length of every chunk that was sent, so an
   /// acknowledgement can be turned into bytes.
