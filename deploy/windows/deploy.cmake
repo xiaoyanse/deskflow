@@ -19,9 +19,12 @@ set(OS_STRING "win-${BUILD_ARCHITECTURE}")
 
 list(APPEND CPACK_GENERATOR "ZIP")
 
-# If Wix4+ is installed make a package
+# Enable the generator only for an existing WiX executable path.
 find_program(WIX_APP wix)
-if (NOT "${WIX_APP}" STREQUAL "")
+cmake_path(IS_ABSOLUTE WIX_APP _deskflow_wix_absolute)
+if (WIX_APP AND _deskflow_wix_absolute
+    AND WIX_APP MATCHES "[.][Ee][Xx][Ee]$"
+    AND EXISTS "${WIX_APP}" AND NOT IS_DIRECTORY "${WIX_APP}")
   set(CPACK_WIX_VERSION 4)
   set(CPACK_WIX_ARCHITECTURE ${BUILD_ARCHITECTURE})
   list(APPEND CPACK_GENERATOR "WIX")
