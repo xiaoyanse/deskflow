@@ -1377,6 +1377,30 @@ Enabling this setting will disable the server config GUI.</source>
         <source> s</source>
         <translation>秒</translation>
     </message>
+    <message>
+        <source>Switch notice</source>
+        <translation>切换提示</translation>
+    </message>
+    <message>
+        <source>Show for a moment which computer the cursor moved to</source>
+        <translation>短暂显示鼠标已切换到哪台电脑</translation>
+    </message>
+    <message>
+        <source>Show the computer name</source>
+        <translation>显示电脑名称</translation>
+    </message>
+    <message>
+        <source>Play a sound</source>
+        <translation>播放提示音</translation>
+    </message>
+    <message>
+        <source>Show for</source>
+        <translation>显示时长</translation>
+    </message>
+    <message>
+        <source>Seconds before the switch notice fades</source>
+        <translation>切换提示多少秒后淡出</translation>
+    </message>
 </context>
 <context>
     <name>SettingsDialogButtonBox</name>
@@ -1628,6 +1652,17 @@ Enabling this setting will disable the server config GUI.</source>
     <message>
         <source>File transfer failed</source>
         <translation>文件传输失败</translation>
+    </message>
+</context>
+<context>
+    <name>deskflow::gui::SwitchNoticeController</name>
+    <message>
+        <source>Switched to %1</source>
+        <translation>已切换到 %1</translation>
+    </message>
+    <message>
+        <source>Switched computer</source>
+        <translation>已切换电脑</translation>
     </message>
 </context>
 <context>

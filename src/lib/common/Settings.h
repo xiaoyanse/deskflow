@@ -104,6 +104,14 @@ public:
     inline static const auto ShownServerFirstStartMessage = QStringLiteral("gui/shownServerFirstStartMessage");
     inline static const auto ShowVersionInTitle = QStringLiteral("gui/showVersionInTitle");
     inline static const auto IgnoreMissingKeyboardLayouts = QStringLiteral("gui/ignoreMissingKeyboardLayouts");
+    // brief on-screen notice of the computer switched to; off by default
+    inline static const auto SwitchNoticeEnabled = QStringLiteral("gui/switchNotice/enabled");
+    // seconds the notice stays before it fades
+    inline static const auto SwitchNoticeDurationSeconds = QStringLiteral("gui/switchNotice/durationSeconds");
+    // play the system beep with the notice; off by default
+    inline static const auto SwitchNoticeSound = QStringLiteral("gui/switchNotice/sound");
+    // show the computer name; off shows a general text instead
+    inline static const auto SwitchNoticeShowName = QStringLiteral("gui/switchNotice/showName");
   };
   struct Log
   {
@@ -342,6 +350,10 @@ private:
     , Gui::ShownServerFirstStartMessage
     , Gui::ShowVersionInTitle
     , Gui::IgnoreMissingKeyboardLayouts
+    , Gui::SwitchNoticeEnabled
+    , Gui::SwitchNoticeDurationSeconds
+    , Gui::SwitchNoticeSound
+    , Gui::SwitchNoticeShowName
     , Security::Certificate
     , Security::CheckPeers
     , Security::KeySize
@@ -384,6 +396,8 @@ private:
     , Client::XdpClipboardRetried
     , FileTransfer::Enabled
     , FileTransfer::AskBeforeReceive
+    , Gui::SwitchNoticeEnabled
+    , Gui::SwitchNoticeSound
     , Log::ToFile
     , Log::GuiDebug
     , Server::DefaultLockToComputerState
@@ -408,6 +422,7 @@ private:
     , Server::EnableClipboard
     , Server::Win32KeepForeground
     , FileTransfer::NotifyOnReceive
+    , Gui::SwitchNoticeShowName
   };
 
   // Settings saved in our State file

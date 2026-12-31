@@ -278,3 +278,10 @@ if(BUILD_X11_SUPPORT)
   )
 endif()
 
+create_test(
+  NAME SwitchNoticeIpcTests
+  DEPENDS app
+  LIBS base server Qt::Network
+  SOURCE SwitchNoticeIpcTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)

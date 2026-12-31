@@ -93,6 +93,59 @@
         </widget>
        </item>
        <item>
+        <widget class="QGroupBox" name="groupSwitchNotice">
+         <property name="title">
+          <string>Switch notice</string>
+         </property>
+         <property name="checkable">
+          <bool>true</bool>
+         </property>
+         <property name="checked">
+          <bool>false</bool>
+         </property>
+         <property name="toolTip">
+          <string>Show for a moment which computer the cursor moved to</string>
+         </property>
+         <layout class="QVBoxLayout" name="switchNoticeLayout">
+          <item>
+           <widget class="QCheckBox" name="cbSwitchNoticeShowName">
+            <property name="text">
+             <string>Show the computer name</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="cbSwitchNoticeSound">
+            <property name="text">
+             <string>Play a sound</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <layout class="QHBoxLayout" name="switchNoticeDurationLayout">
+            <item>
+             <widget class="QLabel" name="lblSwitchNoticeDuration">
+              <property name="text">
+               <string>Show for</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QSpinBox" name="sbSwitchNoticeDuration">
+              <property name="toolTip">
+               <string>Seconds before the switch notice fades</string>
+              </property>
+              <property name="suffix">
+               <string> s</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
         <layout class="QFormLayout" name="formLayout">
          <item row="1" column="1">
           <widget class="QRadioButton" name="rbIconColorful">

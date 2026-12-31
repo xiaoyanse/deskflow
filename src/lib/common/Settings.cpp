@@ -401,6 +401,9 @@ QVariant Settings::defaultValue(const QString &key)
   if (key == FileTransfer::WindowAutoHideSeconds)
     return 10;
 
+  if (key == Gui::SwitchNoticeDurationSeconds)
+    return 2;
+
   return QVariant();
 }
 

@@ -29,6 +29,7 @@
 #include "gui/core/CoreProcess.h"
 #include "gui/core/FileTransferController.h"
 #include "gui/core/FileTransferNotifier.h"
+#include "gui/core/SwitchNoticeController.h"
 #include "gui/dialogs/FileReceivePromptDialog.h"
 #include "gui/ipc/DaemonIpcClient.h"
 #include "gui/widgets/DropWindow.h"
@@ -759,6 +760,7 @@ void MainWindow::createFileTransferController()
     m_fileReceivePrompt->deleteLater();
   }
   m_fileTransferController = new FileTransferController(m_coreProcess.coreIpcClient(), this);
+  deskflow::gui::SwitchNoticeController::attach(m_coreProcess.coreIpcClient(), this);
 
   m_fileTransferNotifier = new FileTransferNotifier(m_fileTransferController, this);
   m_fileTransferNotifier->setShowMessage([this](const QString &title, const QString &body) {

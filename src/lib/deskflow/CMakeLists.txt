@@ -122,6 +122,8 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   ipc/CoreIpc.h
   ipc/CoreIpcServer.cpp
   ipc/CoreIpcServer.h
+  ipc/SwitchNoticeIpc.cpp
+  ipc/SwitchNoticeIpc.h
   ../server/ServerFilePeer.cpp
   ../server/ServerFilePeer.h
   ../server/ServerFileRelay.cpp

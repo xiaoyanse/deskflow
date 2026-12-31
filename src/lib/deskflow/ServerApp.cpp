@@ -20,6 +20,7 @@
 #include "deskflow/ProtocolTypes.h"
 #include "deskflow/ipc/CoreIpc.h"
 #include "deskflow/ipc/CoreIpcServer.h"
+#include "deskflow/ipc/SwitchNoticeIpc.h"
 #include "net/SocketException.h"
 #include "net/SocketMultiplexer.h"
 #include "net/TCPSocketFactory.h"
@@ -475,8 +476,8 @@ Server *ServerApp::openServer(ServerConfig &config, PrimaryClient *primaryClient
 {
   auto *server = new Server(config, primaryClient, m_serverComputer, getEvents());
   try {
-    getEvents()->addHandler(EventTypes::ServerComputerSwitched, server, [this](const auto &) {
-      handleComputerSwitched();
+    getEvents()->addHandler(EventTypes::ServerComputerSwitched, server, [this](const auto &event) {
+      handleComputerSwitched(event);
     });
 
   } catch (std::bad_alloc &ba) {
@@ -487,9 +488,9 @@ Server *ServerApp::openServer(ServerConfig &config, PrimaryClient *primaryClient
   return server;
 }
 
-void ServerApp::handleComputerSwitched() const
+void ServerApp::handleComputerSwitched(const Event &event) const
 {
-  // do nothing
+  deskflow::core::ipc::sendSwitchNotice(event);
 }
 
 std::unique_ptr<ISocketFactory> ServerApp::getSocketFactory() const

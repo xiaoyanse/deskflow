@@ -102,3 +102,17 @@ create_test(
   SOURCE DropWindowPauseTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
 )
+
+create_test(
+  NAME SwitchNoticeControllerTests
+  DEPENDS gui
+  SOURCE SwitchNoticeControllerTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+
+create_test(
+  NAME SettingsDialogSwitchNoticeTests
+  DEPENDS gui
+  SOURCE SettingsDialogSwitchNoticeTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)

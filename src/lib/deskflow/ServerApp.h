@@ -27,6 +27,7 @@ enum class ServerState
 };
 
 class Server;
+class Event;
 namespace deskflow {
 class Computer;
 }
@@ -105,7 +106,7 @@ public:
   }
 
 private:
-  void handleComputerSwitched() const;
+  void handleComputerSwitched(const Event &event) const;
   std::unique_ptr<ISocketFactory> getSocketFactory() const;
   NetworkAddress getAddress(const NetworkAddress &address) const;
 

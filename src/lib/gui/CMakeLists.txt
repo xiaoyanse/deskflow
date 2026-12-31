@@ -50,6 +50,8 @@ add_library(${target} STATIC
   core/FileTransferSettingsBridge.h
   core/NetworkMonitor.cpp
   core/NetworkMonitor.h
+  core/SwitchNoticeController.cpp
+  core/SwitchNoticeController.h
   dialogs/AboutDialog.cpp
   dialogs/AboutDialog.h
   dialogs/AboutDialog.ui
@@ -74,6 +76,8 @@ add_library(${target} STATIC
   dialogs/ServerConfigDialog.cpp
   dialogs/ServerConfigDialog.h
   dialogs/ServerConfigDialog.ui
+  dialogs/SwitchNoticeSettings.cpp
+  dialogs/SwitchNoticeSettings.h
   dialogs/SettingsDialog.cpp
   dialogs/SettingsDialog.h
   dialogs/SettingsDialog.ui
@@ -131,6 +135,8 @@ add_library(${target} STATIC
   widgets/SearchWidget.cpp
   widgets/StatusBar.cpp
   widgets/StatusBar.h
+  widgets/SwitchNoticeWidget.cpp
+  widgets/SwitchNoticeWidget.h
   widgets/SettingsDialogButtonBox.cpp
   widgets/SettingsDialogButtonBox.h
 )
