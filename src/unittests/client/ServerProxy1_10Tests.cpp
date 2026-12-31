@@ -126,6 +126,7 @@ private Q_SLOTS:
   void badMessages_areConsumedToTheEndAndDropped();
   void withoutReceiver_fileMessagesAreConsumed();
   void sends_matchTheEncoder();
+  void fileList_isWhatItWasFor110_whateverTheCells();
   void sends_nothingChangesForOlderMessages();
   void offerWithATarget_isSentInFourFields();
   void helloMinor_negotiatesTheLowerVersion();
@@ -339,5 +340,20 @@ void ServerProxy1_10Tests::helloMinor_negotiatesTheLowerVersion()
     QCOMPARE(name, std::string("stub"));
   }
 }
+void ServerProxy1_10Tests::fileList_isWhatItWasFor110_whateverTheCells()
+{
+  Harness harness(true);
+  ServerProxy1_10 *proxy = fileProxy(harness.client);
+  harness.stream->takeWritten();
+
+  // the bytes are written out here as they have been since 1.10
+  proxy->sendFileList(FileListMsg{2, 0x05, {"alpha", "beta"}});
+  QCOMPARE(harness.stream->takeWritten(), QByteArray::fromStdString(plainListBytes()));
+
+  // cells are for a server of 1.11: one of 1.10 is sent the list it always read
+  proxy->sendFileList(FileListMsg{2, 0x05, {"alpha", "beta"}, {{}, {1, -1, true}}, {0, 2, true}});
+  QCOMPARE(harness.stream->takeWritten(), QByteArray::fromStdString(plainListBytes()));
+}
+
 QTEST_MAIN(ServerProxy1_10Tests)
 #include "ServerProxy1_10Tests.moc"

@@ -154,7 +154,10 @@ struct ManagerRig
   {
     client::ManagerReports reports;
     reports.transfer = [this](const FileTransferState &state) { states.push_back(state); };
-    reports.targets = [this](const QStringList &targets) { targetLists.push_back(targets); };
+    reports.targets = [this](const QStringList &targets, const QList<payload::FileTargetPlace> &places) {
+      targetLists.push_back(targets);
+      targetPlaces.push_back(places);
+    };
     reports.receiveRequest = [this](const payload::FileReceiveRequest &request) { asks.push_back(request); };
     reports.receiveResolved = [this](const payload::FileReceiveResolved &end) { resolved.push_back(end); };
     return reports;
@@ -166,6 +169,7 @@ struct ManagerRig
     manager.bind(proxy);
     manager.applySettings(enabledSettings());
     targetLists.clear();
+    targetPlaces.clear();
   }
 
   //! receive starts an incoming transfer of \p body and delivers its first chunk.
@@ -215,6 +219,7 @@ struct ManagerRig
   std::map<std::string, std::string> disk;
   std::vector<FileTransferState> states;
   std::vector<QStringList> targetLists;
+  std::vector<QList<payload::FileTargetPlace>> targetPlaces;
   //! asks are the requests to take a file the GUI was asked; resolved is how
   //! each ended without its answer.
   std::vector<payload::FileReceiveRequest> asks;

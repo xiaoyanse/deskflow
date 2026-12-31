@@ -122,6 +122,11 @@ QStringList FileTransferController::fileTargets() const
   return m_targets.targets;
 }
 
+QList<deskflow::ipc::FileTargetPlace> FileTransferController::fileTargetPlaces() const
+{
+  return m_targets.places;
+}
+
 int FileTransferController::targetEdges() const
 {
   return m_targets.edges;
@@ -163,6 +168,7 @@ void FileTransferController::onCommandReceived(const QString &command, const QSt
     }
     m_targets = *targets;
     Q_EMIT fileTargetsReceived(targets->targets, targets->edges);
+    Q_EMIT fileTargetPlacesReceived(targets->places);
   } else if (command == payload::Commands::FileReceiveRequest) {
     onReceiveRequest(args);
   } else if (command == payload::Commands::FileReceiveResolved) {

@@ -8,6 +8,7 @@
 
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QList>
 #include <QString>
 #include <QStringList>
 
@@ -96,12 +97,43 @@ struct SwitchPause
 };
 
 /**
+ * @brief MaxPlaceOffset is the largest distance, in columns or rows, of a
+ * computer from the primary.
+ */
+constexpr int MaxPlaceOffset = 8;
+
+/**
+ * @brief FileTargetPlace is where one computer is in the layout, in columns
+ * and rows relative to the primary. A computer with no place has no entry.
+ */
+struct FileTargetPlace
+{
+  QString name;
+  int col{0};
+  int row{0};
+  bool isSelf{false};
+
+  bool operator==(const FileTargetPlace &) const = default;
+};
+
+/**
+ * @brief SelfPlaceName is the name of the place of this computer where the
+ * core has no name for it: the client, whose layout is the server's. The
+ * entry is known by isSelf; its name is not to be shown.
+ */
+inline const QString SelfPlaceName = QStringLiteral("self");
+
+/**
  * @brief FileTargets lists the computers a file can be sent to, core to GUI.
+ *
+ * places is optional: it is empty, and left out of the JSON, when the layout
+ * is not known. Its names need not match targets; isSelf is never a target.
  */
 struct FileTargets
 {
   QStringList targets;
   int edges{0};
+  QList<FileTargetPlace> places;
 };
 
 /**

@@ -5,6 +5,7 @@
  */
 
 #include "server/ServerFileTransferGlue.h"
+#include "server/ServerFileLayout.h"
 
 #include "base/CoreThreadCommand.h"
 #include "base/Event.h"
@@ -115,6 +116,16 @@ ServerFileTransferGlue::ServerFileTransferGlue(
   }
   if (!environment.neighbourSides) {
     environment.neighbourSides = [slot] { return *slot != nullptr ? (*slot)->getPrimaryNeighbourSides() : 0; };
+  }
+  if (!environment.placesOf) {
+    // the layout is read here, on the event thread, and nowhere else
+    environment.placesOf = [slot, primaryName](const QStringList &names) {
+      QList<payload::FileTargetPlace> places;
+      if (*slot != nullptr && (*slot)->getConfig() != nullptr) {
+        places = placesFrom(*(*slot)->getConfig(), primaryName, names);
+      }
+      return places;
+    };
   }
   // the engine of the product reports back as commands for this object
   fillProductEnvironment(environment, m_events, this);

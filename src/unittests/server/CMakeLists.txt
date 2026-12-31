@@ -190,6 +190,15 @@ create_test(
 target_sources(ClientProxy1_11Tests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
 
 create_test(
+  NAME ServerFileLayoutTests
+  DEPENDS app
+  LIBS app arch mt server net platform base io Qt6::Network Qt6::Core ${extra_libs}
+  SOURCE ServerFileLayoutTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(ServerFileLayoutTests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
+
+create_test(
   NAME ClientProxy1_10SplitArrivalTests
   DEPENDS server
   LIBS app arch base io mt net platform ${extra_libs}

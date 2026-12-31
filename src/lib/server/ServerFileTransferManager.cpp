@@ -30,6 +30,8 @@ constexpr int kPauseGui = 1;
 constexpr int kPausePeer = 2;
 //! The minor version from which a peer knows the file messages.
 constexpr int kFileMinorVersion = 10;
+//! The minor version from which a peer reads the cells of a file list.
+constexpr int kCellsMinorVersion = 11;
 
 //! lastElement is the last element of a path, whichever separator it uses.
 QString lastElement(const QString &path)
@@ -216,6 +218,10 @@ void ServerFileTransferManager::requestTargets()
   targets.edges = m_env.neighbourSides ? static_cast<int>(m_env.neighbourSides()) : 0;
   if (m_settings.enabled) {
     collect(nullptr, targets.targets, static_cast<size_t>(payload::MaxTargets));
+    if (m_env.placesOf) {
+      // this computer is placed too, as the one the others are placed from
+      targets.places = m_env.placesOf(QStringList{m_primaryName} + targets.targets);
+    }
   }
   if (m_env.gui.targets) {
     m_env.gui.targets(targets);
@@ -234,14 +240,37 @@ void ServerFileTransferManager::answerQuery(const void *key)
     names.append(m_primaryName);
     collect(key, names, proto::MaxListCount - 1);
     list.edgeMask = m_env.neighbourSides ? static_cast<uint8_t>(m_env.neighbourSides()) : 0;
+    QStringList sent;
     for (const auto &name : names) {
       if (name.toUtf8().size() <= static_cast<qsizetype>(proto::MaxListNameBytes)) {
         list.names.push_back(name.toStdString());
+        sent.append(name);
       }
     }
     list.count = static_cast<uint16_t>(list.names.size());
+    addCells(*found, sent, list);
   }
   found->port().out().sendFileList(list);
+}
+
+void ServerFileTransferManager::addCells(ServerFilePeer &peer, const QStringList &names, proto::FileListMsg &list)
+{
+  if (!m_env.placesOf || peer.minorVersion() < kCellsMinorVersion) {
+    return;
+  }
+  list.cells.assign(names.size(), proto::FileCell());
+  QStringList asked = names;
+  asked.append(peer.name());
+  for (const auto &place : m_env.placesOf(asked)) {
+    const auto index = names.indexOf(place.name);
+    if (index < 0) {
+      list.selfCell.col = static_cast<int8_t>(place.col);
+      list.selfCell.row = static_cast<int8_t>(place.row);
+      list.selfCell.located = true;
+    } else {
+      list.cells[static_cast<size_t>(index)] = {static_cast<int8_t>(place.col), static_cast<int8_t>(place.row), true};
+    }
+  }
 }
 
 void ServerFileTransferManager::collect(const void *requester, QStringList &names, size_t limit) const

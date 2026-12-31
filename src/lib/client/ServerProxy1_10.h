@@ -96,6 +96,13 @@ protected:
   virtual void switchPauseReceived(uint16_t leaseSeconds);
   //! Read the payload of an offer whose code matched; 1.11 reads a target too
   virtual void readOffer(FileOfferMsg &msg);
+  //! Whether \p code is a list this version reads; 1.11 also reads FTLX
+  virtual bool isList(const uint8_t *code);
+  //! Write the payload of a list; 1.11 adds the cells the message carries
+  virtual void writeList(const FileListMsg &msg);
+  //! Read the payload of the list whose \p code isList() accepted; cells
+  //! stay empty here
+  virtual void readList(const uint8_t *code, FileListMsg &msg);
 
 private:
   //! Parses a file transfer code; false when \p code is none of them

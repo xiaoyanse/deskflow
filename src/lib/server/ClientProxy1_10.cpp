@@ -72,7 +72,7 @@ void ClientProxy1_10::sendFileQuery(const FileQueryMsg &msg)
 
 void ClientProxy1_10::sendFileList(const FileListMsg &msg)
 {
-  deskflow::filetransfer::encode(*getStream(), msg);
+  writeList(msg);
 }
 
 void ClientProxy1_10::sendSwitchPause(const SwitchPauseMsg &msg)
@@ -139,9 +139,9 @@ bool ClientProxy1_10::parseFileMessage(const uint8_t *code)
       FileQueryMsg msg;
       deskflow::filetransfer::decode(*getStream(), msg);
       deliverFile(m_fileMessages, &ClientProxyFileMessages::fileQuery, deliver, msg);
-    } else if (memcmp(code, kMsgFFileList, 4) == 0) {
+    } else if (isList(code)) {
       FileListMsg msg;
-      deskflow::filetransfer::decode(*getStream(), msg);
+      readList(code, msg);
       deliverFile(m_fileMessages, &ClientProxyFileMessages::fileList, deliver, msg);
     } else if (memcmp(code, kMsgFSwitchPause, 4) == 0) {
       SwitchPauseMsg msg;
@@ -188,6 +188,22 @@ bool ClientProxy1_10::parseFileMessage(const uint8_t *code)
 
 void ClientProxy1_10::readOffer(FileOfferMsg &msg)
 {
+  deskflow::filetransfer::decode(*getStream(), msg);
+}
+
+void ClientProxy1_10::writeList(const FileListMsg &msg)
+{
+  deskflow::filetransfer::encode(*getStream(), msg);
+}
+
+bool ClientProxy1_10::isList(const uint8_t *code)
+{
+  return memcmp(code, kMsgFFileList, 4) == 0;
+}
+
+void ClientProxy1_10::readList(const uint8_t *code, FileListMsg &msg)
+{
+  (void)code;
   deskflow::filetransfer::decode(*getStream(), msg);
 }
 

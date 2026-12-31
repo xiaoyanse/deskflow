@@ -106,6 +106,10 @@ struct ServerFileEnvironment
   /// neighbourSides tells the sides of the primary that have a neighbour, as
   /// DirectionMask bits, whether or not switching is paused.
   std::function<uint32_t()> neighbourSides;
+  /// placesOf gives the place in the layout of each computer named that has
+  /// one, under the name it was given; one without a place is left out. A
+  /// callback that is not set knows no layout. Same thread as the manager.
+  std::function<QList<payload::FileTargetPlace>(const QStringList &names)> placesOf;
   /// setSwitchPaused pauses edge switching for a number of seconds; zero or
   /// less releases it at once. Same thread as the manager.
   std::function<void(double seconds)> setSwitchPaused;
@@ -219,6 +223,10 @@ public:
   /// answerQuery sends the peer \p key the list of computers a file can go
   /// to. A peer below 1.10, or one the manager does not know, gets nothing.
   void answerQuery(const void *key);
+
+  /// addCells puts into \p list where the computers of its names are, and
+  /// where the peer itself is; on 1.11 only, as an older peer reads no cells.
+  void addCells(ServerFilePeer &peer, const QStringList &names, proto::FileListMsg &list);
   /// applyPeerPause applies a switch pause the peer \p key asked for.
   void applyPeerPause(const void *key, uint16_t leaseSeconds);
   //@}

@@ -81,6 +81,7 @@ private Q_SLOTS:
   void transferState_neverEvictsRunningTransfers();
   void transferState_resultThatRunsAgainIsKept();
   void targets_areDecodedIntoProperties();
+  void targetPlaces_areDecodedIntoProperties();
   void receiveRequest_isDecodedIntoProperties();
   void switchPauseState_isDecodedIntoProperties();
   void malformedMessages_areDropped();
@@ -413,6 +414,34 @@ void FileTransferControllerTests::mainWindowConstructorCreatesTheController()
   // notifications must see transfers from the start, so the controller exists before any core runs
   MainWindow window;
   QVERIFY(window.findChild<FileTransferController *>() != nullptr);
+}
+
+void FileTransferControllerTests::targetPlaces_areDecodedIntoProperties()
+{
+  RecordingClient client;
+  FileTransferController controller(&client);
+
+  QSignalSpy lists(&controller, &FileTransferController::fileTargetsReceived);
+  QSignalSpy places(&controller, &FileTransferController::fileTargetPlacesReceived);
+  qRegisterMetaType<QList<FileTargetPlace>>();
+
+  // a list without places: the signal comes, with nothing in it
+  const QStringList targets{QStringLiteral("host"), QStringLiteral("书房")};
+  client.feed(Commands::FileTargets, encodePayload(FileTargets{targets, 5}));
+  QCOMPARE(lists.size(), 1);
+  QCOMPARE(places.size(), 1);
+  QVERIFY(places.first().at(0).value<QList<FileTargetPlace>>().isEmpty());
+  QVERIFY(controller.fileTargetPlaces().isEmpty());
+
+  // a list with places: both signals carry the same list
+  const QList<FileTargetPlace> given{{QStringLiteral("host"), 0, 0, true}, {QStringLiteral("书房"), -1, 1, false}};
+  client.feed(Commands::FileTargets, encodePayload(FileTargets{targets, 5, given}));
+  QCOMPARE(lists.size(), 2);
+  QCOMPARE(places.size(), 2);
+  QCOMPARE(places.last().at(0).value<QList<FileTargetPlace>>(), given);
+  QCOMPARE(controller.fileTargetPlaces(), given);
+  QCOMPARE(controller.fileTargets(), targets);
+  QCOMPARE(controller.targetEdges(), 5);
 }
 
 QTEST_MAIN(FileTransferControllerTests)

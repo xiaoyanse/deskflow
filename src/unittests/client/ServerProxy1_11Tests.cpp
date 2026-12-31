@@ -38,6 +38,7 @@ using deskflow::test::StubSocketFactory;
 using deskflow::test::TestAppUtil;
 using deskflow::test::WireStream;
 using namespace deskflow::test;
+using deskflow::filetransfer::FileCell;
 
 TestAppUtil &testAppUtil()
 {
@@ -162,6 +163,8 @@ private Q_SLOTS:
   void helloMinor11_isAnsweredWith11();
   void setupComputer11_buildsAProxy();
   void fileOffer_carriesTheTargetBothWays();
+  void fileList_carriesTheCellsBothWays();
+  void fileList_withoutCells_staysTheListOf110();
 
 private:
   // One of each per test program: the queue needs the arch layer, and the
@@ -404,6 +407,46 @@ void ServerProxy1_11Tests::fileOffer_carriesTheTargetBothWays()
   QCOMPARE(read.targetName, std::string("beta"));
 
   proxy->setFileMessages(nullptr);
+}
+
+void ServerProxy1_11Tests::fileList_carriesTheCellsBothWays()
+{
+  Harness harness(11);
+  auto *proxy = dynamic_cast<ServerProxy1_11 *>(harness.client.m_server);
+  QVERIFY(proxy != nullptr);
+  RecordingMessages<ServerProxyFileMessages> received;
+  proxy->setFileMessages(&received);
+  proxy->setFileTransferEnabled(true);
+
+  // a cell for each name that is placed, and one for this computer itself,
+  // whose index is the count
+  const FileListMsg list{3, 0x05, {"s", "alpha", "beta"}, {{0, 0, true}, FileCell(), {-1, 1, true}}, {-2, 1, true}};
+  const std::vector<WireCell> cells{{0, 8, 8}, {2, 7, 9}, {3, 6, 9}};
+  const std::string bytes = listWithCellsBytes(0x05, cells, {"s", "alpha", "beta"});
+  proxy->sendFileList(list);
+  QCOMPARE(harness.stream->takeWritten(), QByteArray::fromStdString(bytes));
+
+  // what it reads is that list again, and the message behind it parses
+  QVERIFY(harness.feed(followedBy(bytes, toolMessage(kMsgCNoop))));
+  QCOMPARE(received.received().size(), static_cast<size_t>(1));
+  QCOMPARE(received.kindOf(0), Kind::List);
+  const FileListMsg &read = received.as<FileListMsg>(0);
+  QCOMPARE(read.count, static_cast<uint16_t>(3));
+  QCOMPARE(read.edgeMask, static_cast<uint8_t>(0x05));
+  QCOMPARE(read.cells, list.cells);
+  QCOMPARE(read.selfCell, list.selfCell);
+  QCOMPARE(harness.written, replies(2));
+}
+
+void ServerProxy1_11Tests::fileList_withoutCells_staysTheListOf110()
+{
+  Harness harness(11);
+  auto *proxy = dynamic_cast<ServerProxy1_11 *>(harness.client.m_server);
+  QVERIFY(proxy != nullptr);
+
+  // nothing to place: the bytes are the ones of 1.10
+  proxy->sendFileList(FileListMsg{2, 0x05, {"alpha", "beta"}, {FileCell(), FileCell()}});
+  QCOMPARE(harness.stream->takeWritten(), QByteArray::fromStdString(plainListBytes()));
 }
 
 QTEST_MAIN(ServerProxy1_11Tests)

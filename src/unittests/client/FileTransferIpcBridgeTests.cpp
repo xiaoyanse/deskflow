@@ -65,6 +65,11 @@ bool offerTargetOf111(const QString &target, QString &onTheWire)
     if (!wire.enable()) {
       return false;
     }
+    // A server of 1.11 is asked where the computers are as soon as it is a
+    // target; that query is no part of the offer read below.
+    if (wire.drain() != std::string(kMsgFFileQuery, 4)) {
+      return false;
+    }
     std::string raw;
     wire.gui.sendFile(payload::FileSend{target, QStringLiteral("C:/tmp/long.bin")});
     if (!wire.until([&] {
@@ -121,6 +126,7 @@ private Q_SLOTS:
   void cancelFromTheGui_stopsTheOutgoingTransfer();
   void send_offerOf111_namesItsTarget_andTheServerItselfIsLeftOut();
   void switchPause_isSentWhileTheFeatureIsOff();
+  void listWithCells_reachesTheGuiAsPlaces();
   void reconnect_releasesTheOldProxyAndBindsTheNewOne();
   void slotsRunningOnTheGuiThread_whileTheBridgeGoesOnAnotherThread_endQuietly();
 
@@ -433,6 +439,45 @@ void FileTransferIpcBridgeTests::slotsRunningOnTheGuiThread_whileTheBridgeGoesOn
   }
 
   QVERIFY(wire.targetLists.size() > before);
+}
+
+void FileTransferIpcBridgeTests::listWithCells_reachesTheGuiAsPlaces()
+{
+  Wire wire;
+  QVERIFY(wire.open());
+  QTRY_VERIFY_WITH_TIMEOUT(wire.gui.isConnected(), kTimeoutMs);
+
+  // This connection speaks 1.11, and the server "host" is its target once the
+  // settings arrive: it is asked where the computers are.
+  ServerProxy1_11 modern(&wire.client, &wire.stream, &wire.events);
+  wire.binding->proxyBound(&modern);
+  wire.handshake(modern);
+  const QStringList host{QStringLiteral("host")};
+  QVERIFY(wire.enable());
+  QVERIFY(wire.until([&] { return wire.targetLists.back() == host; }));
+  QCOMPARE(wire.drain(), std::string(kMsgFFileQuery, 4));
+  QVERIFY(wire.targetPlaces.back().isEmpty());
+
+  // A list without cells changes nothing: there is still no place.
+  const auto lists = wire.targetPlaces.size();
+  wire.feed(message(FileListMsg{1, 0x05, {"host"}}));
+  QTRY_COMPARE_WITH_TIMEOUT(wire.targetPlaces.size(), lists + 1, kTimeoutMs);
+  QVERIFY(wire.targetPlaces.back().isEmpty());
+
+  // The list with cells: the server where it is, another computer up and to
+  // the right of it, and this computer to the left of it.
+  wire.feed(listWithCellsBytes(0x05, {{0, 8, 8}, {1, 9, 7}, {2, 7, 8}}, {"host", "gamma"}));
+  QTRY_COMPARE_WITH_TIMEOUT(wire.targetPlaces.size(), lists + 2, kTimeoutMs);
+  const auto places = wire.targetPlaces.back();
+  QCOMPARE(places.size(), 3);
+  QCOMPARE(places.at(0).name, QStringLiteral("host"));
+  QVERIFY(places.at(0).col == 0 && places.at(0).row == 0 && !places.at(0).isSelf);
+  QCOMPARE(places.at(1).name, QStringLiteral("gamma"));
+  QVERIFY(places.at(1).col == 1 && places.at(1).row == -1 && !places.at(1).isSelf);
+  QVERIFY(places.at(2).isSelf && places.at(2).col == -1 && places.at(2).row == 0);
+
+  // The targets are the server alone, as before.
+  QCOMPARE(wire.targetLists.back(), host);
 }
 
 QTEST_GUILESS_MAIN(FileTransferIpcBridgeTests)

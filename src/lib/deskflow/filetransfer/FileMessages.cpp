@@ -22,6 +22,8 @@ const char *const kMsgFFileOfferTargeted = "FTOF%4i%4i%4i%s%s";
 const char *const kMsgFFileAccept = "FTAR%4i%1i%2i";
 const char *const kMsgFFileQuery = "FTLQ";
 const char *const kMsgFFileList = "FTLI%2i%1i";
+const char *const kMsgFFileListCells = "FTLX%2i%1i%2i";
+
 const char *const kMsgFSwitchPause = "FSWP%2i";
 const char *const kMsgFWindowUpdate = "FTAU%4i%2i";
 const char *const kMsgFFileCancel = "FTCL%4i%1i";
@@ -205,20 +207,27 @@ void decode(deskflow::IStream &, FileQueryMsg &)
 {
 }
 
-void encode(deskflow::IStream &stream, const FileListMsg &msg)
+namespace {
+
+//! One cell of FTLX: the index of its name, then its column and row.
+constexpr const char *const kMsgFFileCell = "%1i%1i%1i";
+
+/**
+ * @brief writeListNames writes the names of a list, each with its length.
+ */
+void writeListNames(deskflow::IStream &stream, std::vector<std::string> names)
 {
-  auto names = msg.names;
-  ProtocolUtil::writef(&stream, kMsgFFileList, static_cast<uint32_t>(msg.count), static_cast<uint32_t>(msg.edgeMask));
   for (auto &name : names) {
     ProtocolUtil::writef(&stream, "%s", &name);
   }
 }
 
-void decode(deskflow::IStream &stream, FileListMsg &msg)
+/**
+ * @brief readListNames reads the names of a list into msg, to the end of the
+ * message; true when the count or a name broke a limit.
+ */
+bool readListNames(deskflow::IStream &stream, FileListMsg &msg)
 {
-  const bool ok = ProtocolUtil::readf(&stream, payload(kMsgFFileList), &msg.count, &msg.edgeMask);
-  requireRead(ok);
-
   bool invalid = msg.count > MaxListCount;
   uint32_t budget = MaxSkippedListBytes;
   msg.names.clear();
@@ -236,8 +245,84 @@ void decode(deskflow::IStream &stream, FileListMsg &msg)
       msg.names.push_back(std::move(name));
     }
   }
-  if (invalid) {
+  return invalid;
+}
+
+} // namespace
+
+void encode(deskflow::IStream &stream, const FileListMsg &msg)
+{
+  ProtocolUtil::writef(&stream, kMsgFFileList, static_cast<uint32_t>(msg.count), static_cast<uint32_t>(msg.edgeMask));
+  writeListNames(stream, msg.names);
+}
+
+void decode(deskflow::IStream &stream, FileListMsg &msg)
+{
+  const bool ok = ProtocolUtil::readf(&stream, payload(kMsgFFileList), &msg.count, &msg.edgeMask);
+  requireRead(ok);
+  msg.cells.clear();
+  msg.selfCell = FileCell();
+  if (readListNames(stream, msg)) {
     throw BadFileMessageException("File list count or name exceeds limit");
+  }
+}
+
+void encodeListWithCells(deskflow::IStream &stream, const FileListMsg &msg)
+{
+  std::vector<std::pair<uint32_t, FileCell>> cells;
+  for (size_t i = 0; i < msg.cells.size() && i < msg.names.size(); ++i) {
+    if (msg.cells[i].located) {
+      cells.emplace_back(static_cast<uint32_t>(i), msg.cells[i]);
+    }
+  }
+  if (msg.selfCell.located) {
+    cells.emplace_back(msg.count, msg.selfCell);
+  }
+  ProtocolUtil::writef(
+      &stream, kMsgFFileListCells, static_cast<uint32_t>(msg.count), static_cast<uint32_t>(msg.edgeMask),
+      static_cast<uint32_t>(cells.size())
+  );
+  for (const auto &cell : cells) {
+    // the protocol tools have unsigned bytes only, so the offsets are centred
+    ProtocolUtil::writef(
+        &stream, kMsgFFileCell, cell.first, static_cast<uint32_t>(cell.second.col + MaxCellOffset),
+        static_cast<uint32_t>(cell.second.row + MaxCellOffset)
+    );
+  }
+  writeListNames(stream, msg.names);
+}
+
+void decodeListWithCells(deskflow::IStream &stream, FileListMsg &msg)
+{
+  uint16_t cellCount = 0;
+  const bool ok = ProtocolUtil::readf(&stream, payload(kMsgFFileListCells), &msg.count, &msg.edgeMask, &cellCount);
+  requireRead(ok);
+
+  bool invalid = msg.count > MaxListCount || cellCount > static_cast<uint32_t>(msg.count) + 1;
+  msg.cells.assign(invalid ? 0 : msg.count, FileCell());
+  msg.selfCell = FileCell();
+  for (uint16_t i = 0; i < cellCount; ++i) {
+    uint8_t index = 0;
+    uint8_t col = 0;
+    uint8_t row = 0;
+    requireRead(ProtocolUtil::readf(&stream, kMsgFFileCell, &index, &col, &row));
+    const bool beyond = index > msg.count || col > 2 * MaxCellOffset || row > 2 * MaxCellOffset;
+    const bool taken = !invalid && !beyond && (index == msg.count ? msg.selfCell.located : msg.cells[index].located);
+    if (beyond || taken) {
+      invalid = true;
+    }
+    if (!invalid) {
+      FileCell cell{static_cast<int8_t>(col - MaxCellOffset), static_cast<int8_t>(row - MaxCellOffset), true};
+      if (index == msg.count) {
+        msg.selfCell = cell;
+      } else {
+        msg.cells[index] = cell;
+      }
+    }
+  }
+  invalid = readListNames(stream, msg) || invalid;
+  if (invalid) {
+    throw BadFileMessageException("File list count, name or cell exceeds limit");
   }
 }
 

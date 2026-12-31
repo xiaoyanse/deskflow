@@ -33,9 +33,9 @@ void sendState(const payload::FileTransferState &state)
   ipcSendToClient(payload::Commands::FileTransferState, payload::encodePayload(state));
 }
 
-void sendTargets(const QStringList &targets)
+void sendTargets(const QStringList &targets, const QList<payload::FileTargetPlace> &places)
 {
-  ipcSendToClient(payload::Commands::FileTargets, payload::encodePayload(payload::FileTargets{targets, 0}));
+  ipcSendToClient(payload::Commands::FileTargets, payload::encodePayload(payload::FileTargets{targets, 0, places}));
 }
 
 } // namespace

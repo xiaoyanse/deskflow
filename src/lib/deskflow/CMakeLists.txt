@@ -135,6 +135,8 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   ../server/ServerFileWords.h
   ../server/ServerFileTransferGlue.cpp
   ../server/ServerFileTransferGlue.h
+  ../server/ServerFileLayout.cpp
+  ../server/ServerFileLayout.h
   ../server/ServerFileTransferProduct.cpp
 )
 

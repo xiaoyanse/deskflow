@@ -124,7 +124,9 @@ public:
   /// setPeerKnowsAsk tells whether the server negotiated 1.11 or later, the
   /// only version whose answers tell a held offer apart from a refusal.
   void setPeerKnowsAsk(bool knows);
-  /// requestFileTargets tells the GUI the current target list.
+  /// requestFileTargets tells the GUI the current target list, with the
+  /// places known so far, and asks a server of 1.11 where the computers are;
+  /// its answer tells the GUI the targets again, with those places.
   void requestFileTargets();
 
   /// @name Actions of the GUI
@@ -157,8 +159,9 @@ public:
   void fileCancel(const FileCancelMsg &msg) override;
   /// fileQuery is not expected on this side: only the server asks for a list.
   void fileQuery(const FileQueryMsg &) override;
-  /// fileList is not expected on this side; the targets are pushed instead.
-  void fileList(const FileListMsg &) override;
+  /// fileList is the answer of the server to a query: it says where the
+  /// computers are. The targets themselves are known on this side.
+  void fileList(const FileListMsg &msg) override;
   /// switchPause is a pause the server asked for. This computer has no edge
   /// of its own to switch, so it is noted and nothing else is done.
   void switchPause(const SwitchPauseMsg &msg) override;
@@ -215,6 +218,9 @@ private:
   /// cancelReason is the error of a transfer the settings ended, empty for a
   /// cancel by the user.
   QString cancelReason() const;
+  /// reportTargets tells the GUI the targets that can be reached now, with
+  /// their places while there are any.
+  void reportTargets();
 
   /// m_asking is set while the endpoint answers an offer whose receive
   /// request ended without a yes; the report it raises is held back, as
@@ -222,6 +228,9 @@ private:
   bool m_asking = false;
   QString m_peerName;
   std::unique_ptr<FileTransferConnection> m_connection;
+  /// m_places is where the computers of the last list of the server are,
+  /// this one included; empty until the server answered with cells.
+  QList<payload::FileTargetPlace> m_places;
   /// m_reports tells the GUI what the manager itself has to say; the ledger
   /// holds a copy for the transfer states.
   ManagerReports m_reports;

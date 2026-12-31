@@ -33,6 +33,8 @@ extern const char *const kMsgFFileAccept;
 extern const char *const kMsgFFileQuery;
 /** FTLI: the list of screens. */
 extern const char *const kMsgFFileList;
+/** FTLX: the list of screens with their cells, as the proxies of 1.11 carry it. */
+extern const char *const kMsgFFileListCells;
 /** FSWP: pause edge switching for a lease in seconds. */
 extern const char *const kMsgFSwitchPause;
 /** FTAU: window credit update for a transfer. */
@@ -116,14 +118,38 @@ constexpr uint16_t MaxListCount = 64;
 constexpr uint32_t MaxListNameBytes = 255;
 
 /**
+ * @brief MaxCellOffset is the largest distance, in columns or rows, the list
+ * of a 1.11 peer names between a computer and the sender's primary.
+ */
+constexpr uint8_t MaxCellOffset = 8;
+
+/**
+ * @brief FileCell is where a computer is in a layout, in columns and rows
+ * relative to the primary; located is false when the sender knows no place.
+ */
+struct FileCell
+{
+  int8_t col = 0;
+  int8_t row = 0;
+  bool located = false;
+
+  bool operator==(const FileCell &) const = default;
+};
+
+/**
  * @brief FileListMsg answers a query; count must be at most MaxListCount and
  * must equal the number of names, each at most MaxListNameBytes bytes.
+ *
+ * cells and selfCell are carried by FTLX, the list of 1.11 peers only. cells
+ * is empty or has one entry per name; selfCell is where the receiver is.
  */
 struct FileListMsg
 {
   uint16_t count = 0;
   uint8_t edgeMask = 0;
   std::vector<std::string> names;
+  std::vector<FileCell> cells;
+  FileCell selfCell;
 };
 
 /**
@@ -280,6 +306,14 @@ void decode(deskflow::IStream &stream, FileTargetedOfferMsg &msg);
 void decode(deskflow::IStream &stream, FileAcceptMsg &msg);
 void decode(deskflow::IStream &stream, FileQueryMsg &msg);
 void decode(deskflow::IStream &stream, FileListMsg &msg);
+
+/**
+ * @brief The list with cells, FTLX: after the head of FTLI comes the number of
+ * cells, then each as the index of its name (count for the receiver itself)
+ * and its column and row, each by MaxCellOffset. Only 1.11 peers write it.
+ */
+void encodeListWithCells(deskflow::IStream &stream, const FileListMsg &msg);
+void decodeListWithCells(deskflow::IStream &stream, FileListMsg &msg);
 void decode(deskflow::IStream &stream, SwitchPauseMsg &msg);
 void decode(deskflow::IStream &stream, WindowUpdateMsg &msg);
 void decode(deskflow::IStream &stream, FileCancelMsg &msg);

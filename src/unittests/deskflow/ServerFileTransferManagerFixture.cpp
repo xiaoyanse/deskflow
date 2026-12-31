@@ -31,6 +31,15 @@ server::ServerFileEnvironment ManagerWorld::environment()
   env.openSource = [this](const QString &path) { return open(path); };
   env.neighbourSides = [this] { return sides; };
   env.setSwitchPaused = [this](double seconds) { pauses.push_back(seconds); };
+  env.placesOf = [this](const QStringList &names) {
+    QList<payload::FileTargetPlace> places;
+    for (const auto &place : layout) {
+      if (names.contains(place.name)) {
+        places.append(place);
+      }
+    }
+    return places;
+  };
   env.gui.transfer = [this](const payload::FileTransferState &state) {
     // "id state transferred size error name", without the parts that are empty
     const std::vector<std::string> parts{std::to_string(state.id),          state.state.toStdString(),
@@ -51,6 +60,7 @@ server::ServerFileEnvironment ManagerWorld::environment()
       line += " " + target.toStdString();
     }
     gui.push_back(text(line, targets.edges));
+    guiPlaces.push_back(targets.places);
   };
   env.gui.pause = [this](const payload::SwitchPauseState &state) {
     gui.push_back(text("pause", state.paused ? 1 : 0, state.secondsLeft));
