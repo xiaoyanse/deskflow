@@ -26,6 +26,7 @@ using deskflow::filetransfer::WindowUpdateMsg;
 
 #ifdef FT_HARNESS
 #define FT_TEST_LIST(F)                                                                                                \
+  F(window_outOfOrderOrBeyond_discardedSilently)                                                                       \
   F(window_lowerToZero_keepsInFlightChunksWritable)                                                                    \
   F(window_raiseBack_resumesTheStream)                                                                                 \
   F(window_zeroSuspendsIdle_untilRaised)                                                                               \
@@ -45,6 +46,7 @@ class FileReceiverWindowTests : public QObject
 private Q_SLOTS:
 
   // Test are run in order top to bottom
+  void window_outOfOrderOrBeyond_discardedSilently();
   void window_lowerToZero_keepsInFlightChunksWritable();
   void window_raiseBack_resumesTheStream();
   void window_zeroSuspendsIdle_untilRaised();
@@ -60,6 +62,33 @@ private:
   // ProtocolUtil logs on every read and write and needs the log to exist.
   [[maybe_unused]] Log m_log;
 };
+
+void FileReceiverWindowTests::window_outOfOrderOrBeyond_discardedSilently()
+{
+  FakeSink storage;
+  Capture capture;
+  FileReceiver receiver(sinkOf(storage), [&capture](const std::string &bytes) { capture.record(bytes); });
+  receiver.onOffer(offerOf(TransferId, 100000), 0.0);
+
+  // A chunk out of order is dropped without an answer.
+  receiver.onChunk(chunkOf(TransferId, 1, "aa"), 1.0);
+  QCOMPARE(capture.count(), size_t(1));
+  QCOMPARE(receiver.receivedChunks(), uint32_t(0));
+  QCOMPARE(storage.writes(), uint32_t(0));
+
+  // A chunk beyond the window in force is dropped without an answer.
+  receiver.onChunk(chunkOf(TransferId, 16, "bb"), 2.0);
+  QCOMPARE(capture.count(), size_t(1));
+  QCOMPARE(receiver.receivedChunks(), uint32_t(0));
+  QCOMPARE(storage.writes(), uint32_t(0));
+
+  // The stream itself still moves on from the first chunk.
+  receiver.onChunk(chunkOf(TransferId, 0, "cc"), 3.0);
+  QCOMPARE(capture.count(), size_t(2));
+  QCOMPARE(capture.codeAt(1), codeOf(kMsgFFileAck));
+  QCOMPARE(receiver.receivedChunks(), uint32_t(1));
+  QCOMPARE(storage.writes(), uint32_t(1));
+}
 
 void FileReceiverWindowTests::window_lowerToZero_keepsInFlightChunksWritable()
 {
@@ -85,11 +114,18 @@ void FileReceiverWindowTests::window_lowerToZero_keepsInFlightChunksWritable()
   QCOMPARE(storage.writes(), uint32_t(16));
   QCOMPARE(capture.countOf(codeOf(kMsgFFileAck)), size_t(16));
 
-  // A chunk beyond the window that was in force is discarded silently.
+  // The window had slid to two received plus sixteen before the lowering, so
+  // the chunk at that edge is still writable.
   receiver.onChunk(chunkOf(TransferId, 16, "y"), 4.0);
-  QCOMPARE(receiver.receivedChunks(), uint32_t(16));
-  QCOMPARE(storage.writes(), uint32_t(16));
-  QCOMPARE(capture.count(), size_t(18));
+  QCOMPARE(receiver.receivedChunks(), uint32_t(17));
+  QCOMPARE(storage.writes(), uint32_t(17));
+  QCOMPARE(capture.countOf(codeOf(kMsgFFileAck)), size_t(17));
+
+  // A chunk beyond the window that was in force is discarded silently.
+  receiver.onChunk(chunkOf(TransferId, 18, "z"), 5.0);
+  QCOMPARE(receiver.receivedChunks(), uint32_t(17));
+  QCOMPARE(storage.writes(), uint32_t(17));
+  QCOMPARE(capture.count(), size_t(19));
 }
 
 void FileReceiverWindowTests::window_raiseBack_resumesTheStream()
