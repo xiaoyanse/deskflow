@@ -701,7 +701,10 @@ void OSXComputer::enable()
   m_events->addHandler(EventTypes::Timer, m_clipboardTimer, [this](const auto &) { checkClipboards(); });
 
   m_axTimer = m_events->newTimer(1.0, nullptr);
-  m_events->addHandler(EventTypes::Timer, m_axTimer, [this](const auto &) { checkAXPermissions(); });
+  m_events->addHandler(EventTypes::Timer, m_axTimer, [this](const auto &) {
+    checkAXPermissions();
+    restoreEventTap();
+  });
 
   if (m_isPrimary) {
     // FIXME -- start watching jump zones
@@ -1610,6 +1613,23 @@ void OSXComputer::handleConfirmSleep(const Event &event)
   }
 }
 
+void OSXComputer::restoreEventTap()
+{
+  // Runs on the event thread every second: a tap disabled by user input (a secure
+  // input field) calls back only once, so the callback alone may never get a
+  // second chance. The mode and the port are read here where disable() releases
+  // the port, and Off is set before that release.
+  if (m_localMode == LocalMode::Off || m_eventTapPort == nullptr || !AXIsProcessTrusted()) {
+    return;
+  }
+  if (CGEventTapIsEnabled(m_eventTapPort)) {
+    return;
+  }
+
+  CGEventTapEnable(m_eventTapPort, true);
+  LOG_INFO("quartz event tap was found disabled, re-enabling");
+}
+
 bool OSXComputer::checkAXPermissions()
 {
   if (AXIsProcessTrusted()) {
@@ -1773,6 +1793,8 @@ CGEventRef OSXComputer::handleCGInputEvent(CGEventTapProxy proxy, CGEventType ty
   case kCGEventOtherMouseDown:
     if (suppress) {
       computer->sendEvent(EventTypes::LocalInputActivity);
+    } else if (mode == LocalMode::Watch) {
+      computer->sendEvent(EventTypes::LocalInputActivity);
     } else if (relay || computer->m_isPrimary) {
       computer->onMouseButton(true, CGEventGetIntegerValueField(event, kCGMouseEventButtonNumber) + 1);
     }
@@ -1781,6 +1803,8 @@ CGEventRef OSXComputer::handleCGInputEvent(CGEventTapProxy proxy, CGEventType ty
   case kCGEventRightMouseUp:
   case kCGEventOtherMouseUp:
     if (suppress) {
+      computer->sendEvent(EventTypes::LocalInputActivity);
+    } else if (mode == LocalMode::Watch) {
       computer->sendEvent(EventTypes::LocalInputActivity);
     } else if (relay || computer->m_isPrimary) {
       computer->onMouseButton(false, CGEventGetIntegerValueField(event, kCGMouseEventButtonNumber) + 1);
@@ -1800,10 +1824,15 @@ CGEventRef OSXComputer::handleCGInputEvent(CGEventTapProxy proxy, CGEventType ty
       computer->onMouseMove(event, false);
     } else {
       computer->onLocalMotion(event);
+      // a secondary in Watch reports its local input: the primary and a relaying
+      // computer are handled above, injected input returned at the top
+      computer->sendEvent(EventTypes::LocalInputActivity);
     }
     break;
   case kCGEventScrollWheel:
     if (suppress) {
+      computer->sendEvent(EventTypes::LocalInputActivity);
+    } else if (mode == LocalMode::Watch) {
       computer->sendEvent(EventTypes::LocalInputActivity);
     } else if (relay || computer->m_isPrimary) {
       computer->onMouseWheel(
@@ -1817,30 +1846,30 @@ CGEventRef OSXComputer::handleCGInputEvent(CGEventTapProxy proxy, CGEventType ty
   case kCGEventFlagsChanged:
     if (suppress) {
       computer->sendEvent(EventTypes::LocalInputActivity);
+    } else if (mode == LocalMode::Watch) {
+      computer->sendEvent(EventTypes::LocalInputActivity);
     } else if (relay || computer->m_isPrimary) {
       computer->onKey(event);
     }
     break;
+  case kCGEventTapDisabledByUserInput:
   case kCGEventTapDisabledByTimeout: {
     // Re-enable our event-tap if we still have accessibility permissions. A secondary only
     // tests the permission: disable() joins this thread, so it must not run here.
     const bool trusted = computer->m_isPrimary ? computer->checkAXPermissions() : AXIsProcessTrusted();
     if (trusted) {
       CGEventTapEnable(computer->m_eventTapPort, true);
-      LOG_INFO("quartz event tap was disabled by timeout, re-enabling");
+      LOG_INFO("quartz event tap was disabled, re-enabling");
     }
     break;
   }
-  case kCGEventTapDisabledByUserInput:
-    LOG_ERR("quartz event tap was disabled by user input");
-    break;
   case NX_NULLEVENT:
     break;
   default:
     if (type == NX_SYSDEFINED) {
       if (isMediaKeyEvent(event)) {
         LOG_VERBOSE("detected media key event");
-        if (suppress) {
+        if (suppress || mode == LocalMode::Watch) {
           computer->sendEvent(EventTypes::LocalInputActivity);
         } else if (relay || computer->m_isPrimary) {
           computer->onMediaKey(event);

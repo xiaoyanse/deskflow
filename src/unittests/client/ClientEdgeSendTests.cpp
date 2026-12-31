@@ -108,6 +108,12 @@ private Q_SLOTS:
   void relay_forwardsEachInputAsUpstreamMessage();
   void returnToWatch_placesCursorInsideRememberedHit_onEachSide();
   void returnToWatch_cinnPositionWins();
+  void releaseInput_liftsAllKeysAndOnlyTheMaskedButtons();
+  void releaseInput_withNoMask_liftsKeysOnly();
+  void localInputActivity_inWatch_isSentUpstream();
+  void localInputActivity_inRelayAndOff_isNotSent();
+  void localInputActivity_isRateLimited();
+  void localInputActivity_afterReturningToWatch_sendsAtOnce();
 
 private:
   // One of each per test program: the queue needs the arch layer, and the
@@ -126,6 +132,21 @@ void pushUctl(ClientEdgeSendTests::TestHarness &harness, uint8_t mode)
   harness.stream->push(std::string(kMsgULocalMode, 4) + std::string(1, static_cast<char>(mode)));
   QVERIFY(harness.events.dispatchEvent(Event(EventTypes::StreamInputReady, harness.connection()->getEventTarget())));
   QCOMPARE(harness.stream->takeWritten(), QByteArray("CNOP"));
+}
+
+//! Feed a CREL message (protocol 1.11) with a button mask to the client proxy.
+void pushCrel(ClientEdgeSendTests::TestHarness &harness, uint16_t buttonMask)
+{
+  harness.stream->push(std::string(kMsgCReleaseInput, 4) + std::string(u16be(buttonMask).constData(), 2));
+  QVERIFY(harness.events.dispatchEvent(Event(EventTypes::StreamInputReady, harness.connection()->getEventTarget())));
+  harness.stream->takeWritten();
+}
+
+//! Deliver a LocalInputActivity event from the platform computer.
+void postLocalActivity(ClientEdgeSendTests::TestHarness &harness)
+{
+  Event event(EventTypes::LocalInputActivity, harness.client.getEventTarget());
+  QVERIFY(harness.events.dispatchEvent(event));
 }
 
 //! Deliver a LocalEdgeHit event from the platform computer.
@@ -406,6 +427,97 @@ void ClientEdgeSendTests::returnToWatch_cinnPositionWins()
   harness.client.enter(300, 400, 0, 0, false);
   QCOMPARE(harness.platform->cursorMoves().size(), static_cast<size_t>(2));
   QCOMPARE(harness.platform->cursorMoves().back(), std::make_pair(300, 400));
+}
+
+void ClientEdgeSendTests::releaseInput_liftsAllKeysAndOnlyTheMaskedButtons()
+{
+  TestHarness harness;
+  pushUctl(harness, 0); // watch
+  const int before = harness.platform->allKeysUpCount();
+
+  // bit 1 of the mask is the left mouse button
+  pushCrel(harness, 0x0002);
+
+  QCOMPARE(harness.platform->allKeysUpCount(), before + 1);
+  QCOMPARE(harness.platform->buttonEvents().size(), static_cast<size_t>(1));
+  QCOMPARE(harness.platform->buttonEvents().front(), std::make_pair(ButtonID(1), false));
+  QVERIFY(harness.platform->localMode() == LocalMode::Watch);
+}
+
+void ClientEdgeSendTests::releaseInput_withNoMask_liftsKeysOnly()
+{
+  TestHarness harness;
+  pushUctl(harness, 0); // watch
+  const int before = harness.platform->allKeysUpCount();
+
+  pushCrel(harness, 0x0000);
+
+  QCOMPARE(harness.platform->allKeysUpCount(), before + 1);
+  QVERIFY(harness.platform->buttonEvents().empty());
+}
+
+void ClientEdgeSendTests::localInputActivity_inWatch_isSentUpstream()
+{
+  TestHarness harness;
+  pushUctl(harness, 0); // watch
+
+  postLocalActivity(harness);
+  QCOMPARE(harness.stream->takeWritten(), QByteArray("UACT"));
+}
+
+void ClientEdgeSendTests::localInputActivity_inRelayAndOff_isNotSent()
+{
+  TestHarness harness;
+
+  // the mode is Off after the handshake until the first UCTL arrives
+  postLocalActivity(harness);
+  QVERIFY(harness.stream->takeWritten().isEmpty());
+
+  // relay forwards each input event instead
+  pushUctl(harness, 1);
+  postLocalActivity(harness);
+  QVERIFY(harness.stream->takeWritten().isEmpty());
+
+  // only watch reports it
+  pushUctl(harness, 0);
+  postLocalActivity(harness);
+  QCOMPARE(harness.stream->takeWritten(), QByteArray("UACT"));
+}
+
+void ClientEdgeSendTests::localInputActivity_isRateLimited()
+{
+  TestHarness harness;
+  harness.client.m_upstreamInput.setClock([&harness]() { return harness.events.now(); });
+  pushUctl(harness, 0); // watch
+
+  // the first is sent at once, the second is held back inside the interval
+  postLocalActivity(harness);
+  QCOMPARE(harness.stream->takeWritten(), QByteArray("UACT"));
+  harness.events.advance(0.03);
+  postLocalActivity(harness);
+  QVERIFY(harness.stream->takeWritten().isEmpty());
+
+  // past the interval (50 ms) the next one goes out
+  harness.events.advance(0.03);
+  postLocalActivity(harness);
+  QCOMPARE(harness.stream->takeWritten(), QByteArray("UACT"));
+}
+
+void ClientEdgeSendTests::localInputActivity_afterReturningToWatch_sendsAtOnce()
+{
+  TestHarness harness;
+  harness.client.m_upstreamInput.setClock([&harness]() { return harness.events.now(); });
+  pushUctl(harness, 0); // watch
+  postLocalActivity(harness);
+  QCOMPARE(harness.stream->takeWritten(), QByteArray("UACT"));
+
+  // through relay and back: no time has passed, yet the report goes out
+  pushUctl(harness, 1);
+  postLocalActivity(harness);
+  QVERIFY(harness.stream->takeWritten().isEmpty());
+  pushUctl(harness, 0);
+  postLocalActivity(harness);
+  QCOMPARE(harness.stream->takeWritten(), QByteArray("UACT"));
 }
 
 QTEST_GUILESS_MAIN(ClientEdgeSendTests)

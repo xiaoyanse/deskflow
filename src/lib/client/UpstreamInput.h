@@ -8,6 +8,7 @@
 
 #include "base/Event.h"
 #include "base/EventTypes.h"
+#include "arch/Arch.h"
 
 #include <cstdint>
 #include <functional>
@@ -15,6 +16,7 @@
 class EventQueueTimer;
 class IEventQueue;
 class ServerProxy1_9;
+class ServerProxy1_11;
 
 // full definition in deskflow/IPlatformComputer.h
 enum class LocalMode : std::uint8_t;
@@ -76,6 +78,12 @@ public:
   */
   void handleModeChange(LocalMode mode, bool backToWatch);
 
+  //! Use \p now as the clock of the local input rate limit
+  /*!
+  Tests inject their own clock; the default is the arch clock.
+  */
+  void setClock(std::function<double()> now);
+
   //! Put the cursor one pixel inside the remembered hit
   /*!
   Called when the server sends this computer back to Watch: the cursor
@@ -99,6 +107,7 @@ private:
   void handleLocalButtonUp(const Event &event);
   void handleLocalMotion(const Event &event);
   void handleLocalWheel(const Event &event);
+  void handleLocalActivity(const Event &event);
 
   // last edge hit reported by the platform, kept for the resends and for
   // the return to Watch
@@ -108,8 +117,13 @@ private:
   uint32_t m_edgeResendsSent = 0;
   EventQueueTimer *m_edgeTimer = nullptr;
 
+  // the last local input activity report and when it was made
+  bool m_activitySent = false;
+  double m_activityTime = 0.0;
+
   IEventQueue *m_events = nullptr;
   std::function<ServerProxy1_9 *()> m_proxy;
+  std::function<double()> m_now = [] { return Arch::time(); };
   std::function<LocalMode()> m_localMode;
   std::function<void(int32_t, int32_t)> m_moveCursor;
 };

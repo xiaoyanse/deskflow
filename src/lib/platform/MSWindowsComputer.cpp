@@ -965,8 +965,10 @@ bool MSWindowsComputer::onPreDispatch(HWND hwnd, UINT message, WPARAM wParam, LP
     return true;
 
   case DESKFLOW_MSG_INPUT_ACTIVITY:
-    // one message per physical event that the hook dropped
-    if (m_localMode == LocalMode::Suppress) {
+    // one message per physical event that the hook dropped, or that a
+    // secondary in Watch made locally; the mode is read again because the
+    // message may have waited behind a mode change
+    if (m_localMode == LocalMode::Suppress || (m_localMode == LocalMode::Watch && !m_isPrimary)) {
       sendEvent(EventTypes::LocalInputActivity);
     }
     return true;
