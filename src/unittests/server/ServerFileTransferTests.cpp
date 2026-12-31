@@ -13,6 +13,7 @@
 #include "base/Log.h"
 #include "deskflow/filetransfer/FileEncodedMessages.h"
 #include "server/ClientProxy1_10.h"
+#include "server/ServerFilePeer.h"
 #include "server/Server.h"
 #include "server/ServerFileTransferGlue.h"
 
@@ -199,20 +200,21 @@ void ServerFileTransferTests::realProxy_sendsALocalFile()
   QVERIFY(wired.glue->manager().sendFile(PeerA, Path));
   std::string bytes = wired.fixture->takeWritten(Peer::A);
   const auto offer = takeMessage<FileOfferMsg>(bytes, kMsgFFileOffer);
-  QCOMPARE(offer.transferId, 1u);
+  QCOMPARE(offer.transferId, kPrimaryFirstWireId);
   QCOMPARE(offer.fileName, std::string("demo.txt"));
   QVERIFY(bytes.empty());
   QCOMPARE(wired.world.gui, (std::vector<std::string>{"1 sending 0 5"}));
 
   // the peer takes it and acknowledges it
-  wired.fixture->sendUpstreamBytes(Peer::A, message(FileAcceptMsg{1, AnswerAccept, DefaultCredit}));
+  wired.fixture->sendUpstreamBytes(Peer::A, message(FileAcceptMsg{kPrimaryFirstWireId, AnswerAccept, DefaultCredit}));
   bytes = wired.fixture->takeWritten(Peer::A);
   const auto chunk = takeMessage<FileChunkMsg>(bytes, kMsgFFileChunk);
   QCOMPARE(chunk.data, Body);
   takeMessage<FileDataEndMsg>(bytes, kMsgFFileDataEnd);
   QVERIFY(bytes.empty());
   wired.fixture->sendUpstreamBytes(
-      Peer::A, message(FileAckMsg{1, 0}) + message(FileResultMsg{1, TransferResultOk, "demo (1).txt"})
+      Peer::A, message(FileAckMsg{kPrimaryFirstWireId, 0}) +
+                 message(FileResultMsg{kPrimaryFirstWireId, TransferResultOk, "demo (1).txt"})
   );
   QVERIFY(wired.fixture->takeWritten(Peer::A).empty());
   QCOMPARE(wired.world.gui.back(), std::string("1 finished 5 5 demo (1).txt"));

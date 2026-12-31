@@ -8,6 +8,7 @@
 #include "../shared/LogCapture.h"
 #include "base/Log.h"
 #include "server/ServerFileWords.h"
+#include "server/ServerFilePeer.h"
 
 #include <QString>
 #include <QStringList>
@@ -203,22 +204,22 @@ void ServerFileTransferManagerTests::send_offersStreamsAndReportsTheFinalName()
   QVERIFY(world.manager->sendFile(QString("alpha"), Path));
   QCOMPARE(world.portA->sink.codes(), std::string("FTOF"));
   const auto offer = world.portA->sink.at<FileOfferMsg>(0);
-  QCOMPARE(offer.transferId, 1u);
+  QCOMPARE(offer.transferId, kPrimaryFirstWireId);
   QCOMPARE(joinFileSize(offer.sizeHigh, offer.sizeLow), uint64_t(5));
   QCOMPARE(offer.fileName, std::string("demo.txt"));
   QCOMPARE(world.gui, (std::vector<std::string>{"1 sending 0 5"}));
 
-  messages.fileAccept(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
+  messages.fileAccept(FileAcceptMsg{kPrimaryFirstWireId, AnswerAccept, DefaultCredit});
   // a small file comes back from the source in one read
   QCOMPARE(world.portA->sink.codes(), std::string("FTOF FTCH FTEN"));
   QCOMPARE(world.portA->sink.at<filetransfer::FileChunkMsg>(1).data, Body);
 
-  messages.fileAck(FileAckMsg{1, 0});
-  messages.fileResult(FileResultMsg{1, TransferResultOk, "demo (1).txt"});
+  messages.fileAck(FileAckMsg{kPrimaryFirstWireId, 0});
+  messages.fileResult(FileResultMsg{kPrimaryFirstWireId, TransferResultOk, "demo (1).txt"});
   QCOMPARE(world.gui.back(), std::string("1 finished 5 5 demo (1).txt"));
 
   QVERIFY(world.manager->sendFile(QString("ALPHA"), Path));
-  QCOMPARE(world.portA->sink.at<FileOfferMsg>(3).transferId, 2u);
+  QCOMPARE(world.portA->sink.at<FileOfferMsg>(3).transferId, kPrimaryFirstWireId + 1);
   QCOMPARE(world.gui.back(), std::string("2 sending 0 5"));
 }
 
@@ -251,14 +252,14 @@ void ServerFileTransferManagerTests::send_rejectedOrCancelledByPeer_isReported()
   auto &messages = *world.manager->peerMessages(&world.a);
 
   QVERIFY(world.manager->sendFile(QString("alpha"), Path));
-  messages.fileAccept(FileAcceptMsg{1, AnswerDenied, 0});
+  messages.fileAccept(FileAcceptMsg{kPrimaryFirstWireId, AnswerDenied, 0});
   QCOMPARE(world.gui.back(), std::string("1 failed 0 5 peer-rejected (2)"));
 
   // a file of three chunks, taken one chunk at a time, is cancelled halfway
   world.files[Path] = std::string(2 * MaxChunkBytes + 5, 'x');
   QVERIFY(world.manager->sendFile(QString("alpha"), Path));
-  messages.fileAccept(FileAcceptMsg{2, AnswerAccept, 1});
-  messages.fileCancel(FileCancelMsg{2, static_cast<uint8_t>(CancelReason::Error)});
+  messages.fileAccept(FileAcceptMsg{kPrimaryFirstWireId + 1, AnswerAccept, 1});
+  messages.fileCancel(FileCancelMsg{kPrimaryFirstWireId + 1, static_cast<uint8_t>(CancelReason::Error)});
   QCOMPARE(world.gui.back(), std::string("2 failed 0 16389 peer-cancelled (1)"));
   // the sender ends the transfer here and says nothing to the peer
   QCOMPARE(world.portA->sink.codes(), std::string("FTOF FTOF FTCH"));
@@ -290,7 +291,7 @@ void ServerFileTransferManagerTests::removedPeer_endsItsTransfersAndNoOther()
   alpha.fileOffer(offerOf(1, Body.size()));
   alpha.fileChunk(filetransfer::FileChunkMsg{1, 0, "ab"});
   QVERIFY(world.manager->sendFile(QString("beta"), Path));
-  world.manager->peerMessages(&world.b)->fileAccept(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
+  world.manager->peerMessages(&world.b)->fileAccept(FileAcceptMsg{kPrimaryFirstWireId, AnswerAccept, DefaultCredit});
 
   world.manager->removePeer(&world.a);
 
@@ -304,8 +305,8 @@ void ServerFileTransferManagerTests::removedPeer_endsItsTransfersAndNoOther()
 
   // the other connection goes on as if nothing happened
   auto &beta = *world.manager->peerMessages(&world.b);
-  beta.fileAck(FileAckMsg{1, 0});
-  beta.fileResult(FileResultMsg{1, TransferResultOk, "demo.txt"});
+  beta.fileAck(FileAckMsg{kPrimaryFirstWireId, 0});
+  beta.fileResult(FileResultMsg{kPrimaryFirstWireId, TransferResultOk, "demo.txt"});
   QCOMPARE(world.gui.back(), std::string("2 finished 5 5 demo.txt"));
 
   world.manager->removePeer(&world.b);
@@ -343,10 +344,10 @@ void ServerFileTransferManagerTests::sameNameConnection_getsCleanStateAndTheOldO
   QCOMPARE(world.discards, size_t(1));
   QCOMPARE(world.gui.back(), std::string("2 sending 0 5"));
 
-  // the new connection answers the wire number 1 as a number never seen
-  fresh->router->fileAccept(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
-  fresh->router->fileAck(FileAckMsg{1, 0});
-  fresh->router->fileResult(FileResultMsg{1, TransferResultOk, "demo.txt"});
+  // the new connection answers the first number of the primary as a number never seen
+  fresh->router->fileAccept(FileAcceptMsg{kPrimaryFirstWireId, AnswerAccept, DefaultCredit});
+  fresh->router->fileAck(FileAckMsg{kPrimaryFirstWireId, 0});
+  fresh->router->fileResult(FileResultMsg{kPrimaryFirstWireId, TransferResultOk, "demo.txt"});
   QCOMPARE(world.gui.back(), std::string("2 finished 5 5 demo.txt"));
   fresh->router->fileOffer(offerOf(1, Body.size()));
   QCOMPARE(fresh->sink.codes(), std::string("FTOF FTCH FTEN FTAR"));
@@ -484,9 +485,9 @@ void ServerFileTransferManagerTests::peerGivenName_isShownWithoutControlBytes()
   // escape in it could fake a log line, and it may be far too long
   std::string name = "good\n\x1b[31m.txt";
   name.append(400, 'x');
-  messages.fileAccept(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
-  messages.fileAck(FileAckMsg{1, 0});
-  messages.fileResult(FileResultMsg{1, TransferResultOk, name});
+  messages.fileAccept(FileAcceptMsg{kPrimaryFirstWireId, AnswerAccept, DefaultCredit});
+  messages.fileAck(FileAckMsg{kPrimaryFirstWireId, 0});
+  messages.fileResult(FileResultMsg{kPrimaryFirstWireId, TransferResultOk, name});
 
   const std::string line = world.gui.back();
   QVERIFY(line.rfind("1 finished 5 5 ", 0) == 0);
@@ -570,7 +571,7 @@ void ServerFileTransferManagerTests::transferStartAndEnd_areLoggedWithPeerAndRea
 
   // a send that the peer refuses: the start and the failure with its reason
   QVERIFY(world.manager->sendFile(QString("alpha"), Path));
-  messages.fileAccept(FileAcceptMsg{1, AnswerDenied, 0});
+  messages.fileAccept(FileAcceptMsg{kPrimaryFirstWireId, AnswerDenied, 0});
 
   // a receive that lands: the start and the end with the final name
   receiveAll(messages, 1, Body);

@@ -8,6 +8,7 @@
 #include "../shared/FileDiskTestUtil.h"
 #include "../shared/LogCapture.h"
 #include "base/Log.h"
+#include "server/ServerFilePeer.h"
 
 #include <QDir>
 #include <QString>
@@ -397,7 +398,7 @@ void ServerFileTransferAskTests::ask_relayedOffer_isNeverAskedAbout()
   QCOMPARE(world.portA->sink.codes(), std::string());
   QCOMPARE(world.asks(), size_t(0));
   // beta takes it, and alpha gets its answer through
-  world.manager->peerMessages(&world.b)->fileAccept(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
+  world.manager->peerMessages(&world.b)->fileAccept(FileAcceptMsg{kPrimaryFirstWireId, AnswerAccept, DefaultCredit});
   QCOMPARE(world.portA->sink.codes(), std::string("FTAR"));
   QCOMPARE(world.portA->sink.at<FileAcceptMsg>(0).result, static_cast<uint8_t>(AnswerAccept));
 
@@ -417,7 +418,7 @@ void ServerFileTransferAskTests::send_answerAsked_isNotTheEndAndTheGuiIsTold()
   auto &messages = *world.manager->peerMessages(&world.a);
 
   QVERIFY(world.manager->sendFile(QString("alpha"), Path));
-  messages.fileAccept(FileAcceptMsg{1, AnswerAsked, 0});
+  messages.fileAccept(FileAcceptMsg{kPrimaryFirstWireId, AnswerAsked, 0});
 
   // the sender waits on: nothing is streamed and nothing ended
   QCOMPARE(world.portA->sink.codes(), std::string("FTOF"));
@@ -428,11 +429,11 @@ void ServerFileTransferAskTests::send_answerAsked_isNotTheEndAndTheGuiIsTold()
 
   // the final answer ends the wait, and the transfer goes on as after any
   // acceptance
-  messages.fileAccept(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
+  messages.fileAccept(FileAcceptMsg{kPrimaryFirstWireId, AnswerAccept, DefaultCredit});
   QCOMPARE(world.portA->sink.codes(), std::string("FTOF FTCH FTEN"));
   QCOMPARE(world.gui.size(), size_t(3));
-  messages.fileAck(FileAckMsg{1, 0});
-  messages.fileResult(FileResultMsg{1, TransferResultOk, "demo.txt"});
+  messages.fileAck(FileAckMsg{kPrimaryFirstWireId, 0});
+  messages.fileResult(FileResultMsg{kPrimaryFirstWireId, TransferResultOk, "demo.txt"});
   QCOMPARE(world.gui.back(), std::string("1 finished 5 5 demo.txt"));
 }
 

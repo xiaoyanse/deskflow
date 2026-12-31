@@ -151,6 +151,9 @@ ServerFilePeer::ServerFilePeer(
   m_router = std::make_unique<Router>(*this);
   m_receive = std::make_unique<proto::FileReceiveEndpoint>(out, nullptr, owner.clock());
   m_send = std::make_unique<proto::FileSendEndpoint>(out, nullptr, owner.clock());
+  // what this computer offers starts at kPrimaryFirstWireId, above the numbers
+  // the peer gives the uploads of its own
+  m_send->noteWireId(kPrimaryFirstWireId - 1);
 
   proto::ReceiveReports receive;
   receive.progress = [this](uint32_t id, uint64_t done, uint64_t total) { reportProgress(false, id, done, total); };

@@ -14,6 +14,7 @@
 #include "common/VersionInfo.h"
 #include "deskflow/ipc/CoreIpcServer.h"
 #include "server/ServerFileTransferGlue.h"
+#include "server/ServerFilePeer.h"
 
 #include <QDir>
 #include <QLatin1Char>
@@ -359,7 +360,9 @@ void ServerFileTransferGlueTests::cancelFromTheGui_endsTheTransferOnTheCoreThrea
       onCore<bool>([this] { return m_glue->manager().sendFile(QString("peer"), m_path); }), "the offer was not made"
   );
   QVERIFY(wireHas("FTOF"));
-  m_core->runOnCore([this] { m_glue->manager().peerMessages(&m_peer)->fileAccept(FileAcceptMsg{1, AnswerAccept, 2}); });
+  m_core->runOnCore([this] {
+    m_glue->manager().peerMessages(&m_peer)->fileAccept(FileAcceptMsg{kPrimaryFirstWireId, AnswerAccept, 2});
+  });
   QVERIFY(wireHas("FTCH"));
   QVERIFY(!wireHas("FTCL"));
   // the GUI knows the transfer as 1, and it is not over yet

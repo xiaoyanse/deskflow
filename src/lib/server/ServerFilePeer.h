@@ -19,6 +19,14 @@
 namespace deskflow::server {
 
 /**
+ * @brief kPrimaryFirstWireId is the number of the first offer the primary
+ * makes on a connection, direct or relayed. The offers of the peer count from
+ * 1, so the two never share a number on a connection: a cancel names a number
+ * only, and would else end the transfer of the other side.
+ */
+inline constexpr uint32_t kPrimaryFirstWireId = 0x8000'0000u;
+
+/**
  * @brief ServerFilePeer is the file transfer state of one connection of the
  * server: the router the proxy hands its parsed messages to, and the two
  * endpoints of that connection. A peer below 1.10 has a name and no endpoints.
