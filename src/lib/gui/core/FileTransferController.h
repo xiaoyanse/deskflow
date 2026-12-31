@@ -11,6 +11,7 @@
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QStringList>
 
 namespace deskflow::gui {
@@ -29,6 +30,7 @@ struct FileTransferStatus
   qint64 transferred{0};
   qint64 size{0};
   QString error;
+  QString name;
 };
 
 /**
@@ -38,6 +40,9 @@ struct FileTransferStatus
  * The controller owns no lifecycle rules: it keeps the last state reported per
  * transfer id and leaves the interpretation of the state strings to the views.
  * Ended transfers leave the table after a fixed count; running ones stay.
+ * The controller exists for the whole main window lifetime, so the client is
+ * null until the core runs; the main window hands over a fresh controller when
+ * the core restarts with a fresh client.
  */
 class FileTransferController : public QObject
 {
@@ -78,7 +83,9 @@ public:
   int switchPauseSecondsLeft() const;
 
 Q_SIGNALS:
-  void transferStatusUpdated(quint32 id, const QString &state, qint64 transferred, qint64 size, const QString &error);
+  void transferStatusUpdated(
+      quint32 id, const QString &state, qint64 transferred, qint64 size, const QString &error, const QString &name
+  );
   void fileTargetsReceived(const QStringList &targets, int edges);
   void fileReceiveRequested(quint32 id, const QString &name, qint64 size);
   void switchPauseUpdated(bool paused, int secondsLeft);
@@ -91,7 +98,7 @@ private:
   void storeTransferState(const deskflow::ipc::FileTransferState &state);
 
 private:
-  ipc::CoreIpcClient *m_client = nullptr;
+  QPointer<ipc::CoreIpcClient> m_client;
   QHash<quint32, FileTransferStatus> m_statuses;
   QList<quint32> m_resultOrder;
   deskflow::ipc::FileTargets m_targets;

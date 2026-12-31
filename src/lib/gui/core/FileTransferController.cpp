@@ -37,41 +37,65 @@ FileTransferController::FileTransferController(ipc::CoreIpcClient *client, QObje
     : QObject(parent),
       m_client{client}
 {
-  connect(m_client, &ipc::CoreIpcClient::commandReceived, this, &FileTransferController::onCommandReceived);
+  // the client is null until the core runs; the main window replaces the controller when it starts
+  if (m_client) {
+    connect(m_client, &ipc::CoreIpcClient::commandReceived, this, &FileTransferController::onCommandReceived);
+  }
 }
 
 void FileTransferController::sendFile(const QString &target, const QString &path)
 {
+  if (!m_client) {
+    return;
+  }
   m_client->sendFile(payload::FileSend{target, path});
 }
 
 void FileTransferController::cancelFile(quint32 id)
 {
+  if (!m_client) {
+    return;
+  }
   m_client->sendFileCancel(id);
 }
 
 void FileTransferController::replyFileReceive(quint32 id, bool accept)
 {
+  if (!m_client) {
+    return;
+  }
   m_client->sendFileReceiveReply(id, accept);
 }
 
 void FileTransferController::requestFileTargets()
 {
+  if (!m_client) {
+    return;
+  }
   m_client->requestFileTargets();
 }
 
 void FileTransferController::setSwitchPause(int seconds)
 {
+  if (!m_client) {
+    return;
+  }
   m_client->sendSwitchPause(seconds);
 }
 
 void FileTransferController::pauseSwitch()
 {
+  if (!m_client) {
+    return;
+  }
   m_client->sendSwitchPause(payload::MaxPauseSeconds);
 }
 
 void FileTransferController::releaseSwitchPause()
 {
+  if (!m_client) {
+    return;
+  }
   m_client->sendSwitchPause(0);
 }
 
@@ -149,7 +173,7 @@ void FileTransferController::onTransferState(const QString &args)
     return;
   }
   storeTransferState(*state);
-  Q_EMIT transferStatusUpdated(state->id, state->state, state->transferred, state->size, state->error);
+  Q_EMIT transferStatusUpdated(state->id, state->state, state->transferred, state->size, state->error, state->name);
 }
 
 /**
@@ -158,7 +182,7 @@ void FileTransferController::onTransferState(const QString &args)
  */
 void FileTransferController::storeTransferState(const payload::FileTransferState &state)
 {
-  const FileTransferStatus status{state.id, state.state, state.transferred, state.size, state.error};
+  const FileTransferStatus status{state.id, state.state, state.transferred, state.size, state.error, state.name};
   m_statuses.insert(state.id, status);
 
   const int position = m_resultOrder.indexOf(state.id);

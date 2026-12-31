@@ -7,6 +7,8 @@
 #include "gui/core/FileTransferController.h"
 
 #include "common/IpcPayload.h"
+#include "common/Settings.h"
+#include "gui/MainWindow.h"
 #include "gui/ipc/CoreIpcClient.h"
 
 #include <QPair>
@@ -83,6 +85,7 @@ private Q_SLOTS:
   void switchPauseState_isDecodedIntoProperties();
   void malformedMessages_areDropped();
   void unknownCommands_areIgnored();
+  void mainWindowConstructorCreatesTheController();
 };
 
 void FileTransferControllerTests::sendFile_encodesTargetAndPath()
@@ -398,6 +401,20 @@ void FileTransferControllerTests::unknownCommands_areIgnored()
   QVERIFY(controller.transferIds().isEmpty());
 }
 
-QTEST_GUILESS_MAIN(FileTransferControllerTests)
+void FileTransferControllerTests::mainWindowConstructorCreatesTheController()
+{
+  // the main window must not write into the real user configuration during a test
+  Settings::setSettingsFile(QStringLiteral("tmp/test/Deskflow.conf"));
+  Settings::setStateFile(QStringLiteral("tmp/test/Deskflow.state"));
+  Settings::restoreDefaultSettings();
+  // keep the certificate generation path out of the test
+  Settings::setValue(Settings::Security::TlsEnabled, false);
+
+  // notifications must see transfers from the start, so the controller exists before any core runs
+  MainWindow window;
+  QVERIFY(window.findChild<FileTransferController *>() != nullptr);
+}
+
+QTEST_MAIN(FileTransferControllerTests)
 
 #include "FileTransferControllerTests.moc"

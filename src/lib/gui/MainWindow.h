@@ -43,6 +43,7 @@ class MainWindow;
 namespace deskflow::gui {
 class DropWindow;
 class FileTransferController;
+class FileTransferNotifier;
 } // namespace deskflow::gui
 
 namespace deskflow::gui::ipc {
@@ -154,6 +155,12 @@ private:
   void showHelpViewer() const;
   void showDropWindow();
 
+  /**
+   * @brief createFileTransferController makes the controller and its notifier for the
+   *        core ipc client the core uses now; a core restart creates a fresh pair.
+   */
+  void createFileTransferController();
+
   bool canRunCore() const;
 
   /**
@@ -191,6 +198,7 @@ private:
   QLocalServer *m_guiDupeChecker = nullptr;
   deskflow::gui::ipc::DaemonIpcClient *m_daemonIpcClient = nullptr;
   deskflow::gui::FileTransferController *m_fileTransferController = nullptr;
+  deskflow::gui::FileTransferNotifier *m_fileTransferNotifier = nullptr;
   deskflow::gui::DropWindow *m_dropWindow = nullptr;
   QPointer<deskflow::gui::ipc::CoreIpcClient> m_dropWindowClient;
 
