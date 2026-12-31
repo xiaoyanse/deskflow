@@ -38,6 +38,7 @@ private Q_SLOTS:
 
   void send_offersStreamsAndReportsFinishedWithTheNameOfThePeer();
   void send_finishedWithADirtyName_tellsTheGuiTheCleanedName();
+  void send_finishedWithSeparatorsInTheName_tellsTheGuiTheNameWithoutThem();
   void send_declinedByThePeer_isFailedWithTheResultCode();
   void send_cancelledByTheGui_sendsCancelAndReportsCancelled();
   void send_tooLarge_failsBeforeTheOffer();
@@ -116,6 +117,42 @@ void FileTransferSendTests::send_finishedWithADirtyName_tellsTheGuiTheCleanedNam
   plain.proxy.arrive(FileAckMsg{1, 0});
   plain.proxy.arrive(FileResultMsg{1, TransferResultOk, std::string("\x01\x02")});
   QCOMPARE(plain.states.back().name, QStringLiteral("notes.txt"));
+}
+
+void FileTransferSendTests::send_finishedWithSeparatorsInTheName_tellsTheGuiTheNameWithoutThem()
+{
+  ManagerRig rig;
+  rig.connect();
+  rig.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+  rig.proxy.arrive(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
+  rig.proxy.arrive(FileAckMsg{1, 0});
+
+  // The same characters the ask prompt replaces are left out: line and
+  // paragraph separators, format characters and control characters.
+  const std::string dirty = QStringLiteral("a\u2028b\u2029c\u202Ed\te").toStdString();
+  rig.proxy.arrive(FileResultMsg{1, TransferResultOk, dirty});
+  QCOMPARE(rig.lastState(), TransferStates::Finished);
+  QCOMPARE(rig.states.back().name, QStringLiteral("abcde"));
+
+  // The cut to the length of a name of the wire is before a multi-byte
+  // character, not inside it; a separator left out takes no room of it.
+  rig.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+  rig.proxy.arrive(FileAcceptMsg{2, AnswerAccept, DefaultCredit});
+  rig.proxy.arrive(FileAckMsg{2, 0});
+  const std::string longName = (QStringLiteral("a\u2028") + QString(100, QChar(0x4E2D))).toStdString();
+  rig.proxy.arrive(FileResultMsg{2, TransferResultOk, longName});
+  QCOMPARE(rig.lastState(), TransferStates::Finished);
+  QCOMPARE(rig.states.back().name, QStringLiteral("a") + QString(59, QChar(0x4E2D)));
+  QVERIFY(rig.states.back().name.toUtf8().size() <= filetransfer::MaxNameBytes);
+
+  // a character outside the basic plane is kept whole and counted by its bytes
+  rig.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+  rig.proxy.arrive(FileAcceptMsg{3, AnswerAccept, DefaultCredit});
+  rig.proxy.arrive(FileAckMsg{3, 0});
+  const std::string withEmoji = (QStringLiteral("\U0001F4C4") + QString(100, QChar(0x4E2D))).toStdString();
+  rig.proxy.arrive(FileResultMsg{3, TransferResultOk, withEmoji});
+  QCOMPARE(rig.lastState(), TransferStates::Finished);
+  QCOMPARE(rig.states.back().name, QStringLiteral("\U0001F4C4") + QString(58, QChar(0x4E2D)));
 }
 
 void FileTransferSendTests::send_declinedByThePeer_isFailedWithTheResultCode()
