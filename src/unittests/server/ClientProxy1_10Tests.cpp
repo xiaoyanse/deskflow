@@ -166,6 +166,7 @@ private Q_SLOTS:
   void truncatedFileMessage_endsTheConnection();
   void keepAlivePin_isUnchangedFromThe19Proxy();
   void sends_matchTheEncoder();
+  void offerWithATarget_isSentInFourFields();
   void helloMinor_picksTheProxyAndRecordsThePeerVersion();
   void proxyBeforeHello_reportsAnUnknownPeerVersion();
 
@@ -404,6 +405,19 @@ void ClientProxy1_10Tests::proxyBeforeHello_reportsAnUnknownPeerVersion()
   auto *stream = new FakeStream(&events);
   ClientProxy1_10 proxy("client", stream, kServer, &events);
   QCOMPARE(proxy.peerMinorVersion(), ClientProxy1_0::kPeerVersionUnknown);
+}
+
+void ClientProxy1_10Tests::offerWithATarget_isSentInFourFields()
+{
+  // the target is a field of 1.11 only: a 1.10 proxy leaves it out, whoever
+  // set it, and never reads one
+  Harness harness(true);
+  static_cast<FakeStream *>(harness.proxy->getStream())->takeWritten();
+  harness.proxy->sendFileOffer(FileOfferMsg{7, 2, 0x01020304u, "notes.txt", "gamma"});
+  QCOMPARE(
+      static_cast<FakeStream *>(harness.proxy->getStream())->takeWritten(),
+      asBytes(message(FileOfferMsg{7, 2, 0x01020304u, "notes.txt"}))
+  );
 }
 
 QTEST_MAIN(ClientProxy1_10Tests)

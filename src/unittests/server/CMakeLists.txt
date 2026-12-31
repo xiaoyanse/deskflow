@@ -212,6 +212,18 @@ target_sources(
 )
 
 create_test(
+  NAME ServerFileRelayTests
+  DEPENDS server
+  LIBS app arch base io mt net platform ${extra_libs}
+  SOURCE ServerFileRelayTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(
+  ServerFileRelayTests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp
+                            ../deskflow/ServerFileTransferManagerFixture.cpp
+)
+
+create_test(
   NAME ServerFileTransferProductTests
   DEPENDS app
   LIBS arch mt server net base io Qt6::Core ${extra_libs}

@@ -46,6 +46,7 @@ ServerFileTransferManager::ServerFileTransferManager(QString primaryName, Server
       m_env(std::move(environment))
 {
   m_lastTick = m_env.clock();
+  m_relay = std::make_unique<ServerFileRelay>([this](const void *key) { return outlet(key); });
 }
 
 ServerFileTransferManager::~ServerFileTransferManager()
@@ -78,6 +79,8 @@ void ServerFileTransferManager::removePeer(const void *key)
   if (it == m_peers.end()) {
     return;
   }
+  // while the other ends of its relayed transfers can still be told
+  m_relay->peerGone(key);
   // out of the map first: what ending its transfers raises must not find it
   auto peer = std::move(it->second);
   m_peers.erase(it);
@@ -153,6 +156,11 @@ bool ServerFileTransferManager::sendFile(const QString &target, const QString &p
   }
   if (!found->bound()) {
     failAtOnce(QStringLiteral("old-version"));
+    return false;
+  }
+  // a peer that a relay goes through takes no file of this computer meanwhile
+  if (m_relay->isRelayed(found->key())) {
+    failAtOnce(fileWords::reason(proto::FileFailure::Busy, 0));
     return false;
   }
 
@@ -322,6 +330,12 @@ void ServerFileTransferManager::onPeerOffer(const void *key, const proto::FileOf
 {
   auto *found = peer(key);
   if (found == nullptr || found->receive() == nullptr) {
+    return;
+  }
+  const auto target = QString::fromStdString(msg.targetName);
+  if (msg.transferId != 0 && !target.isEmpty() && target.compare(m_primaryName, Qt::CaseInsensitive) != 0) {
+    // for another computer: this computer is only in between
+    relayOffer(*found, msg);
     return;
   }
   if (m_settings.enabled && m_settings.askBeforeReceive) {

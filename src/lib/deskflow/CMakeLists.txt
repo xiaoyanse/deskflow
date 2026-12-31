@@ -122,6 +122,9 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   ipc/CoreIpcServer.h
   ../server/ServerFilePeer.cpp
   ../server/ServerFilePeer.h
+  ../server/ServerFileRelay.cpp
+  ../server/ServerFileRelay.h
+  ../server/ServerFileTransferRelay.cpp
   ../server/ServerFileTransferManager.cpp
   ../server/ServerFileTransferManager.h
   ../server/ServerFileTransferReports.cpp

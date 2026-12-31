@@ -8,10 +8,18 @@
 
 #include "base/Log.h"
 #include "client/Client.h"
+#include "deskflow/filetransfer/FileMessages.h"
 #include "deskflow/ProtocolTypes.h"
 #include "deskflow/ProtocolUtil.h"
 
 #include <cstring>
+
+namespace {
+
+using deskflow::filetransfer::FileOfferMsg;
+using deskflow::filetransfer::FileTargetedOfferMsg;
+
+} // namespace
 
 ServerProxy1_11::ServerProxy1_11(Client *client, deskflow::IStream *stream, IEventQueue *events)
     : ServerProxy1_10(client, stream, events)
@@ -26,6 +34,28 @@ void ServerProxy1_11::sendLocalInputActivity()
   }
   LOG_DEBUG("send local input activity");
   ProtocolUtil::writef(getStream(), kMsgULocalInputActivity);
+}
+
+void ServerProxy1_11::sendFileOffer(const FileOfferMsg &msg)
+{
+  FileTargetedOfferMsg targeted;
+  targeted.transferId = msg.transferId;
+  targeted.sizeHigh = msg.sizeHigh;
+  targeted.sizeLow = msg.sizeLow;
+  targeted.fileName = msg.fileName;
+  targeted.targetName = msg.targetName;
+  deskflow::filetransfer::encode(*getStream(), targeted);
+}
+
+void ServerProxy1_11::readOffer(FileOfferMsg &msg)
+{
+  FileTargetedOfferMsg targeted;
+  deskflow::filetransfer::decode(*getStream(), targeted);
+  msg.transferId = targeted.transferId;
+  msg.sizeHigh = targeted.sizeHigh;
+  msg.sizeLow = targeted.sizeLow;
+  msg.fileName = targeted.fileName;
+  msg.targetName = targeted.targetName;
 }
 
 ServerProxy::ConnectionResult ServerProxy1_11::parseMessage(const uint8_t *code)

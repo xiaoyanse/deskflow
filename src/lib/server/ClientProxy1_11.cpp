@@ -7,11 +7,19 @@
 #include "server/ClientProxy1_11.h"
 
 #include "base/Log.h"
+#include "deskflow/filetransfer/FileMessages.h"
 #include "deskflow/ProtocolTypes.h"
 #include "deskflow/ProtocolUtil.h"
 #include "server/Server.h"
 
 #include <cstring>
+
+namespace {
+
+using deskflow::filetransfer::FileOfferMsg;
+using deskflow::filetransfer::FileTargetedOfferMsg;
+
+} // namespace
 
 ClientProxy1_11::ClientProxy1_11(
     const std::string &name, deskflow::IStream *adoptedStream, Server *server, IEventQueue *events
@@ -25,6 +33,28 @@ void ClientProxy1_11::sendReleaseInput(uint16_t buttonMask)
 {
   LOG_DEBUG("release input on \"%s\" with button mask 0x%04x", getName().c_str(), buttonMask);
   ProtocolUtil::writef(getStream(), kMsgCReleaseInput, buttonMask);
+}
+
+void ClientProxy1_11::sendFileOffer(const FileOfferMsg &msg)
+{
+  FileTargetedOfferMsg targeted;
+  targeted.transferId = msg.transferId;
+  targeted.sizeHigh = msg.sizeHigh;
+  targeted.sizeLow = msg.sizeLow;
+  targeted.fileName = msg.fileName;
+  targeted.targetName = msg.targetName;
+  deskflow::filetransfer::encode(*getStream(), targeted);
+}
+
+void ClientProxy1_11::readOffer(FileOfferMsg &msg)
+{
+  FileTargetedOfferMsg targeted;
+  deskflow::filetransfer::decode(*getStream(), targeted);
+  msg.transferId = targeted.transferId;
+  msg.sizeHigh = targeted.sizeHigh;
+  msg.sizeLow = targeted.sizeLow;
+  msg.fileName = targeted.fileName;
+  msg.targetName = targeted.targetName;
 }
 
 bool ClientProxy1_11::parseMessage(const uint8_t *code)

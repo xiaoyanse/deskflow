@@ -7,6 +7,7 @@
 #pragma once
 
 #include "deskflow/filetransfer/FileMessageRouter.h"
+#include "server/ServerFileRelay.h"
 #include "server/ServerFileTransferManager.h"
 
 #include <QString>
@@ -110,6 +111,14 @@ public:
   /// takePause applies a switch pause of \p leaseSeconds.
   void takePause(uint16_t leaseSeconds) const;
   //@}
+
+  /// relayMessage hands \p msg, which the proxy parsed on this connection,
+  /// to the relays of the manager.
+  /// @return false when no relayed transfer is its.
+  bool relayMessage(const RelayMessage &msg) const
+  {
+    return m_owner.relayMessage(m_key, msg);
+  }
 
 private:
   class Router;

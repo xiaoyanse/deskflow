@@ -18,6 +18,7 @@
 #include "deskflow/ProtocolUtil.h"
 
 #include "../shared/FileMessageWire.h"
+#include "deskflow/filetransfer/FileMessages.h"
 
 #include <QByteArray>
 #include <QTest>
@@ -160,6 +161,7 @@ private Q_SLOTS:
   void as1_10_theReleaseIsDiscardedAndNothingIsLifted();
   void helloMinor11_isAnsweredWith11();
   void setupComputer11_buildsAProxy();
+  void fileOffer_carriesTheTargetBothWays();
 
 private:
   // One of each per test program: the queue needs the arch layer, and the
@@ -370,6 +372,38 @@ void ServerProxy1_11Tests::setupComputer11_buildsAProxy()
 {
   Harness harness(11);
   QVERIFY(harness.client.m_server != nullptr);
+}
+
+void ServerProxy1_11Tests::fileOffer_carriesTheTargetBothWays()
+{
+  Harness harness(11);
+  auto *proxy = dynamic_cast<ServerProxy1_11 *>(harness.client.m_server);
+  QVERIFY(proxy != nullptr);
+  RecordingMessages<ServerProxyFileMessages> received;
+  proxy->setFileMessages(&received);
+  proxy->setFileTransferEnabled(true);
+
+  // what it sends is the five field format, target or no target
+  proxy->sendFileOffer(FileOfferMsg{7, 2, 0x01020304u, "notes.txt", "gamma"});
+  using TargetedOffer = deskflow::filetransfer::FileTargetedOfferMsg;
+  QByteArray sent = QByteArray::fromStdString(message(TargetedOffer{7, 2, 0x01020304u, "notes.txt", "gamma"}));
+  QCOMPARE(harness.stream->takeWritten(), sent);
+  proxy->sendFileOffer(FileOfferMsg{7, 2, 0x01020304u, "notes.txt"});
+  sent = QByteArray::fromStdString(message(TargetedOffer{7, 2, 0x01020304u, "notes.txt", ""}));
+  QCOMPARE(harness.stream->takeWritten(), sent);
+
+  // and what it reads carries the target
+  QVERIFY(harness.feed(followedBy(
+      message(TargetedOffer{9, 0, 5, "a.txt", "beta"}), toolMessage(kMsgCNoop)
+  )));
+  QCOMPARE(received.received().size(), static_cast<size_t>(1));
+  QCOMPARE(received.kindOf(0), Kind::Offer);
+  const FileOfferMsg &read = received.as<FileOfferMsg>(0);
+  QCOMPARE(read.transferId, 9u);
+  QCOMPARE(read.fileName, std::string("a.txt"));
+  QCOMPARE(read.targetName, std::string("beta"));
+
+  proxy->setFileMessages(nullptr);
 }
 
 QTEST_MAIN(ServerProxy1_11Tests)

@@ -81,7 +81,9 @@ public:
       // normally set while connecting; ~Client deletes the stream it was
       // given
       client.m_stream = stream;
-      QVERIFY(client.setupComputer(kProtocolMinorVersion));
+      // the formats of 1.10 are tried on a proxy of 1.10: the client of the
+      // current version would take the offer with its target
+      QVERIFY(client.setupComputer(10));
       QVERIFY(fileProxy(client) != nullptr);
       fileProxy(client)->setFileMessages(&received);
       fileProxy(client)->setFileTransferEnabled(enabled);
@@ -125,6 +127,7 @@ private Q_SLOTS:
   void withoutReceiver_fileMessagesAreConsumed();
   void sends_matchTheEncoder();
   void sends_nothingChangesForOlderMessages();
+  void offerWithATarget_isSentInFourFields();
   void helloMinor_negotiatesTheLowerVersion();
 
 private:
@@ -269,6 +272,18 @@ void ServerProxy1_10Tests::sends_matchTheEncoder()
         (std::string("sent bytes differ from the encoder for ") + sample.name).c_str()
     );
   }
+}
+
+void ServerProxy1_10Tests::offerWithATarget_isSentInFourFields()
+{
+  // the target is a field of 1.11 only: a 1.10 proxy leaves it out, whoever
+  // set it, and never reads one
+  Harness harness(true);
+  fileProxy(harness.client)->sendFileOffer(FileOfferMsg{7, 2, 0x01020304u, "notes.txt", "gamma"});
+  QCOMPARE(
+      harness.stream->takeWritten(),
+      QByteArray::fromStdString(message(FileOfferMsg{7, 2, 0x01020304u, "notes.txt"}))
+  );
 }
 
 void ServerProxy1_10Tests::sends_nothingChangesForOlderMessages()

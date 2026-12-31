@@ -75,7 +75,7 @@ public:
     m_fileMessages = messages;
   }
 
-  void sendFileOffer(const FileOfferMsg &msg);
+  virtual void sendFileOffer(const FileOfferMsg &msg);
   void sendFileAccept(const FileAcceptMsg &msg);
   void sendFileQuery(const FileQueryMsg &msg);
   void sendFileList(const FileListMsg &msg);
@@ -94,6 +94,8 @@ protected:
 
   //! Deliver the lease of FSWP, whether or not file transfer is on
   virtual void switchPauseReceived(uint16_t leaseSeconds);
+  //! Read the payload of an offer whose code matched; 1.11 reads a target too
+  virtual void readOffer(FileOfferMsg &msg);
 
 private:
   //! Parses a file transfer code; false when \p code is none of them

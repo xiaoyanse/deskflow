@@ -10,6 +10,8 @@
 
 #include <QString>
 
+#include <algorithm>
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -207,6 +209,16 @@ uint32_t FileSendEndpoint::transferId() const
 uint32_t FileSendEndpoint::lastWireId() const
 {
   return m_lastWireId;
+}
+
+void FileSendEndpoint::noteWireId(uint32_t id)
+{
+  // the owner numbers offers of its own only while this end is idle
+  if (m_state != State::Idle || id == 0) {
+    return;
+  }
+  m_lastWireId = (std::max)(m_lastWireId, id);
+  m_nextTransferId = m_lastWireId == UINT32_MAX ? 0 : m_lastWireId + 1;
 }
 
 uint64_t FileSendEndpoint::bytesAcked() const

@@ -26,7 +26,9 @@ namespace {
 /**
  * @brief PeerRouter is the receiver of the parsed messages of one connection.
  * The messages of the transfers go to the endpoints; the three the template
- * leaves open go to the callbacks, which know the peer.
+ * leaves open go to the callbacks, which know the peer. A message that
+ * belongs to a transfer relayed through this computer goes to a relay and to
+ * no endpoint.
  */
 class PeerRouter : public proto::FileMessageRouter<ClientProxyFileMessages>
 {
@@ -34,10 +36,61 @@ public:
   std::function<void(const proto::FileOfferMsg &)> onOffer;
   std::function<void()> onQuery;
   std::function<void(uint16_t)> onPause;
+  std::function<bool(RelayMessage)> onRelay;
+
+  template <typename Msg> bool relayed(const Msg &msg)
+  {
+    return onRelay && onRelay(RelayMessage(msg));
+  }
 
   void fileOffer(const proto::FileOfferMsg &msg) override
   {
     onOffer(msg);
+  }
+
+  // the relay is asked first: a relayed transfer owns its number on that
+  // connection, whatever an endpoint would make of the same number
+  void fileAccept(const proto::FileAcceptMsg &msg) override
+  {
+    if (!relayed(msg)) {
+      proto::FileMessageRouter<ClientProxyFileMessages>::fileAccept(msg);
+    }
+  }
+  void windowUpdate(const proto::WindowUpdateMsg &msg) override
+  {
+    if (!relayed(msg)) {
+      proto::FileMessageRouter<ClientProxyFileMessages>::windowUpdate(msg);
+    }
+  }
+  void fileCancel(const proto::FileCancelMsg &msg) override
+  {
+    if (!relayed(msg)) {
+      proto::FileMessageRouter<ClientProxyFileMessages>::fileCancel(msg);
+    }
+  }
+  void fileChunk(const proto::FileChunkMsg &msg) override
+  {
+    if (!relayed(msg)) {
+      proto::FileMessageRouter<ClientProxyFileMessages>::fileChunk(msg);
+    }
+  }
+  void fileAck(const proto::FileAckMsg &msg) override
+  {
+    if (!relayed(msg)) {
+      proto::FileMessageRouter<ClientProxyFileMessages>::fileAck(msg);
+    }
+  }
+  void fileDataEnd(const proto::FileDataEndMsg &msg) override
+  {
+    if (!relayed(msg)) {
+      proto::FileMessageRouter<ClientProxyFileMessages>::fileDataEnd(msg);
+    }
+  }
+  void fileResult(const proto::FileResultMsg &msg) override
+  {
+    if (!relayed(msg)) {
+      proto::FileMessageRouter<ClientProxyFileMessages>::fileResult(msg);
+    }
   }
 
   void fileQuery(const proto::FileQueryMsg &) override
@@ -69,6 +122,7 @@ public:
     onOffer = [&peer](const proto::FileOfferMsg &msg) { peer.takeOffer(msg); };
     onQuery = [&peer] { peer.takeQuery(); };
     onPause = [&peer](uint16_t leaseSeconds) { peer.takePause(leaseSeconds); };
+    onRelay = [&peer](const RelayMessage &msg) { return peer.relayMessage(msg); };
   }
 };
 
