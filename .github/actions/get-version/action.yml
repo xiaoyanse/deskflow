@@ -1,20 +1,68 @@
 name: "Get version"
-description: "Gets the version number from GitHub environment"
+description: "Gets the fork version for packaging"
 
 runs:
   using: "composite"
 
   steps:
     - run: |
-        # Fork version comes from CMakeLists.txt and FORK_RELEASE, not from git tags
-        major=$(sed -n 's/^set(DESKFLOW_VERSION_MAJOR \([0-9]\+\))$/\1/p' CMakeLists.txt)
-        minor=$(sed -n 's/^set(DESKFLOW_VERSION_MINOR \([0-9]\+\))$/\1/p' CMakeLists.txt)
-        fork_release=$(tr -d '[:space:]' < FORK_RELEASE)
-        echo "DESKFLOW_VERSION=${major}.${minor}.${fork_release}"> $GITHUB_ENV
-        if [[ "$GITHUB_REF" == *"tags/v"* ]]; then
-          echo "DESKFLOW_PACKAGE_VERSION=$(echo $GITHUB_REF | sed 's,refs/tags/v,,g')">> $GITHUB_ENV
-        else
-          short_sha=$(git rev-parse --short=7 HEAD)
-          echo "DESKFLOW_PACKAGE_VERSION=${major}.${minor}.${fork_release}-preview.${short_sha}">> $GITHUB_ENV
-        fi
+        fail() {
+          printf '%s\n' "$1" >&2
+          exit 1
+        }
+
+        # Read exactly one numeric declaration for each part of the upstream version.
+        upstream_version=$(LC_ALL=C awk '
+          tolower($0) ~ /^[[:space:]]*set[[:space:]]*\(/ {
+            line = $0
+            sub(/^[[:space:]]*[sS][eE][tT][[:space:]]*\([[:space:]]*/, "", line)
+            part = line
+            sub(/[[:space:])]+.*$/, "", part)
+            if (part != "DESKFLOW_VERSION_MAJOR" && part != "DESKFLOW_VERSION_MINOR")
+              next
+            count[part]++
+            sub(/^[^[:space:]]+[[:space:]]+/, "", line)
+            if (line !~ /^[0-9]+[[:space:]]*\)[[:space:]]*(#.*)?$/)
+              exit 1
+            sub(/[^0-9].*$/, "", line)
+            version[part] = line
+          }
+          END {
+            major = "DESKFLOW_VERSION_MAJOR"
+            minor = "DESKFLOW_VERSION_MINOR"
+            if (count[major] != 1 || count[minor] != 1 || version[major] == "" || version[minor] == "")
+              exit 1
+            printf "%s.%s\n", version[major], version[minor]
+          }
+        ' CMakeLists.txt) || fail 'CMakeLists.txt must declare one numeric Deskflow major and minor version each'
+
+        # Match CMake string(STRIP): preserve internal whitespace so it is rejected.
+        fork_release=$(LC_ALL=C awk '
+          { value = value $0 "\n" }
+          END {
+            sub(/^[[:space:]]+/, "", value)
+            sub(/[[:space:]]+$/, "", value)
+            if (value !~ /^[0-9]+$/)
+              exit 1
+            printf "%s\n", value
+          }
+        ' FORK_RELEASE) || fail 'FORK_RELEASE must contain one numeric value'
+        version=${upstream_version}.${fork_release}
+
+        case ${GITHUB_REF:-} in
+          refs/tags/v*)
+            [ "$GITHUB_REF" = "refs/tags/v$version" ] || fail "Release tag must be refs/tags/v$version"
+            package_version=$version
+            ;;
+          *)
+            short_sha=$(git rev-parse --short=7 HEAD) || fail 'Could not determine the preview commit'
+            case $short_sha in
+              ''|*[!0123456789abcdef]*) fail 'Invalid preview commit from git' ;;
+            esac
+            [ "${#short_sha}" -ge 7 ] && [ "${#short_sha}" -le 64 ] || fail 'Invalid preview commit length'
+            package_version=$version-preview.$short_sha
+            ;;
+        esac
+
+        printf 'DESKFLOW_VERSION=%s\nDESKFLOW_PACKAGE_VERSION=%s\n' "$version" "$package_version" >> "$GITHUB_ENV"
       shell: bash
