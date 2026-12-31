@@ -619,6 +619,10 @@ Do you want to connect to the server?
         <translation>%1 Error de conexión</translation>
     </message>
     <message>
+        <source>&amp;Send file...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Invalid Computer Name</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1176,6 +1180,10 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
         <translation type="unfinished">Ejecutar siempre como sistema (funcionar en la pantalla de inicio de sesión y UAC)</translation>
     </message>
     <message>
+        <source>Select the receive folder...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>%1 Clear Settings</source>
         <translation type="unfinished">%1 Borrar configuración</translation>
     </message>
@@ -1295,6 +1303,78 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
         <source>Remove all settings</source>
         <translation type="unfinished">Eliminar todas las configuraciones</translation>
     </message>
+    <message>
+        <source>Lets clients control this computer and the other clients. Only applies when this computer runs as the server. Takes effect after the core process restarts (saving restarts a running core).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Allow clients to control this computer (experimental)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>File &amp;Transfer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Transfer files between computers</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Receive folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Default download folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Browse...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Ask before saving an incoming file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turning file transfer off rejects incoming files; with this option on, every incoming file asks first; with it off, files are saved directly.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>File transfer off: incoming files are rejected. Ask on: every incoming file asks first. Ask off: incoming files are saved directly.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show a notification when a file is received</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show a tray notification when a file from another computer lands on this one, and when an incoming transfer fails</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Maximum file size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Largest single file that can be transferred, in MiB</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> MiB</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hide drop window after</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Seconds without a drop before the drop window hides itself</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> s</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>SettingsDialogButtonBox</name>
@@ -1394,6 +1474,127 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
     <message>
         <source>Encryption Disabled</source>
         <translation type="unfinished">Cifrado deshabilitado</translation>
+    </message>
+</context>
+<context>
+    <name>deskflow::gui::FileReceivePromptDialog</name>
+    <message>
+        <source>No answer in time. Nothing was received.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The other computer withdrew the request. Nothing was received.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The request is closed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Incoming file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Another computer wants to send a file. Take it?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>From: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Receive</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Decline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <source>%n second(s) left before the request is declined.</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>deskflow::gui::FileTransferNotifier</name>
+    <message>
+        <source>File transfer is turned off on this computer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The other computer is busy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The file exceeds the size limit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The target computer was not found</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The other computer runs a version without file transfer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The other computer declined the transfer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The other computer cancelled the transfer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The transfer was cancelled</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The transfer stalled</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The other computer disconnected</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The received file failed the integrity check</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not enough disk space for the received file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The transfer ended without a result</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The received file contained invalid data</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The other computer wants to be asked first</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>an unnamed file</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>File received</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Received file: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>File transfer failed</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

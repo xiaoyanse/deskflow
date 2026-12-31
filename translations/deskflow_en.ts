@@ -12,4 +12,14 @@
         </translation>
     </message>
 </context>
+<context>
+    <name>deskflow::gui::FileReceivePromptDialog</name>
+    <message numerus="yes">
+        <source>%n second(s) left before the request is declined.</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+</context>
 </TS>
