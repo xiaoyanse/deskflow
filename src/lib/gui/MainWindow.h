@@ -42,6 +42,7 @@ class MainWindow;
 
 namespace deskflow::gui {
 class DropWindow;
+class FileReceivePromptDialog;
 class FileTransferController;
 class FileTransferNotifier;
 } // namespace deskflow::gui
@@ -161,6 +162,11 @@ private:
    */
   void createFileTransferController();
 
+  /**
+   * @brief showFileReceivePrompt asks the user about one receive request; there is never more than one prompt.
+   */
+  void showFileReceivePrompt(quint32 id, const QString &name, qint64 size, const QString &source);
+
   bool canRunCore() const;
 
   /**
@@ -200,6 +206,7 @@ private:
   deskflow::gui::FileTransferController *m_fileTransferController = nullptr;
   deskflow::gui::FileTransferNotifier *m_fileTransferNotifier = nullptr;
   deskflow::gui::DropWindow *m_dropWindow = nullptr;
+  QPointer<deskflow::gui::FileReceivePromptDialog> m_fileReceivePrompt;
   QPointer<deskflow::gui::ipc::CoreIpcClient> m_dropWindowClient;
 
   LogDock *m_logDock;
