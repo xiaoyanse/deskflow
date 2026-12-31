@@ -75,6 +75,14 @@ create_test(
 )
 
 create_test(
+  NAME DropWindowMapTests
+  DEPENDS gui
+  SOURCE DropWindowMapTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+target_sources(DropWindowMapTests PRIVATE DropWindowMapTestSupport.cpp)
+
+create_test(
   NAME DropWindowPlacementTests
   DEPENDS gui
   SOURCE DropWindowPlacementTests.cpp

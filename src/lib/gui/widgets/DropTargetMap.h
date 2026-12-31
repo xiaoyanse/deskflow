@@ -35,7 +35,10 @@ public:
    *        selection are reset, selection then starts on the first selectable
    *        tile. An empty list empties the widget.
    */
-  void setPlaces(const QList<DropTargetItem> &places);
+  void setPlaces(const QList<DropTargetItem> &places, const QString &selfLabel = {});
+  QString selfLabel() const;
+  QString roleLabel(const QString &name) const;
+  QList<QString> reachableTargets() const;
 
   QList<DropTargetItem> places() const;
 
@@ -63,6 +66,22 @@ public:
 
   QSize sizeHint() const override;
 
+  /**
+   * @brief reachableTargetAt tells the target tile under a position of this
+   *        widget if it may receive a drop; an empty name for the gaps, the
+   *        self tile, the unreachable tiles and anything outside. A window
+   *        that owns the drag events of its children uses it to hit-test.
+   */
+  QString reachableTargetAt(const QPointF &position) const;
+
+  /**
+   * @brief setHovered highlights the named reachable tile, as it looks while
+   *        the pointer rests on it; an empty name clears the hover. A window
+   *        that owns the drag events of its children uses it while a drag
+   *        passes over the map.
+   */
+  void setHovered(const QString &name);
+
 Q_SIGNALS:
   /**
    * @brief targetActivated tells that the user dropped on, clicked or pressed
@@ -77,6 +96,11 @@ Q_SIGNALS:
   void targetHovered(const QString &name);
 
 protected:
+  /**
+   * @brief event hands the tab key to the tiles before the keyboard focus
+   * moves on: tab walks the tiles, the focus stays on the map.
+   */
+  bool event(QEvent *event) override;
   void paintEvent(QPaintEvent *event) override;
   void resizeEvent(QResizeEvent *event) override;
   void mouseMoveEvent(QMouseEvent *event) override;
@@ -87,7 +111,7 @@ protected:
 
 private:
   void relayout();
-  void setHovered(const QString &name);
+  DropTargetGeometry keyboardGeometry() const;
 
   /**
    * @brief effectiveTargetAt tells the reachable target under the position;
@@ -98,6 +122,8 @@ private:
   QList<DropTargetItem> m_places;
   QSet<QString> m_unreachable;
   DropTargetGeometry m_geometry;
+  QString m_selfLabel;
+  QString m_remoteHost;
   QString m_hovered;
   QString m_selected;
   QString m_pressed;

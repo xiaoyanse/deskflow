@@ -110,6 +110,8 @@ struct ServerFileEnvironment
   /// one, under the name it was given; one without a place is left out. A
   /// callback that is not set knows no layout. Same thread as the manager.
   std::function<QList<payload::FileTargetPlace>(const QStringList &names)> placesOf;
+  /// localPlacesOf is for local GUI reports only, and may include non-target places.
+  std::function<QList<payload::FileTargetPlace>(const QStringList &targets)> localPlacesOf;
   /// setSwitchPaused pauses edge switching for a number of seconds; zero or
   /// less releases it at once. Same thread as the manager.
   std::function<void(double seconds)> setSwitchPaused;

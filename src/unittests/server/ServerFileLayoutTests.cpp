@@ -21,6 +21,7 @@
 namespace {
 
 using deskflow::server::Config;
+using deskflow::server::localPlacesFrom;
 using deskflow::server::placesFrom;
 namespace payload = ::deskflow::ipc;
 using deskflow::test::FakeEventQueue;
@@ -85,6 +86,8 @@ private Q_SLOTS:
   void conflict_oneOfTheTwoGetsNoPlace();
   void alias_isPlacedUnderTheNameGiven();
   void primaryNotInLayout_givesNoPlace();
+  void localLayout_keepsOnlyOnlineTargetsAndOfflinePlaces();
+  void localLayout_limitsIpcPlacesWithoutLosingValidOnlineCells();
   void glue_readsTheLayoutOfTheServerItIsAttachedTo();
 
 private:
@@ -199,6 +202,9 @@ void ServerFileLayoutTests::conflict_oneOfTheTwoGetsNoPlace()
   const auto places = placesFrom(config, "S", {"delta", "epsilon"});
   QCOMPARE(places.size(), 1);
   QVERIFY(places.first().col == 1 && places.first().row == 1);
+  const auto local = localPlacesFrom(config, "S", {}, {"alpha", "bravo"});
+  QCOMPARE(local.size(), 2);
+  QCOMPARE(local.last().name, places.first().name);
 }
 
 void ServerFileLayoutTests::alias_isPlacedUnderTheNameGiven()
@@ -223,6 +229,46 @@ void ServerFileLayoutTests::primaryNotInLayout_givesNoPlace()
   QVERIFY(placesFrom(config, "nowhere", {"alpha"}).isEmpty());
 }
 
+void ServerFileLayoutTests::localLayout_keepsOnlyOnlineTargetsAndOfflinePlaces()
+{
+  RealServerFixture fixture;
+  Config config(&fixture.events());
+  link(config, "S", Direction::Right, "online");
+  link(config, "S", Direction::Left, "legacy");
+  link(config, "S", Direction::Bottom, "offline");
+  config.addComputer("unlinked");
+  QVERIFY(config.addAlias("S", "host"));
+  QVERIFY(config.addAlias("online", "online-alias"));
+  QVERIFY(config.addAlias("legacy", "legacy-alias"));
+
+  const QStringList targets{"online-alias", "online", "host"};
+  QCOMPARE(
+      line(localPlacesFrom(config, "S", targets, {"legacy-alias"})),
+      std::string("S:0,0 self online-alias:1,0 offline:0,1")
+  );
+  QVERIFY(localPlacesFrom(config, "missing", targets, {}).isEmpty());
+
+  QVERIFY(config.disconnect("S", Direction::Bottom));
+  link(config, "S", Direction::Top, "offline");
+  QCOMPARE(
+      line(localPlacesFrom(config, "S", targets, {"legacy-alias"})),
+      std::string("S:0,0 self online-alias:1,0 offline:0,-1")
+  );
+}
+
+void ServerFileLayoutTests::localLayout_limitsIpcPlacesWithoutLosingValidOnlineCells()
+{
+  RealServerFixture fixture;
+  const auto config = grid(fixture.events(), 10, 10);
+  const auto places = localPlacesFrom(config, "c0r0", {"c9r0", "c8r8"}, {});
+  QCOMPARE(places.size(), payload::MaxTargets + 1);
+  QCOMPARE(places.at(1).name, QStringLiteral("c8r8"));
+  for (const auto &place : places) {
+    QVERIFY(place.col >= 0 && place.col <= payload::MaxPlaceOffset);
+    QVERIFY(place.row >= 0 && place.row <= payload::MaxPlaceOffset);
+  }
+}
+
 void ServerFileLayoutTests::glue_readsTheLayoutOfTheServerItIsAttachedTo()
 {
   RealServerFixture fixture;
@@ -243,6 +289,13 @@ void ServerFileLayoutTests::glue_readsTheLayoutOfTheServerItIsAttachedTo()
   glue.applySettings(settings);
   glue.requestTargets();
   QCOMPARE(line(places), std::string("S:0,0 self"));
+
+  // A connected legacy peer is not a transfer target, but it is not offline either.
+  fixture.disconnectPeer(deskflow::test::Peer::B);
+  QVERIFY(!fixture.isConnected(deskflow::test::Peer::B));
+  QVERIFY(fixture.isConnected(deskflow::test::Peer::A));
+  glue.requestTargets();
+  QCOMPARE(line(places), std::string("S:0,0 self B:0,1"));
 
   // detached, there is no layout to read
   glue.detach();

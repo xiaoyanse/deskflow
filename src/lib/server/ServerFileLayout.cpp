@@ -8,6 +8,12 @@
 
 #include "server/Config.h"
 
+#include "deskflow/filetransfer/FileMessages.h"
+
+#include <QSet>
+
+#include <cstdlib>
+
 #include <map>
 #include <queue>
 #include <set>
@@ -96,6 +102,50 @@ QList<ipc::FileTargetPlace> placesFrom(const Config &config, const QString &prim
     const auto cell = cells.find(config.getCanonicalName(name.toStdString()));
     if (cell != cells.end()) {
       places.append({name, cell->second.col, cell->second.row, cell->first == root});
+    }
+  }
+  return places;
+}
+
+QList<ipc::FileTargetPlace> localPlacesFrom(
+    const Config &config, const QString &primary, const QStringList &targets, const std::vector<std::string> &connected
+)
+{
+  const auto root = config.getCanonicalName(primary.toStdString());
+  if (root.empty()) {
+    return {};
+  }
+  const auto cells = cellsOf(config, root);
+  QList<ipc::FileTargetPlace> places;
+  QSet<QString> displayed;
+  std::set<std::string> placed;
+  const auto append = [&](const QString &name, const std::string &canonical, const Cell &cell) {
+    if (places.size() >= ipc::MaxTargets + 1 || name.isEmpty() || displayed.contains(name) ||
+        std::abs(cell.col) > ipc::MaxPlaceOffset || std::abs(cell.row) > ipc::MaxPlaceOffset ||
+        !placed.insert(canonical).second) {
+      return;
+    }
+    displayed.insert(name);
+    places.append({name, cell.col, cell.row, canonical == root});
+  };
+
+  append(primary, root, cells.at(root));
+  std::set<std::string> unavailableForPlaceholder{root};
+  for (const auto &name : targets) {
+    const auto canonical = config.getCanonicalName(name.toStdString());
+    unavailableForPlaceholder.insert(canonical);
+    if (const auto it = cells.find(canonical); it != cells.end()) {
+      append(name, canonical, it->second);
+    }
+  }
+  for (const auto &name : connected) {
+    unavailableForPlaceholder.insert(config.getCanonicalName(name));
+  }
+  for (const auto &[canonical, cell] : cells) {
+    const auto name = QString::fromStdString(canonical);
+    if (!unavailableForPlaceholder.contains(canonical) && !targets.contains(name) &&
+        name.toUtf8().size() <= static_cast<qsizetype>(filetransfer::MaxListNameBytes)) {
+      append(name, canonical, cell);
     }
   }
   return places;

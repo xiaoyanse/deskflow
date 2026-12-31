@@ -29,6 +29,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace deskflow::server {
 
@@ -126,6 +127,17 @@ ServerFileTransferGlue::ServerFileTransferGlue(
       }
       return places;
     };
+    if (!environment.localPlacesOf) {
+      environment.localPlacesOf = [slot, primaryName](const QStringList &targets) {
+        const auto *server = *slot;
+        if (server == nullptr || server->getConfig() == nullptr) {
+          return QList<payload::FileTargetPlace>{};
+        }
+        std::vector<std::string> connected;
+        server->getClients(connected);
+        return localPlacesFrom(*server->getConfig(), primaryName, targets, connected);
+      };
+    }
   }
   // the engine of the product reports back as commands for this object
   fillProductEnvironment(environment, m_events, this);

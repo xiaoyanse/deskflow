@@ -13,6 +13,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace deskflow;
@@ -112,6 +113,7 @@ private Q_SLOTS:
   void initTestCase();
   void targetList_ofTheGuiCarriesThisComputerAndTheTargets();
   void targetList_withoutALayoutCarriesNoPlace();
+  void localPlaceIsNotSentToThePeer();
   void targetList_whileOffCarriesNoPlace();
   void query_ofAn11PeerCarriesTheCells();
   void query_ofA110PeerCarriesNoCells();
@@ -151,6 +153,43 @@ void ServerFileTransferPlacesTests::targetList_withoutALayoutCarriesNoPlace()
   world.manager->requestTargets();
   QCOMPARE(world.gui.back(), std::string("targets alpha 0"));
   QVERIFY(world.guiPlaces.back().isEmpty());
+}
+
+void ServerFileTransferPlacesTests::localPlaceIsNotSentToThePeer()
+{
+  QList<ipc::FileTargetPlace> localPlaces;
+  QStringList localTargets;
+  ServerFileEnvironment env;
+  env.gui.targets = [&](const ipc::FileTargets &list) {
+    localPlaces = list.places;
+    localTargets = list.targets;
+  };
+  env.localPlacesOf = [](const QStringList &) {
+    return QList<ipc::FileTargetPlace>{{"s", 0, 0, true}, {"alpha", -1, 0, false}, {"offline", 1, 0, false}};
+  };
+  env.placesOf = [](const QStringList &) {
+    return QList<ipc::FileTargetPlace>{{"s", 0, 0, true}, {"alpha", -1, 0, false}};
+  };
+  ServerFileTransferManager manager(QStringLiteral("s"), std::move(env));
+  FileSettings settings;
+  settings.enabled = true;
+  settings.receiveDir = QStringLiteral("receive");
+  settings.maxSizeMb = 1;
+  manager.applySettings(settings);
+  int key = 0;
+  auto port = std::make_unique<ListPort>();
+  auto *peer = port.get();
+  manager.addPeer(&key, QStringLiteral("alpha"), kMinor11, std::move(port));
+
+  manager.requestTargets();
+  QCOMPARE(localTargets, QStringList{QStringLiteral("alpha")});
+  QCOMPARE(placesOf(localPlaces), std::string("s:0,0 self alpha:-1,0 offline:1,0"));
+  manager.peerMessages(&key)->fileQuery(FileQueryMsg{});
+  QCOMPARE(peer->sink.lists.size(), size_t{1});
+  const auto &list = peer->sink.lists.back();
+  QCOMPARE(list.count, uint16_t{1});
+  QCOMPARE(list.names, (std::vector<std::string>{"s"}));
+  QCOMPARE(cellsOf(list), std::string("0,0 | -1,0"));
 }
 
 void ServerFileTransferPlacesTests::targetList_whileOffCarriesNoPlace()

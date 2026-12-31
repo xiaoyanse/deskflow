@@ -1478,6 +1478,39 @@ Enabling this setting will disable the server config GUI.</source>
     </message>
 </context>
 <context>
+    <name>deskflow::gui::DropTargetMap</name>
+    <message>
+        <source>Host</source>
+        <translation>主机</translation>
+    </message>
+    <message>
+        <source>Via host</source>
+        <translation>经主机中转</translation>
+    </message>
+</context>
+<context>
+    <name>deskflow::gui::DropTargetArea</name>
+    <message>
+        <source>Layout unavailable</source>
+        <translation>未获取到布局</translation>
+    </message>
+    <message>
+        <source>No computer to send to</source>
+        <translation>没有可发送的电脑</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>本机</translation>
+    </message>
+</context>
+<context>
+    <name>deskflow::gui::DropWindow</name>
+    <message>
+        <source>Waiting for the other computer…</source>
+        <translation>对方确认中…</translation>
+    </message>
+</context>
+<context>
     <name>deskflow::gui::FileReceivePromptDialog</name>
     <message>
         <source>No answer in time. Nothing was received.</source>

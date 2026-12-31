@@ -1476,6 +1476,24 @@ Enabling this setting will disable the server config GUI.</source>
     </message>
 </context>
 <context>
+    <name>deskflow::gui::DropTargetArea</name>
+    <message>
+        <source>No computer to send to</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>deskflow::gui::DropWindow</name>
+    <message>
+        <source>Waiting for the other computer…</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>deskflow::gui::FileReceivePromptDialog</name>
     <message>
         <source>No answer in time. Nothing was received.</source>

@@ -70,6 +70,14 @@ create_test(
 )
 
 create_test(
+  NAME FileTargetQueryTests
+  DEPENDS client
+  LIBS arch base io mt net platform server app gui Qt6::Network ${extra_libs}
+  SOURCE FileTargetQueryTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/client"
+)
+
+create_test(
   NAME ServerProxy1_10Tests
   DEPENDS client
   LIBS arch base io mt net platform server app ${extra_libs}

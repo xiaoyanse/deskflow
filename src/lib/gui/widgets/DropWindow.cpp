@@ -8,10 +8,13 @@
 
 #include "ComputerSetupModel.h"
 #include "common/Settings.h"
+#include "widgets/DropTargetArea.h"
 #include "widgets/DropWindowPlacement.h"
 
 #include <QCursor>
 #include <QDragEnterEvent>
+#include <QDragLeaveEvent>
+#include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -24,7 +27,6 @@
 #include <QScreen>
 #include <QShowEvent>
 #include <QTimer>
-#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -55,14 +57,13 @@ DropWindow::DropWindow(FileTransferController *controller, int renewalMs, QWidge
   buildUi();
 
   if (m_controller) {
+    // the controller holds the places of the list before it tells the list
     connect(m_controller, &FileTransferController::fileTargetsReceived, this, [this](const QStringList &targets, int) {
-      m_targets = targets;
-      rebuildTargetButtons();
+      m_targetArea->setTargets(targets, m_controller->fileTargetPlaces());
     });
     connect(m_controller, &FileTransferController::transferStatusUpdated, this, &DropWindow::onTransferStatusUpdated);
 
-    m_targets = m_controller->fileTargets();
-    rebuildTargetButtons();
+    m_targetArea->setTargets(m_controller->fileTargets(), m_controller->fileTargetPlaces());
   }
 }
 
@@ -82,36 +83,15 @@ void DropWindow::buildUi()
   m_cancelButton->hide();
   connect(m_cancelButton, &QPushButton::clicked, this, &DropWindow::cancelTransfer);
 
-  m_targetLayout = new QVBoxLayout;
+  m_targetArea = new DropTargetArea(this);
+  connect(m_targetArea, &DropTargetArea::sendRequested, this, &DropWindow::sendTo);
 
   auto *layout = new QVBoxLayout(this);
   layout->addWidget(m_fileLabel);
-  layout->addLayout(m_targetLayout);
+  layout->addWidget(m_targetArea);
   layout->addWidget(m_stateLabel);
   layout->addWidget(m_progress);
   layout->addWidget(m_cancelButton);
-}
-
-void DropWindow::rebuildTargetButtons()
-{
-  // the buttons own each other through the layout, so clear it as a whole
-  while (auto *item = m_targetLayout->takeAt(0)) {
-    if (auto *widget = item->widget()) {
-      widget->deleteLater();
-    }
-    delete item;
-  }
-
-  if (m_targets.isEmpty()) {
-    qDebug("no file transfer targets, drop window has no target buttons");
-    return;
-  }
-
-  for (const auto &target : m_targets) {
-    auto *button = new QPushButton(target, this);
-    connect(button, &QPushButton::clicked, this, [this, target] { sendTo(target); });
-    m_targetLayout->addWidget(button);
-  }
 }
 
 void DropWindow::showAtCursor()
@@ -133,6 +113,7 @@ void DropWindow::showAtCursor()
   QWidget::show();
   raise();
   activateWindow();
+  m_targetArea->takeFocus();
 
   Q_EMIT windowShown();
   startAutoHideTimer();
@@ -146,8 +127,7 @@ void DropWindow::dragEnterEvent(QDragEnterEvent *event)
     return;
   }
 
-  const auto urls = event->mimeData()->urls();
-  if (urls.size() == 1 && urls.constFirst().isLocalFile() && QFileInfo(urls.constFirst().toLocalFile()).isFile()) {
+  if (!singleLocalFile(*event->mimeData()).isEmpty()) {
     event->acceptProposedAction();
     return;
   }
@@ -155,15 +135,35 @@ void DropWindow::dragEnterEvent(QDragEnterEvent *event)
   event->ignore();
 }
 
+void DropWindow::dragMoveEvent(QDragMoveEvent *event)
+{
+  // the tile under the pointer is highlighted; a drop is taken anywhere on the window
+  m_targetArea->setHover(m_targetArea->targetUnder(mapToGlobal(event->position().toPoint())));
+  event->acceptProposedAction();
+}
+
+void DropWindow::dragLeaveEvent(QDragLeaveEvent *event)
+{
+  QWidget::dragLeaveEvent(event);
+  m_targetArea->setHover(QString());
+}
+
 void DropWindow::dropEvent(QDropEvent *event)
 {
-  const auto urls = event->mimeData()->urls();
-  if (urls.size() != 1 || !urls.constFirst().isLocalFile() || !QFileInfo(urls.constFirst().toLocalFile()).isFile()) {
+  const auto path = singleLocalFile(*event->mimeData());
+  if (path.isEmpty()) {
     event->ignore();
     return;
   }
 
-  acceptFile(urls.constFirst().toLocalFile());
+  // on a tile the file goes to that computer at once; elsewhere it is taken
+  // first and the user picks the target
+  // the tile is found before the file label widens the layout above the map
+  const auto target = m_targetArea->targetUnder(mapToGlobal(event->position().toPoint()));
+  acceptFile(path);
+  if (!target.isEmpty()) {
+    sendTo(target);
+  }
   event->acceptProposedAction();
 }
 
@@ -172,6 +172,11 @@ void DropWindow::showEvent(QShowEvent *event)
   QWidget::showEvent(event);
   pauseSwitch();
   m_renewTimer->start();
+
+  // a computer that joined since the last list is shown without a reconnect
+  if (m_controller) {
+    m_controller->requestFileTargets();
+  }
 }
 
 void DropWindow::hideEvent(QHideEvent *event)
@@ -220,6 +225,10 @@ void DropWindow::keyPressEvent(QKeyEvent *event)
 {
   if (event->key() == Qt::Key_Escape) {
     hide();
+    return;
+  }
+
+  if (m_targetArea->handleKey(event)) {
     return;
   }
 
@@ -297,6 +306,12 @@ void DropWindow::onTransferStatusUpdated(
   }
 
   if (id != m_transferId) {
+    return;
+  }
+
+  // a send that waits for the other computer to confirm is on its way, not a failure
+  if (state == deskflow::ipc::TransferStates::Sending && error == deskflow::ipc::TransferReasons::Asked) {
+    updateProgress(tr("Waiting for the other computer…"), transferred, size);
     return;
   }
 

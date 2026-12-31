@@ -34,7 +34,7 @@ constexpr qreal kFocusPenWidth = 2.0;
  */
 void paintTile(
     QPainter &painter, const DropTargetTile &tile, const QPalette &palette, bool isSelf, bool unreachable, bool hovered,
-    bool selected
+    bool selected, const QString &role
 )
 {
   const auto group = unreachable ? QPalette::Disabled : QPalette::Active;
@@ -90,7 +90,17 @@ void paintTile(
   painter.setPen(
       hovered ? palette.color(group, QPalette::HighlightedText) : palette.color(group, QPalette::WindowText)
   );
-  painter.drawText(body, Qt::AlignCenter, metrics.elidedText(tile.name, Qt::ElideRight, int(maxWidth)));
+  const bool hasRole = !role.isEmpty() && body.height() >= 2 * metrics.height();
+  auto nameRect = body;
+  if (hasRole) {
+    nameRect.setBottom(body.center().y());
+  }
+  painter.drawText(nameRect, Qt::AlignCenter, metrics.elidedText(tile.name, Qt::ElideRight, int(maxWidth)));
+  if (hasRole) {
+    auto roleRect = body;
+    roleRect.setTop(body.center().y());
+    painter.drawText(roleRect, Qt::AlignCenter, metrics.elidedText(role, Qt::ElideRight, int(maxWidth)));
+  }
 }
 
 } // namespace
@@ -101,9 +111,18 @@ DropTargetMap::DropTargetMap(QWidget *parent) : QWidget(parent)
   setFocusPolicy(Qt::StrongFocus);
 }
 
-void DropTargetMap::setPlaces(const QList<DropTargetItem> &places)
+void DropTargetMap::setPlaces(const QList<DropTargetItem> &places, const QString &selfLabel)
 {
   m_places = places;
+  m_selfLabel = selfLabel;
+  m_remoteHost.clear();
+  // Places are relative to the host; a non-self origin identifies the remote host.
+  for (const auto &place : m_places) {
+    if (place.col == 0 && place.row == 0 && !place.isSelf) {
+      m_remoteHost = place.name;
+      break;
+    }
+  }
   m_hovered.clear();
   m_selected.clear();
   relayout();
@@ -114,6 +133,33 @@ void DropTargetMap::setPlaces(const QList<DropTargetItem> &places)
 QList<DropTargetItem> DropTargetMap::places() const
 {
   return m_places;
+}
+
+QString DropTargetMap::selfLabel() const
+{
+  return m_selfLabel;
+}
+
+QString DropTargetMap::roleLabel(const QString &name) const
+{
+  if (m_remoteHost.isEmpty() || !isReachable(name)) {
+    return {};
+  }
+  return name == m_remoteHost ? tr("Host") : tr("Via host");
+}
+
+QList<QString> DropTargetMap::reachableTargets() const
+{
+  return keyboardGeometry().selectableNames();
+}
+
+DropTargetGeometry DropTargetMap::keyboardGeometry() const
+{
+  auto geometry = m_geometry;
+  for (auto &tile : geometry.tiles) {
+    tile.selectable = tile.selectable && isReachable(tile.name);
+  }
+  return geometry;
 }
 
 void DropTargetMap::setUnreachable(const QStringList &names)
@@ -167,6 +213,11 @@ QString DropTargetMap::effectiveTargetAt(const QPointF &position) const
   return !name.isEmpty() && isReachable(name) ? name : QString();
 }
 
+QString DropTargetMap::reachableTargetAt(const QPointF &position) const
+{
+  return effectiveTargetAt(position);
+}
+
 void DropTargetMap::relayout()
 {
   m_geometry = layoutTargets(m_places, QSizeF(size()));
@@ -196,6 +247,16 @@ void DropTargetMap::setHovered(const QString &name)
   Q_EMIT targetHovered(m_hovered);
 }
 
+bool DropTargetMap::event(QEvent *event)
+{
+  // QWidget would move the keyboard focus on tab before keyPressEvent saw it
+  if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Tab) {
+    keyPressEvent(static_cast<QKeyEvent *>(event));
+    return true;
+  }
+  return QWidget::event(event);
+}
+
 void DropTargetMap::paintEvent(QPaintEvent *event)
 {
   QWidget::paintEvent(event);
@@ -206,10 +267,13 @@ void DropTargetMap::paintEvent(QPaintEvent *event)
   QPainter painter(this);
   painter.setRenderHint(QPainter::Antialiasing);
   for (const auto &tile : m_geometry.tiles) {
-    // the self tile is the only non-selectable one in the geometry
+    auto display = tile;
+    if (!tile.selectable && !m_selfLabel.isEmpty()) {
+      display.name = m_selfLabel;
+    }
     paintTile(
-        painter, tile, palette(), !tile.selectable, !isReachable(tile.name), tile.name == m_hovered,
-        tile.name == m_selected
+        painter, display, palette(), !tile.selectable, !isReachable(tile.name), tile.name == m_hovered,
+        tile.name == m_selected, roleLabel(tile.name)
     );
   }
 }
@@ -255,11 +319,11 @@ void DropTargetMap::keyPressEvent(QKeyEvent *event)
   case Qt::Key_Right:
   case Qt::Key_Up:
   case Qt::Key_Down:
-    setSelectedTarget(nextTarget(m_geometry, m_selected, Qt::Key(event->key())));
+    setSelectedTarget(nextTarget(keyboardGeometry(), m_selected, Qt::Key(event->key())));
     event->accept();
     return;
   case Qt::Key_Tab:
-    setSelectedTarget(nextInTabOrder(m_geometry, m_selected));
+    setSelectedTarget(nextInTabOrder(keyboardGeometry(), m_selected));
     event->accept();
     return;
   case Qt::Key_Return:

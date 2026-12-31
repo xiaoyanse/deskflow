@@ -11,6 +11,9 @@
 #include <QPointer>
 #include <QWidget>
 
+class QDragEnterEvent;
+class QDragLeaveEvent;
+class QDragMoveEvent;
 class QLabel;
 class QProgressBar;
 class QPushButton;
@@ -18,6 +21,8 @@ class QTimer;
 class QVBoxLayout;
 
 namespace deskflow::gui {
+
+class DropTargetArea;
 
 /**
  * @brief The edge switch pause is renewed at this interval while the window is shown;
@@ -29,8 +34,9 @@ constexpr int kPauseRenewalMs = 10000;
  * @brief DropWindow is the frameless always-on-top tool window that accepts one
  *        local file and sends it to one of the target computers.
  *
- * The window shows one button per target and the progress of the transfer it
- * started. While it is shown it pauses edge switching and renews the pause;
+ * The window shows the targets at their places in the layout, or one button
+ * per target while the core told no place, and the progress of the transfer
+ * it started. While it is shown it pauses edge switching and renews the pause;
  * hiding the window or starting a send releases it. It hides itself after a
  * send, on Escape, and after the auto-hide time without a drop.
  */
@@ -67,6 +73,8 @@ Q_SIGNALS:
 
 protected:
   void dragEnterEvent(QDragEnterEvent *event) override;
+  void dragMoveEvent(QDragMoveEvent *event) override;
+  void dragLeaveEvent(QDragLeaveEvent *event) override;
   void dropEvent(QDropEvent *event) override;
   void showEvent(QShowEvent *event) override;
   void hideEvent(QHideEvent *event) override;
@@ -78,7 +86,6 @@ protected:
 
 private:
   void buildUi();
-  void rebuildTargetButtons();
   void cancelTransfer();
   void renewSwitchPause();
   void pauseSwitch();
@@ -92,11 +99,10 @@ private:
   QLabel *m_stateLabel = nullptr;
   QProgressBar *m_progress = nullptr;
   QPushButton *m_cancelButton = nullptr;
-  QVBoxLayout *m_targetLayout = nullptr;
+  DropTargetArea *m_targetArea = nullptr;
   QTimer *m_autoHideTimer = nullptr;
   QTimer *m_renewTimer = nullptr;
   QString m_filePath;
-  QStringList m_targets;
   quint32 m_transferId = 0;
   bool m_awaitingTransferId = false;
   bool m_pauseActive = false;

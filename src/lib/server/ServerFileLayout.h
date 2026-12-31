@@ -11,6 +11,9 @@
 #include <QList>
 #include <QStringList>
 
+#include <string>
+#include <vector>
+
 namespace deskflow::server {
 
 class Config;
@@ -27,5 +30,10 @@ class Config;
  * gives no place at all.
  */
 QList<ipc::FileTargetPlace> placesFrom(const Config &config, const QString &primary, const QStringList &names);
+
+/// Local GUI layout: preserve sendable names, then append bounded offline places from the same config.
+QList<ipc::FileTargetPlace> localPlacesFrom(
+    const Config &config, const QString &primary, const QStringList &targets, const std::vector<std::string> &connected
+);
 
 } // namespace deskflow::server

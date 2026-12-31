@@ -218,7 +218,9 @@ void ServerFileTransferManager::requestTargets()
   targets.edges = m_env.neighbourSides ? static_cast<int>(m_env.neighbourSides()) : 0;
   if (m_settings.enabled) {
     collect(nullptr, targets.targets, static_cast<size_t>(payload::MaxTargets));
-    if (m_env.placesOf) {
+    if (m_env.localPlacesOf) {
+      targets.places = m_env.localPlacesOf(targets.targets);
+    } else if (m_env.placesOf) {
       // this computer is placed too, as the one the others are placed from
       targets.places = m_env.placesOf(QStringList{m_primaryName} + targets.targets);
     }
