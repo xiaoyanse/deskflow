@@ -7,12 +7,13 @@
 #include "CoreIpcClient.h"
 
 #include "common/Constants.h"
+#include "common/Instance.h"
 
 #include <QString>
 
 namespace deskflow::gui::ipc {
 
-CoreIpcClient::CoreIpcClient(QObject *parent) : IpcClient(parent, kCoreIpcName, QStringLiteral("core"))
+CoreIpcClient::CoreIpcClient(QObject *parent) : IpcClient(parent, common::coreIpcName(), QStringLiteral("core"))
 {
   // do nothing
 }

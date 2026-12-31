@@ -8,6 +8,7 @@
 
 #include "base/Log.h"
 #include "common/Constants.h"
+#include "common/Instance.h"
 
 #include <QLocalSocket>
 
@@ -17,7 +18,7 @@ const auto kAckMessage = "ok";
 const auto kErrorMessage = "error";
 
 DaemonIpcServer::DaemonIpcServer(QObject *parent, const QString &logFilename)
-    : IpcServer(parent, kDaemonIpcName, QStringLiteral("daemon")),
+    : IpcServer(parent, common::daemonIpcName(), QStringLiteral("daemon")),
       m_logFilename(logFilename)
 {
   // do nothing

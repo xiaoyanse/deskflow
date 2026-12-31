@@ -7,10 +7,11 @@
 #include "DaemonIpcClient.h"
 
 #include "common/Constants.h"
+#include "common/Instance.h"
 
 namespace deskflow::gui::ipc {
 
-DaemonIpcClient::DaemonIpcClient(QObject *parent) : IpcClient(parent, kDaemonIpcName, QStringLiteral("daemon"))
+DaemonIpcClient::DaemonIpcClient(QObject *parent) : IpcClient(parent, common::daemonIpcName(), QStringLiteral("daemon"))
 {
 }
 

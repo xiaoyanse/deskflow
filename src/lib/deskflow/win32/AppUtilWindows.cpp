@@ -17,6 +17,7 @@
 #include "base/Log.h"
 #include "base/LogOutputters.h"
 #include "common/Constants.h"
+#include "common/Instance.h"
 #include "deskflow/App.h"
 #include "deskflow/Computer.h"
 #include "deskflow/DeskflowException.h"
@@ -179,7 +180,7 @@ HKL AppUtilWindows::getCurrentKeyboardLayout() const
 
 void AppUtilWindows::eventLoop()
 {
-  HANDLE hCloseEvent = CreateEvent(nullptr, TRUE, FALSE, kCloseEventName);
+  HANDLE hCloseEvent = CreateEvent(nullptr, TRUE, FALSE, deskflow::common::closeEventName().c_str());
   if (!hCloseEvent) {
     LOG_CRIT("failed to create event for windows event loop");
     throw std::runtime_error(windowsErrorToString(GetLastError()));
