@@ -23,10 +23,13 @@
 #endif
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QSharedMemory>
 #include <QTextStream>
 #include <QThread>
+
+#include <string_view>
 
 void qtMessageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
 {
@@ -70,6 +73,13 @@ App *createApp(const CoreArgParser &parser, EventQueue &events, const QString &p
 
 int main(int argc, char **argv)
 {
+  if (argc == 2 && std::string_view{argv[1]} == "--version") {
+    QCoreApplication app(argc, argv);
+    const CoreArgParser parser(QCoreApplication::arguments());
+    QTextStream(stdout) << parser.versionText();
+    return s_exitSuccess;
+  }
+
 #if defined(Q_OS_WIN)
   ArchMiscWindows::setInstanceWin32(GetModuleHandle(nullptr));
 #endif
