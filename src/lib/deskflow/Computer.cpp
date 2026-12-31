@@ -23,6 +23,9 @@ namespace deskflow {
 
 namespace {
 
+// the highest mouse button a 16 bit release mask can name; bit 0 is no button
+constexpr uint32_t kMaxMouseButton = 15;
+
 bool runComputerCommand(const QString &commandLine)
 {
 #ifdef Q_OS_WIN
@@ -479,6 +482,19 @@ void Computer::releaseAllInput()
       break;
     }
     m_computer->fakeMouseButton(buttonID, false);
+  }
+}
+
+void Computer::releaseInput(uint32_t buttonMask)
+{
+  m_computer->fakeAllKeysUp();
+
+  // only the mouse buttons of the mask: a button the local user holds down
+  // is not among them, so a drag in progress is not cut short
+  for (uint32_t id = 1; id <= kMaxMouseButton; ++id) {
+    if ((buttonMask & (1u << id)) != 0) {
+      m_computer->fakeMouseButton(id, false);
+    }
   }
 }
 

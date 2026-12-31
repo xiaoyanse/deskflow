@@ -143,7 +143,8 @@ public:
   /**
    * Set the handler that is told when the proxy of the connection was built
    * and, with \c nullptr, right before it goes away. The proxy is a
-   * ServerProxy1_10 when the server speaks 1.10, another one otherwise. The
+   * ServerProxy1_11 when the server speaks 1.11, a ServerProxy1_10 when it
+   * speaks 1.10, another one otherwise. The
    * handler must not keep the proxy.
    */
   using ProxyBinding = std::function<void(ServerProxy *)>;
@@ -199,6 +200,13 @@ public:
   */
   void setLocalMode(LocalMode mode);
 
+  //! Lift the keys and the mouse buttons of \p buttonMask
+  /*!
+  Delivers kMsgCReleaseInput (protocol 1.11).  Every key is lifted, and the
+  mouse buttons of the mask; the local mode is left alone.
+  */
+  void releaseInput(uint16_t buttonMask);
+
   // IClient overrides
   void enter(int32_t xAbs, int32_t yAbs, uint32_t seqNum, KeyModifierMask mask, bool forScreensaver) override;
   bool leave() override;
@@ -252,6 +260,7 @@ private:
   friend class ServerProxyTests;
   friend class ClientEdgeSendTests;
   friend class ServerProxy1_10Tests;
+  friend class ServerProxy1_11Tests;
   friend class ServerProxySplitArrivalTests;
 
   // local input and edge hits sent upstream (protocol 1.9 and later)

@@ -10,6 +10,7 @@
 #include "deskflow/ProtocolTypes.h"
 #include "net/ReplayStream.h"
 #include "server/ClientProxy1_10.h"
+#include "server/ClientProxy1_11.h"
 #include "server/ClientProxy1_9.h"
 #include "server/Config.h"
 #include "server/PrimaryClient.h"
@@ -70,7 +71,8 @@ const MessageFormat kMessageFormats[] = {
     {kMsgDClipboard, kMsgDClipboard + kCodeSize},
     {kMsgDSecureInputNotification, kMsgDSecureInputNotification + kCodeSize},
     {kMsgDLanguageSynchronisation, kMsgDLanguageSynchronisation + kCodeSize},
-    {kMsgULocalMode, kMsgULocalMode + kCodeSize}
+    {kMsgULocalMode, kMsgULocalMode + kCodeSize},
+    {kMsgCReleaseInput, kMsgCReleaseInput + kCodeSize}
 };
 
 const char *findBody(const uint8_t *code)
@@ -554,7 +556,11 @@ void RealServerFixture::addSecondary(Peer peer, const std::string &name, int32_t
   // The replay filter is what the unknown proxy puts on the stream of a real
   // connection; the proxy takes it over with the stream.
   auto *const stream = new ReplayStream(m_events.get(), secondary.proxySide);
-  if (m_peerMinorVersion >= 10) {
+  if (m_peerMinorVersion >= 11) {
+    auto *versioned = new ClientProxy1_11(name, stream, m_server.get(), m_events.get());
+    versioned->setPeerVersion(static_cast<int16_t>(m_peerMinorVersion));
+    secondary.proxy = versioned;
+  } else if (m_peerMinorVersion >= 10) {
     auto *versioned = new ClientProxy1_10(name, stream, m_server.get(), m_events.get());
     versioned->setPeerVersion(static_cast<int16_t>(m_peerMinorVersion));
     secondary.proxy = versioned;

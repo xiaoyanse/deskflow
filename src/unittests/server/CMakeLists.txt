@@ -145,6 +145,24 @@ create_test(
 target_sources(ServerInjectionTests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
 
 create_test(
+  NAME ServerSecondaryReleaseTests
+  DEPENDS server
+  LIBS app arch base io mt net platform ${extra_libs}
+  SOURCE ServerSecondaryReleaseTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(ServerSecondaryReleaseTests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
+
+create_test(
+  NAME ServerSecondaryActivityTests
+  DEPENDS server
+  LIBS app arch base io mt net platform ${extra_libs}
+  SOURCE ServerSecondaryActivityTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(ServerSecondaryActivityTests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
+
+create_test(
   NAME ClientProxyFileSinkTests
   DEPENDS server
   LIBS app arch base io mt net platform ${extra_libs}
@@ -161,6 +179,15 @@ create_test(
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
 )
 target_sources(ClientProxy1_10Tests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
+
+create_test(
+  NAME ClientProxy1_11Tests
+  DEPENDS server
+  LIBS app arch base io mt net platform ${extra_libs}
+  SOURCE ClientProxy1_11Tests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(ClientProxy1_11Tests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
 
 create_test(
   NAME ClientProxy1_10SplitArrivalTests

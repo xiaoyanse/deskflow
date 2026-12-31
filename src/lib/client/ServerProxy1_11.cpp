@@ -1,0 +1,46 @@
+/*
+ * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-exception
+ */
+
+#include "client/ServerProxy1_11.h"
+
+#include "base/Log.h"
+#include "client/Client.h"
+#include "deskflow/ProtocolTypes.h"
+#include "deskflow/ProtocolUtil.h"
+
+#include <cstring>
+
+ServerProxy1_11::ServerProxy1_11(Client *client, deskflow::IStream *stream, IEventQueue *events)
+    : ServerProxy1_10(client, stream, events)
+{
+  // do nothing
+}
+
+void ServerProxy1_11::sendLocalInputActivity()
+{
+  if (!canSend()) {
+    return;
+  }
+  LOG_DEBUG("send local input activity");
+  ProtocolUtil::writef(getStream(), kMsgULocalInputActivity);
+}
+
+ServerProxy::ConnectionResult ServerProxy1_11::parseMessage(const uint8_t *code)
+{
+  if (memcmp(code, kMsgCReleaseInput, 4) == 0) {
+    uint16_t buttonMask = 0;
+    ProtocolUtil::readf(getStream(), kMsgCReleaseInput + 4, &buttonMask);
+    LOG_DEBUG("recv release input with button mask 0x%04x", buttonMask);
+    releaseInputReceived(buttonMask);
+    return ConnectionResult::Okay;
+  }
+  return ServerProxy1_10::parseMessage(code);
+}
+
+void ServerProxy1_11::releaseInputReceived(uint16_t buttonMask)
+{
+  getClient()->releaseInput(buttonMask);
+}

@@ -4,13 +4,15 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
-//! Key, button, wheel and motion messages of the controller: Server members
-//! that live outside Server.cpp to keep that file from growing.
+//! Key, button, wheel and motion messages of the controller, and the end of a
+//! session on the secondary under control: Server members that live outside
+//! Server.cpp to keep that file from growing.
 
 #include "server/Server.h"
 
 #include "base/Log.h"
 #include "deskflow/ProtocolTypes.h"
+#include "server/ClientProxy1_11.h"
 #include "server/PrimaryClient.h"
 
 #include <algorithm>
@@ -38,6 +40,31 @@ bool isOffEdge(Direction side, int32_t x, int32_t y, int32_t ax, int32_t ay, int
 }
 
 } // namespace
+
+uint16_t Server::relayedButtonMask() const
+{
+  // bit 0 names no button, and bits 16 and up do not exist: a button the
+  // mask has no bit for is left out
+  constexpr ButtonID kHighestMaskedButton = 15;
+  uint16_t mask = 0;
+  for (const ButtonID id : m_relayedButtons) {
+    if (id >= 1 && id <= kHighestMaskedButton) {
+      mask |= static_cast<uint16_t>(1u << id);
+    }
+  }
+  return mask;
+}
+
+void Server::releaseOnCursorSecondary(uint16_t buttonMask)
+{
+  // the release message exists since 1.11 only, and a computer that is being
+  // dropped could not read it
+  auto *target = dynamic_cast<ClientProxy1_11 *>(m_active);
+  if (target == nullptr || !m_clientSet.contains(m_active)) {
+    return;
+  }
+  target->sendReleaseInput(buttonMask);
+}
 
 bool Server::isRelayingController(const BaseClientProxy *source) const
 {
@@ -128,6 +155,31 @@ void Server::onUpstreamMouseMove(BaseClientProxy *source, int32_t dx, int32_t dy
     // the path of the server operator: M1 first, then M2
     onMouseMoveSecondary(dx, dy);
   }
+}
+
+void Server::onUpstreamLocalInputActivity(BaseClientProxy *source)
+{
+  if (!m_bidirectionalControl || !isConnectedEdgeSource(source)) {
+    return;
+  }
+
+  // only a session with a secondary controller has a secondary to take back:
+  // while S controls in the forward direction the local input of a secondary
+  // is used there as it is, and nothing changes
+  if (m_controller == nullptr || m_controller == m_primaryClient || source == m_primaryClient) {
+    return;
+  }
+  // only the secondary under control counts
+  if (source != m_active || !m_clientSet.contains(source)) {
+    LOG_DEBUG("ignored local input activity from \"%s\"", getName(source).c_str());
+    return;
+  }
+
+  LOG_INFO(
+      "local input on \"%s\" ends the session of \"%s\"", getName(source).c_str(), getName(m_controller).c_str()
+  );
+  endControl(ControlEndReason::Reclaim);
+  settleAfterRow();
 }
 
 void Server::moveOnPrimaryByUpstream(int32_t dx, int32_t dy)

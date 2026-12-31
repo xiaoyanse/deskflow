@@ -241,6 +241,8 @@ public:
   void onUpstreamMouseWheel(BaseClientProxy *source, int32_t xDelta, int32_t yDelta);
   //! Relative mouse move on \p source
   void onUpstreamMouseMove(BaseClientProxy *source, int32_t dx, int32_t dy);
+  //! Local input was made on \p source while it was controlled
+  void onUpstreamLocalInputActivity(BaseClientProxy *source);
 
   //@}
 
@@ -475,10 +477,17 @@ private:
     ScreenSaver
   };
 
-  // the single exit of a session: releases the input the server relayed on S,
-  // lifts the injected-key hold, gives the controller back to watch mode and
-  // clears the controller and the entry record
+  // the single exit of a session: releases the input on the computer the
+  // cursor is on, lifts the injected-key hold, gives the controller back to
+  // watch mode and clears the controller and the entry record
   void endControl(ControlEndReason reason);
+
+  // the mouse buttons the controller still holds down, as a release mask
+  uint16_t relayedButtonMask() const;
+
+  // sends kMsgCReleaseInput to the secondary the cursor is on, when it speaks
+  // 1.11 and is still connected; nothing on S or on an older secondary
+  void releaseOnCursorSecondary(uint16_t buttonMask);
 
   // a client was removed: the disconnect row for its session, and its slot
   void onClientRemoved(BaseClientProxy *client);
