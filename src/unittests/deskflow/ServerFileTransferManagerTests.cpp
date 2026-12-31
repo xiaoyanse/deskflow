@@ -62,6 +62,7 @@ private Q_SLOTS:
   void settingsTurnedOff_refuseAgain();
   void floodOfOffersRefusedByPolicy_isReportedOnceASecond();
   void peerGivenName_isShownWithoutControlBytes();
+  void displayName_dropsLineParagraphAndFormatCharacters();
   void refusalReason_mapsTheNewAnswers();
   void transferStartAndEnd_areLoggedWithPeerAndReason();
 
@@ -496,6 +497,25 @@ void ServerFileTransferManagerTests::peerGivenName_isShownWithoutControlBytes()
   QVERIFY(QString::fromStdString(shown).toUtf8().size() <= 255);
   // the file offered keeps its own name
   QCOMPARE(world.portA->sink.at<FileOfferMsg>(0).fileName, std::string("demo.txt"));
+}
+
+void ServerFileTransferManagerTests::displayName_dropsLineParagraphAndFormatCharacters()
+{
+  using fileWords::displayName;
+
+  // the same characters the ask prompt replaces: line and paragraph
+  // separators, format characters and control characters
+  QCOMPARE(displayName(QStringLiteral("a\u2028b\u2029c\u202Ed\te")), QStringLiteral("abcde"));
+  QCOMPARE(displayName(QStringLiteral("\u2028\u2029\u200B\u2066")), QString());
+
+  // readable text stays, also outside the basic plane
+  QCOMPARE(displayName(QStringLiteral(" \u540D\u79F0\U0001F4C4.txt")), QStringLiteral(" \u540D\u79F0\U0001F4C4.txt"));
+
+  // the cut to the length limit is before a multi-byte character, not inside
+  // one, and separators no longer take room of it
+  const QString longName = QString(10, QChar(0x2028)) + QString(100, QChar(0x4E2D));
+  QCOMPARE(displayName(longName), QString(85, QChar(0x4E2D)));
+  QCOMPARE(displayName(longName).toUtf8().size(), 255);
 }
 
 void ServerFileTransferManagerTests::settingsTurnedOff_refuseAgain()

@@ -91,10 +91,20 @@ QString reason(proto::FileFailure failure, uint32_t detail)
 
 QString displayName(const QString &name)
 {
-  // one unit at a time: a character outside the basic plane is two units
+  // one unit at a time; a character outside the basic plane is two units,
+  // a surrogate pair, which is kept together: a half of it is not printable
   QString printable;
-  for (const QChar &unit : name) {
-    if (unit.isPrint()) {
+  for (qsizetype i = 0; i < name.size(); ++i) {
+    const QChar unit = name.at(i);
+    if (unit.isHighSurrogate() && i + 1 < name.size() && name.at(i + 1).isLowSurrogate()) {
+      printable += unit;
+      printable += name.at(i + 1);
+      ++i;
+      continue;
+    }
+    // a line or paragraph separator counts as printable, but breaks the line
+    const auto category = unit.category();
+    if (unit.isPrint() && category != QChar::Separator_Line && category != QChar::Separator_Paragraph) {
       printable += unit;
     }
   }

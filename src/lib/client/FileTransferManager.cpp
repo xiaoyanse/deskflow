@@ -28,20 +28,32 @@ constexpr uint64_t noBytes = 0;
 
 /**
  * @brief nameForReport is what the GUI is told of a file name the peer sent:
- * its printable characters only and no longer than a name of the wire, as the
- * peer is not trusted to send either.
+ * its printable characters only, without line and paragraph separators, and
+ * no longer than a name of the wire, as the peer is not trusted to send
+ * either.
  */
 QString nameForReport(const QString &name)
 {
   QString out;
   qsizetype bytes = 0;
-  for (const QChar &ch : name) {
-    const auto width = QString(ch).toUtf8().size();
-    if (!ch.isPrint() || bytes + width > filetransfer::MaxNameBytes) {
+  for (qsizetype i = 0; i < name.size(); ++i) {
+    const QChar ch = name.at(i);
+    // a character outside the basic plane is two units, a surrogate pair,
+    // which is kept together: a half of it is not printable
+    const bool isPair = ch.isHighSurrogate() && i + 1 < name.size() && name.at(i + 1).isLowSurrogate();
+    const QString character = name.mid(i, isPair ? 2 : 1);
+    const auto width = character.toUtf8().size();
+    // a line or paragraph separator counts as printable, but breaks the line
+    const auto category = ch.category();
+    const bool isSeparator = category == QChar::Separator_Line || category == QChar::Separator_Paragraph;
+    if ((!isPair && !ch.isPrint()) || isSeparator || bytes + width > filetransfer::MaxNameBytes) {
       continue;
     }
-    out += ch;
+    out += character;
     bytes += width;
+    if (isPair) {
+      ++i;
+    }
   }
   return out;
 }
