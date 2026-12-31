@@ -85,7 +85,7 @@ void drop(DropWindow &window, const QPoint &globalPos, const QString &path)
   QMimeData mime;
   mime.setUrls({QUrl::fromLocalFile(path)});
   const QPointF position(window.mapFromGlobal(globalPos));
-  QDragEnterEvent enter(position, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+  QDragEnterEvent enter(position.toPoint(), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
   QCoreApplication::sendEvent(window.windowHandle(), &enter);
   QDropEvent event(position, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
   QCoreApplication::sendEvent(window.windowHandle(), &event);
