@@ -14,6 +14,7 @@
 
 #include <QTest>
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -87,6 +88,54 @@ template <typename... Args> std::string toolMessage(const char *format, const Ar
 inline std::string infoMessage()
 {
   return toolMessage(kMsgDInfo, 0, 0, 1024, 768, 0, 512, 384);
+}
+
+/**
+ * The list of "alpha" and "beta" as it has been on the wire since 1.10, with
+ * the mask 5: FTLI, the count of two bytes, the mask, then each name with
+ * its length of four bytes. Written out byte by byte, not encoded, so that
+ * what a proxy writes is compared with what it wrote before any change.
+ */
+inline std::string plainListBytes()
+{
+  return std::string("FTLI\x00\x02\x05", 7) +
+         std::string(
+             "\x00\x00\x00\x05"
+             "alpha",
+             9
+         ) +
+         std::string(
+             "\x00\x00\x00\x04"
+             "beta",
+             8
+         );
+}
+
+//! One cell of FTLX: the index of its name (the count for the receiver
+//! itself), then its column and its row, each by eight.
+using WireCell = std::array<uint8_t, 3>;
+
+//! FTLX for \p names with \p cells and \p mask, byte by byte, as above.
+inline std::string
+listWithCellsBytes(uint8_t mask, const std::vector<WireCell> &cells, const std::vector<std::string> &names)
+{
+  std::string bytes = "FTLX";
+  bytes.push_back('\x00');
+  bytes.push_back(static_cast<char>(names.size()));
+  bytes.push_back(static_cast<char>(mask));
+  bytes.push_back('\x00');
+  bytes.push_back(static_cast<char>(cells.size()));
+  for (const auto &cell : cells) {
+    bytes.append(cell.begin(), cell.end());
+  }
+  for (const auto &name : names) {
+    const uint32_t length = static_cast<uint32_t>(name.size());
+    for (int shift = 24; shift >= 0; shift -= 8) {
+      bytes.push_back(static_cast<char>((length >> shift) & 0xff));
+    }
+    bytes += name;
+  }
+  return bytes;
 }
 
 //! One parsed message of any 1.10 code.

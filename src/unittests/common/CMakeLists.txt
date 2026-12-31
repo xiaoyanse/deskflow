@@ -49,3 +49,10 @@ create_test(
   SOURCE IpcPayloadTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/common"
 )
+
+create_test(
+  NAME FileTargetPlacesTests
+  DEPENDS common
+  SOURCE FileTargetPlacesTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/common"
+)

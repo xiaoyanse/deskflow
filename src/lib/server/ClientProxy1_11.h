@@ -35,4 +35,8 @@ protected:
   // ClientProxy overrides
   bool parseMessage(const uint8_t *code) override;
   void readOffer(FileOfferMsg &msg) override;
+  //! FTLX carries a list with cells; a list without any stays FTLI
+  bool isList(const uint8_t *code) override;
+  void writeList(const FileListMsg &msg) override;
+  void readList(const uint8_t *code, FileListMsg &msg) override;
 };

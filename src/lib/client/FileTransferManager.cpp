@@ -105,6 +105,7 @@ void FileTransferManager::unbind()
   // the requests of the ask flow end with the connection they came on
   dropAsks();
   m_connection.reset();
+  m_places.clear();
   m_ledger.clear();
   m_asking = false;
   // The server can no longer be a target.
@@ -192,9 +193,40 @@ void FileTransferManager::requestFileTargets()
   QStringList targets;
   if (m_settings.enabled && m_connection && !m_peerName.isEmpty()) {
     targets.append(m_peerName);
+    // only a server of 1.11 answers with the cells; an older one sends the
+    // list it always sent, which says nothing of places
+    if (m_peerKnowsAsk) {
+      m_connection->out().sendFileQuery(filetransfer::FileQueryMsg{});
+    }
   }
   if (m_reports.targets) {
-    m_reports.targets(targets);
+    m_reports.targets(targets, targets.isEmpty() ? QList<payload::FileTargetPlace>{} : m_places);
+  }
+}
+
+void FileTransferManager::fileList(const FileListMsg &msg)
+{
+  // what the server answered is good until it answers again, which is asked
+  // for whenever the targets are told
+  m_places.clear();
+  const size_t placed = (std::min)(msg.names.size(), msg.cells.size());
+  for (size_t i = 0; i < placed; ++i) {
+    if (msg.cells[i].located) {
+      const QString name = QString::fromStdString(msg.names[i]);
+      m_places.append({name, msg.cells[i].col, msg.cells[i].row, false});
+    }
+  }
+  // this computer has no name of its own here: the GUI knows the entry by
+  // isSelf and is not to show the name
+  if (msg.selfCell.located) {
+    m_places.append({payload::SelfPlaceName, msg.selfCell.col, msg.selfCell.row, true});
+  }
+  if (m_reports.targets) {
+    QStringList targets;
+    if (m_settings.enabled && !m_peerName.isEmpty()) {
+      targets.append(m_peerName);
+    }
+    m_reports.targets(targets, targets.isEmpty() ? QList<payload::FileTargetPlace>{} : m_places);
   }
 }
 
@@ -334,11 +366,6 @@ void FileTransferManager::fileCancel(const FileCancelMsg &msg)
 void FileTransferManager::fileQuery(const FileQueryMsg &)
 {
   LOG_DEBUG("file list request from the server ignored");
-}
-
-void FileTransferManager::fileList(const FileListMsg &)
-{
-  LOG_DEBUG("file list from the server ignored");
 }
 
 void FileTransferManager::switchPause(const SwitchPauseMsg &msg)

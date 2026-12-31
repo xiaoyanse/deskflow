@@ -11,6 +11,7 @@
 #include <QJsonValue>
 
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <type_traits>
 #include <utility>
@@ -30,6 +31,10 @@ const QString kAccept = QStringLiteral("accept");
 const QString kSeconds = QStringLiteral("seconds");
 const QString kTargets = QStringLiteral("targets");
 const QString kEdges = QStringLiteral("edges");
+const QString kPlaces = QStringLiteral("places");
+const QString kCol = QStringLiteral("col");
+const QString kRow = QStringLiteral("row");
+const QString kSelf = QStringLiteral("isSelf");
 const QString kName = QStringLiteral("name");
 const QString kSize = QStringLiteral("size");
 const QString kState = QStringLiteral("state");
@@ -124,6 +129,56 @@ bool readValue(const QJsonObject &object, const QString &key, qint64 &value)
   return readInteger(object, key, value);
 }
 
+/**
+ * @brief readOffset reads a column or row of a place: an integer that may be
+ * negative, as far from the primary as MaxPlaceOffset.
+ */
+bool readOffset(const QJsonObject &object, const QString &key, int &value)
+{
+  const auto json = object.value(key);
+  if (!json.isDouble()) {
+    return false;
+  }
+  const double number = json.toDouble();
+  if (!isInteger(number) || std::abs(number) > MaxPlaceOffset) {
+    return false;
+  }
+  value = static_cast<int>(number);
+  return true;
+}
+
+/**
+ * @brief readPlaces reads the places of a file target list; an empty list
+ * when the key is missing or any place is not valid.
+ */
+QList<FileTargetPlace> readPlaces(const QJsonValue &json)
+{
+  QList<FileTargetPlace> places;
+  if (!json.isArray()) {
+    return places;
+  }
+  QStringList names;
+  bool selfFound = false;
+  for (const auto &item : json.toArray()) {
+    FileTargetPlace place;
+    if (!item.isObject()) {
+      return {};
+    }
+    const auto object = item.toObject();
+    const auto self = object.value(kSelf);
+    if (!readValue(object, kName, place.name) || place.name.isEmpty() || !readOffset(object, kCol, place.col) ||
+        !readOffset(object, kRow, place.row) || (!self.isUndefined() && !self.isBool()) || names.contains(place.name) ||
+        (self.toBool() && selfFound)) {
+      return {};
+    }
+    place.isSelf = self.toBool();
+    selfFound = selfFound || place.isSelf;
+    names.append(place.name);
+    places.append(place);
+  }
+  return places;
+}
+
 bool readId(const QJsonObject &object, quint32 &value)
 {
   qint64 number = 0;
@@ -168,7 +223,15 @@ QJsonObject toJson(const SwitchPause &value)
 
 QJsonObject toJson(const FileTargets &value)
 {
-  return makeObject({{kTargets, QJsonArray::fromStringList(value.targets)}, {kEdges, value.edges}});
+  auto object = makeObject({{kTargets, QJsonArray::fromStringList(value.targets)}, {kEdges, value.edges}});
+  if (!value.places.isEmpty()) {
+    QJsonArray places;
+    for (const auto &place : value.places) {
+      places.append(makeObject({{kName, place.name}, {kCol, place.col}, {kRow, place.row}, {kSelf, place.isSelf}}));
+    }
+    object.insert(kPlaces, places);
+  }
+  return object;
 }
 
 QJsonObject toJson(const FileReceiveRequest &value)
@@ -267,6 +330,8 @@ template <> std::optional<FileTargets> fromJson<FileTargets>(const QJsonObject &
       return std::nullopt;
     }
   }
+  // places is optional: what is not a list of valid places reads as none
+  value.places = readPlaces(object.value(kPlaces));
   return value;
 }
 

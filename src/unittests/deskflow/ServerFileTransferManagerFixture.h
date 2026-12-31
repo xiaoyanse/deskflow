@@ -117,6 +117,11 @@ struct ManagerWorld
   std::map<QString, std::string> files;
   std::vector<double> pauses;
   std::vector<std::string> gui;
+  /// layout is what the manager is told of the layout: a computer that is
+  /// asked for and named here gets that place.
+  QList<payload::FileTargetPlace> layout;
+  /// guiPlaces is what came with every "targets" line of gui, in that order.
+  std::vector<QList<payload::FileTargetPlace>> guiPlaces;
   std::unique_ptr<server::ServerFileTransferManager> manager;
   std::vector<std::shared_ptr<TestFilePeerPort>> ports;
 

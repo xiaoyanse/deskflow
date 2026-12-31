@@ -27,7 +27,9 @@ namespace payload = ::deskflow::ipc;
 struct ManagerReports
 {
   std::function<void(const payload::FileTransferState &state)> transfer;
-  std::function<void(const QStringList &targets)> targets;
+  /// targets tells the targets, and where in the layout each computer named
+  /// in places is; places is empty while the layout is not known.
+  std::function<void(const QStringList &targets, const QList<payload::FileTargetPlace> &places)> targets;
   /// receiveRequest asks the user to take a file; receiveResolved ends
   /// such a request that ended without the user's answer.
   std::function<void(const payload::FileReceiveRequest &request)> receiveRequest;

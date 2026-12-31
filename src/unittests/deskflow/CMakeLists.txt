@@ -171,6 +171,15 @@ create_test(
 target_sources(ServerFileTransferAskTests PRIVATE ServerFileTransferManagerFixture.cpp)
 
 create_test(
+  NAME ServerFileTransferPlacesTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE ServerFileTransferPlacesTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+target_sources(ServerFileTransferPlacesTests PRIVATE ServerFileTransferManagerFixture.cpp)
+
+create_test(
   NAME FileAskGateTests
   DEPENDS app
   LIBS arch base io ${extra_libs}

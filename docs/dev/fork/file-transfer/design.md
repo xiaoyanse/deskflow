@@ -42,6 +42,7 @@ There is no raw-byte format and no 8-byte integer. Hard limit on a string: 1 MB
 | FTCL | either | id %4i, reason %1i | Cancel: 0 user, 1 error, 2 stalled, 3 peer gone. |
 | FTLQ | secondary to primary | none | Request target list. |
 | FTLI | primary to secondary | count %2i, edges %1i, then `count` times name %s | Targets: peers negotiated at 1.10 or later. Edges: bitmask of this computer's sides that have a neighbour. |
+| FTLX | primary to secondary | count %2i, edges %1i, cells %2i, then `cells` times (index %1i, column %1i, row %1i), then the names as FTLI has them | The list of FTLI with the place of each computer, in columns and rows from the primary. Peers negotiated at 1.11 only; a list with no place is FTLI. Column and row travel by 8 (0 to 16). The index is that of a name, or `count` for the computer that asked. |
 | FSWP | secondary to primary | lease %2i | Pause edge switching for this connection; 0 releases. |
 
 Rules:
@@ -184,6 +185,10 @@ while the transfer ran is still handled. The temp file is the only file during t
 - Other messages: GUI to core `fileSend`, `fileCancel`, `fileTargetsRequest`,
   `fileReceiveReply`, `switchPause` (seconds, 0 releases). Core to GUI
   `fileTransferState`, `fileTargets`, `fileReceiveRequest`, `switchPauseState`.
+- `fileTargets` may carry `places`, an array of `name`, `col`, `row` and `isSelf`:
+  where each computer is, in columns and rows from the primary, at most 8 apart.
+  The core leaves the key out while it knows no layout; the GUI reads a missing
+  key or an invalid entry as no places. The entry with `isSelf` is no target.
 - Encoding: `command=` + base64url without padding, so no `=` and no newline occur in
   the arguments (IpcServer.cpp:112, IpcClient.cpp:131).
 - IPC fixes required: the server drops a read without a newline (IpcServer.cpp:72-76);

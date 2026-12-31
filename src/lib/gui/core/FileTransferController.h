@@ -86,6 +86,10 @@ public:
   FileTransferStatus transferStatus(quint32 id) const;
   QList<quint32> transferIds() const;
   QStringList fileTargets() const;
+  /// fileTargetPlaces is where in the layout, in columns and rows from the
+  /// primary, the computers of the last list are; empty while the core told
+  /// none. The entry with isSelf is no target.
+  QList<deskflow::ipc::FileTargetPlace> fileTargetPlaces() const;
   int targetEdges() const;
   deskflow::ipc::FileReceiveRequest receiveRequest() const;
 
@@ -101,6 +105,9 @@ Q_SIGNALS:
       quint32 id, const QString &state, qint64 transferred, qint64 size, const QString &error, const QString &name
   );
   void fileTargetsReceived(const QStringList &targets, int edges);
+  /// fileTargetPlacesReceived follows fileTargetsReceived with the places
+  /// of the same list; empty when the core told none.
+  void fileTargetPlacesReceived(const QList<deskflow::ipc::FileTargetPlace> &places);
   /**
    * @brief fileReceiveRequested announces the request the user is asked about now; source is the
    *        sending computer, empty when the core does not name one. It is the last argument, so a

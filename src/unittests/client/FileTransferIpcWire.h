@@ -154,6 +154,7 @@ struct Wire
       } else if (command == payload::Commands::FileTargets) {
         if (const auto targets = payload::decodePayload<payload::FileTargets>(args)) {
           targetLists.push_back(targets->targets);
+          targetPlaces.push_back(targets->places);
         }
       } else if (command == payload::Commands::FileReceiveRequest) {
         if (const auto request = payload::decodePayload<payload::FileReceiveRequest>(args)) {
@@ -315,6 +316,7 @@ struct Wire
   std::unique_ptr<FileTransferCoreBinding> binding;
   std::vector<payload::FileTransferState> states;
   std::vector<QStringList> targetLists;
+  std::vector<QList<payload::FileTargetPlace>> targetPlaces;
   //! requests are the asks to take a file the GUI got; resolved is how each
   //! ended without its answer.
   std::vector<payload::FileReceiveRequest> requests;

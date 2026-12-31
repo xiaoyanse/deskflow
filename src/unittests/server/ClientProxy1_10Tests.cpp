@@ -166,6 +166,7 @@ private Q_SLOTS:
   void truncatedFileMessage_endsTheConnection();
   void keepAlivePin_isUnchangedFromThe19Proxy();
   void sends_matchTheEncoder();
+  void fileList_isWhatItWasFor110_whateverTheCells();
   void offerWithATarget_isSentInFourFields();
   void helloMinor_picksTheProxyAndRecordsThePeerVersion();
   void proxyBeforeHello_reportsAnUnknownPeerVersion();
@@ -418,6 +419,22 @@ void ClientProxy1_10Tests::offerWithATarget_isSentInFourFields()
       static_cast<FakeStream *>(harness.proxy->getStream())->takeWritten(),
       asBytes(message(FileOfferMsg{7, 2, 0x01020304u, "notes.txt"}))
   );
+}
+
+void ClientProxy1_10Tests::fileList_isWhatItWasFor110_whateverTheCells()
+{
+  Harness harness(true);
+  auto *stream = static_cast<FakeStream *>(harness.proxy->getStream());
+  stream->takeWritten();
+
+  // the bytes are written out here as they have been since 1.10
+  harness.proxy->sendFileList(FileListMsg{2, 0x05, {"alpha", "beta"}});
+  QCOMPARE(stream->takeWritten(), asBytes(plainListBytes()));
+
+  // cells are for a peer of 1.11: a peer of 1.10 is sent the list it always
+  // read, and none of what it would read past
+  harness.proxy->sendFileList(FileListMsg{2, 0x05, {"alpha", "beta"}, {{}, {1, -1, true}}, {0, 2, true}});
+  QCOMPARE(stream->takeWritten(), asBytes(plainListBytes()));
 }
 
 QTEST_MAIN(ClientProxy1_10Tests)

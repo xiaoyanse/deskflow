@@ -34,6 +34,8 @@ using deskflow::test::FakeEventQueue;
 using deskflow::test::FakeStream;
 using deskflow::test::RealServerFixture;
 using namespace deskflow::test;
+using deskflow::filetransfer::FileCell;
+using deskflow::filetransfer::kMsgFFileQuery;
 
 // The 1.4 and later constructors assert a non-null server but only store it.
 Server *const kServer = reinterpret_cast<Server *>(1);
@@ -89,6 +91,8 @@ private Q_SLOTS:
   void releaseInput_writesTheCodeAndTheMask();
   void localInputActivity_isConsumedToItsEnd();
   void fileOffer_carriesTheTargetBothWays();
+  void fileList_carriesTheCellsBothWays();
+  void fileList_withoutCells_staysTheListOf110();
   // [1.11-end]
   void helloMinor11_isAcceptedAndRecordsThePeerVersion();
   void helloMinor10_isAcceptedAsBefore();
@@ -239,6 +243,54 @@ void ClientProxy1_11Tests::fileOffer_carriesTheTargetBothWays()
   QCOMPARE(read.fileName, std::string("a.txt"));
   QCOMPARE(read.targetName, std::string("beta"));
   QCOMPARE(shapes, 1);
+}
+
+void ClientProxy1_11Tests::fileList_carriesTheCellsBothWays()
+{
+  RealServerFixture fixture;
+  FakeEventQueue &events = fixture.events();
+  auto *stream = new FakeStream(&events);
+  ClientProxy1_11 proxy("client", stream, &fixture.server(), &events);
+  stream->takeWritten();
+  feedMessage(*stream, asBytes(infoMessage()), events);
+  events.runRound();
+  stream->takeWritten();
+  RecordingMessages<ClientProxyFileMessages> received;
+  proxy.setFileMessages(&received);
+  proxy.setFileTransferEnabled(true);
+
+  // a cell for each name that is placed, and one for the peer itself, whose
+  // index is the count
+  const FileListMsg list{3, 0x05, {"s", "alpha", "beta"}, {{0, 0, true}, FileCell(), {-1, 1, true}}, {-2, 1, true}};
+  const std::vector<WireCell> cells{{0, 8, 8}, {2, 7, 9}, {3, 6, 9}};
+  const std::string bytes = listWithCellsBytes(0x05, cells, {"s", "alpha", "beta"});
+  proxy.sendFileList(list);
+  QCOMPARE(stream->takeWritten(), asBytes(bytes));
+
+  // what it reads is that list again; a query behind it tells that the
+  // stream is where the next message starts
+  feedMessage(*stream, asBytes(bytes + std::string(kMsgFFileQuery, 4)), events);
+  events.runRound();
+  QCOMPARE(received.received().size(), static_cast<size_t>(2));
+  QCOMPARE(received.kindOf(1), Kind::Query);
+  const FileListMsg &read = received.as<FileListMsg>(0);
+  QCOMPARE(read.count, static_cast<uint16_t>(3));
+  QCOMPARE(read.edgeMask, static_cast<uint8_t>(0x05));
+  QCOMPARE(read.cells, list.cells);
+  QCOMPARE(read.selfCell, list.selfCell);
+}
+
+void ClientProxy1_11Tests::fileList_withoutCells_staysTheListOf110()
+{
+  RealServerFixture fixture;
+  FakeEventQueue &events = fixture.events();
+  auto *stream = new FakeStream(&events);
+  ClientProxy1_11 proxy("client", stream, &fixture.server(), &events);
+  stream->takeWritten();
+
+  // nothing to place: the bytes are the ones a peer of 1.10 reads
+  proxy.sendFileList(FileListMsg{2, 0x05, {"alpha", "beta"}, {FileCell(), FileCell()}});
+  QCOMPARE(stream->takeWritten(), asBytes(plainListBytes()));
 }
 
 QTEST_MAIN(ClientProxy1_11Tests)

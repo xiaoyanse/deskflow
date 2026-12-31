@@ -215,6 +215,13 @@ public:
 
   //! Set the observer told of clients that join or leave; not owned
   void setPeerObserver(ServerPeerObserver *observer);
+
+  //! The layout the server runs by; null before one is set. Read-only, and
+  //! read on the event thread only.
+  const ServerConfig *getConfig() const
+  {
+    return m_config;
+  }
   size_t getMaximumClipboardSizeBytes() const;
 
   //@}
