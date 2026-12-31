@@ -61,6 +61,20 @@ create_test(
 )
 
 create_test(
+  NAME DropTargetLayoutTests
+  DEPENDS gui
+  SOURCE DropTargetLayoutTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+
+create_test(
+  NAME DropTargetMapTests
+  DEPENDS gui
+  SOURCE DropTargetMapTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+
+create_test(
   NAME DropWindowPlacementTests
   DEPENDS gui
   SOURCE DropWindowPlacementTests.cpp
