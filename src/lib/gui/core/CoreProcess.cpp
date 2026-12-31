@@ -157,6 +157,7 @@ void CoreProcess::connectCoreIpcClient()
   });
 
   m_fileTransferBridge->watchClient(m_coreIpcClient);
+  Q_EMIT coreIpcClientChanged(m_coreIpcClient);
 }
 
 void CoreProcess::onProcessReadyReadStandardOutput()

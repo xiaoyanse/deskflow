@@ -82,6 +82,8 @@ public:
     inline static const auto ReceiveDir = QStringLiteral("fileTransfer/receiveDir");
     // ask before saving an incoming file; off by default
     inline static const auto AskBeforeReceive = QStringLiteral("fileTransfer/askBeforeReceive");
+    // show a tray notification when a file from another computer lands here; on by default
+    inline static const auto NotifyOnReceive = QStringLiteral("fileTransfer/notifyOnReceive");
     // maximum size of a single transferred file in MiB
     inline static const auto MaxSizeMb = QStringLiteral("fileTransfer/maxSizeMb");
     // seconds of inactivity before the drop window hides itself
@@ -321,6 +323,7 @@ private:
     , FileTransfer::Enabled
     , FileTransfer::ReceiveDir
     , FileTransfer::AskBeforeReceive
+    , FileTransfer::NotifyOnReceive
     , FileTransfer::MaxSizeMb
     , FileTransfer::WindowAutoHideSeconds
     , Log::File
@@ -404,6 +407,7 @@ private:
     , Security::CheckPeers
     , Server::EnableClipboard
     , Server::Win32KeepForeground
+    , FileTransfer::NotifyOnReceive
   };
 
   // Settings saved in our State file

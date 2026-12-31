@@ -153,6 +153,7 @@ void SettingsDialog::initConnections() const
   connect(ui->lineCommandExit, &QLineEdit::textChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->groupFileTransfer, &QGroupBox::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->cbAskBeforeReceive, &QCheckBox::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
+  connect(ui->cbNotifyOnReceive, &QCheckBox::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->sbMaxSizeMb, &QSpinBox::valueChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->sbWindowAutoHideSeconds, &QSpinBox::valueChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->lineReceiveDir, &QLineEdit::textChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
@@ -271,6 +272,7 @@ void SettingsDialog::accept()
   Settings::setValue(Settings::FileTransfer::Enabled, ui->groupFileTransfer->isChecked());
   Settings::setValue(Settings::FileTransfer::ReceiveDir, ui->lineReceiveDir->text());
   Settings::setValue(Settings::FileTransfer::AskBeforeReceive, ui->cbAskBeforeReceive->isChecked());
+  Settings::setValue(Settings::FileTransfer::NotifyOnReceive, ui->cbNotifyOnReceive->isChecked());
   Settings::setValue(Settings::FileTransfer::MaxSizeMb, ui->sbMaxSizeMb->value());
   Settings::setValue(Settings::FileTransfer::WindowAutoHideSeconds, ui->sbWindowAutoHideSeconds->value());
 
@@ -305,6 +307,7 @@ void SettingsDialog::loadFromConfig()
   ui->groupFileTransfer->setChecked(Settings::value(Settings::FileTransfer::Enabled).toBool());
   ui->lineReceiveDir->setText(Settings::value(Settings::FileTransfer::ReceiveDir).toString());
   ui->cbAskBeforeReceive->setChecked(Settings::value(Settings::FileTransfer::AskBeforeReceive).toBool());
+  ui->cbNotifyOnReceive->setChecked(Settings::value(Settings::FileTransfer::NotifyOnReceive).toBool());
   ui->sbMaxSizeMb->setValue(Settings::value(Settings::FileTransfer::MaxSizeMb).toInt());
   ui->sbWindowAutoHideSeconds->setValue(Settings::value(Settings::FileTransfer::WindowAutoHideSeconds).toInt());
 
@@ -432,6 +435,7 @@ void SettingsDialog::updateControls()
   ui->lineReceiveDir->setEnabled(writable);
   ui->btnBrowseReceiveDir->setEnabled(writable);
   ui->cbAskBeforeReceive->setEnabled(writable);
+  ui->cbNotifyOnReceive->setEnabled(writable);
   ui->sbMaxSizeMb->setEnabled(writable);
   ui->sbWindowAutoHideSeconds->setEnabled(writable);
 
@@ -492,6 +496,7 @@ bool SettingsDialog::isModified() const
       (ui->groupFileTransfer->isChecked() != Settings::value(Settings::FileTransfer::Enabled).toBool()) ||
       (ui->lineReceiveDir->text() != Settings::value(Settings::FileTransfer::ReceiveDir).toString()) ||
       (ui->cbAskBeforeReceive->isChecked() != Settings::value(Settings::FileTransfer::AskBeforeReceive).toBool()) ||
+      (ui->cbNotifyOnReceive->isChecked() != Settings::value(Settings::FileTransfer::NotifyOnReceive).toBool()) ||
       (ui->sbMaxSizeMb->value() != Settings::value(Settings::FileTransfer::MaxSizeMb).toInt()) ||
       (ui->sbWindowAutoHideSeconds->value() !=
        Settings::value(Settings::FileTransfer::WindowAutoHideSeconds).toInt()) ||
@@ -537,6 +542,8 @@ bool SettingsDialog::isDefault() const
       (ui->lineReceiveDir->text() == Settings::defaultValue(Settings::FileTransfer::ReceiveDir).toString()) &&
       (ui->cbAskBeforeReceive->isChecked() ==
        Settings::defaultValue(Settings::FileTransfer::AskBeforeReceive).toBool()) &&
+      (ui->cbNotifyOnReceive->isChecked() ==
+       Settings::defaultValue(Settings::FileTransfer::NotifyOnReceive).toBool()) &&
       (ui->sbMaxSizeMb->value() == Settings::defaultValue(Settings::FileTransfer::MaxSizeMb).toInt()) &&
       (ui->sbWindowAutoHideSeconds->value() ==
        Settings::defaultValue(Settings::FileTransfer::WindowAutoHideSeconds).toInt()) &&

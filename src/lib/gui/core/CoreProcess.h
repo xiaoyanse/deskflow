@@ -93,6 +93,7 @@ public:
 
 Q_SIGNALS:
   void error(deskflow::gui::CoreProcess::Error error);
+  void coreIpcClientChanged(deskflow::gui::ipc::CoreIpcClient *client);
   void logLine(const QString &line);
   void connectionStateChanged(deskflow::core::ConnectionState state);
   void processStateChanged(deskflow::core::ProcessState state);

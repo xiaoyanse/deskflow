@@ -26,6 +26,13 @@ create_test(
 )
 
 create_test(
+  NAME FileTransferNotifierTests
+  DEPENDS gui
+  SOURCE FileTransferNotifierTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+
+create_test(
   NAME FileTransferSettingsBridgeTests
   DEPENDS gui
   SOURCE FileTransferSettingsBridgeTests.cpp

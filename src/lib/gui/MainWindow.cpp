@@ -28,6 +28,7 @@
 #include "gui/TlsUtility.h"
 #include "gui/core/CoreProcess.h"
 #include "gui/core/FileTransferController.h"
+#include "gui/core/FileTransferNotifier.h"
 #include "gui/ipc/DaemonIpcClient.h"
 #include "gui/widgets/DropWindow.h"
 #include "gui/widgets/LogDock.h"
@@ -145,6 +146,10 @@ MainWindow::MainWindow()
   setupControls();
   updateText();
   connectSlots();
+  createFileTransferController();
+  connect(&m_coreProcess, &CoreProcess::coreIpcClientChanged, this, [this](deskflow::gui::ipc::CoreIpcClient *) {
+    createFileTransferController();
+  });
   setupTrayIcon();
   updateComputerName();
   setHelpFilePath();
@@ -728,17 +733,35 @@ void MainWindow::showDropWindow()
     return;
   }
 
-  // a restart of the core creates a fresh client, so the window gets a fresh controller
+  // a restart of the core creates a fresh client, so the window follows the fresh controller
   if (!m_dropWindow || m_dropWindowClient != client) {
     if (m_dropWindow) {
       m_dropWindow->deleteLater();
     }
-    m_fileTransferController = new FileTransferController(client, this);
     m_dropWindow = new deskflow::gui::DropWindow(m_fileTransferController, deskflow::gui::kPauseRenewalMs, this);
     m_dropWindowClient = client;
   }
 
   m_dropWindow->showAtCursor();
+}
+
+void MainWindow::createFileTransferController()
+{
+  // a fresh client means a fresh core session, so the whole controller starts over and the
+  // notifier exists from the window's start, not from the first time the drop window opens
+  if (m_fileTransferController) {
+    m_fileTransferController->deleteLater();
+  }
+  m_fileTransferController = new FileTransferController(m_coreProcess.coreIpcClient(), this);
+
+  m_fileTransferNotifier = new FileTransferNotifier(m_fileTransferController, this);
+  m_fileTransferNotifier->setShowMessage([this](const QString &title, const QString &body) {
+    if (m_trayIcon && m_trayIcon->isVisible()) {
+      m_trayIcon->showMessage(title, body);
+    } else {
+      qDebug("not showing file transfer message, no tray icon");
+    }
+  });
 }
 
 void MainWindow::applyConfig()

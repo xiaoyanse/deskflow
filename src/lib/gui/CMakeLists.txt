@@ -44,6 +44,8 @@ add_library(${target} STATIC
   core/CoreProcess.h
   core/FileTransferController.cpp
   core/FileTransferController.h
+  core/FileTransferNotifier.cpp
+  core/FileTransferNotifier.h
   core/FileTransferSettingsBridge.cpp
   core/FileTransferSettingsBridge.h
   core/NetworkMonitor.cpp
