@@ -167,6 +167,12 @@ void FileReceiver::onChunk(const FileChunkMsg &msg, double now)
   m_receivedBytes += msg.data.size();
   emit(FileAckMsg{m_transferId, msg.chunkIndex});
   ++m_receivedChunks;
+  if (m_credit > 0) {
+    // The ceiling slides with every acknowledged chunk, so the stream moves
+    // past the first window; it never shrinks, so the chunks already in
+    // flight stay writable after a lowering of the credit (design 4).
+    m_ceiling = (std::max)(m_ceiling, m_receivedChunks + m_credit);
+  }
   if (now >= 0.0) {
     m_lastChunkTime = now;
   }

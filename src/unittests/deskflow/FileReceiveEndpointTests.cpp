@@ -216,16 +216,20 @@ void FileReceiveEndpointTests::credits_followThePeerAndTheDisk()
 {
   ReceiveFixture fixture;
   fixture.endpoint->onOffer(offerOf(Id, 5, "wide.bin"));
-  // The peer shuts the window and opens it one chunk wide: a second chunk is
-  // beyond it and gets no acknowledgement.
+  // The peer shuts the window and opens it one chunk wide: with the first
+  // chunk acknowledged the second is inside that window, but a jump past the
+  // arrived chunks gets no acknowledgement.
   fixture.endpoint->onWindowUpdate({Id, 0});
   fixture.endpoint->onWindowUpdate({Id, 1});
   fixture.endpoint->onChunk({Id, 0, "ab"});
   fixture.endpoint->onChunk({Id, 1, "cd"});
-  QCOMPARE(fixture.sink.codes(), std::string("FTAR FTAK"));
-  QCOMPARE(fixture.endpoint->receivedBytes(), static_cast<uint64_t>(2));
+  QCOMPARE(fixture.sink.codes(), std::string("FTAR FTAK FTAK"));
+  QCOMPARE(fixture.endpoint->receivedBytes(), static_cast<uint64_t>(4));
+  fixture.endpoint->onChunk({Id, 3, "!"});
+  QCOMPARE(fixture.sink.codes(), std::string("FTAR FTAK FTAK"));
 
-  // Raising the credit again reopens the window from what has arrived.
+  // Raising the credit again reopens the window from what has arrived; a
+  // chunk that repeats what already arrived stays unanswered.
   fixture.endpoint->onWindowUpdate({Id, DefaultCredit});
   fixture.endpoint->onChunk({Id, 1, "cd"});
   QCOMPARE(fixture.sink.codes(), std::string("FTAR FTAK FTAK"));

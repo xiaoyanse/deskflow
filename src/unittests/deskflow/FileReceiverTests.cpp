@@ -5,8 +5,11 @@
  */
 
 #include "deskflow/filetransfer/FileReceiver.h"
+#include "deskflow/filetransfer/FileSender.h"
 
 #include "FileReceiverTestFakes.h"
+
+#include "../shared/MemoryStream.h"
 
 #include "base/Log.h"
 
@@ -14,27 +17,143 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 using deskflow::filetransfer::AnswerAccept;
 using deskflow::filetransfer::AnswerBusy;
 using deskflow::filetransfer::AnswerNoSpace;
+using deskflow::filetransfer::decode;
+using deskflow::filetransfer::DefaultCredit;
 using deskflow::filetransfer::FileAcceptMsg;
 using deskflow::filetransfer::FileAckMsg;
 using deskflow::filetransfer::FileCancelMsg;
 using deskflow::filetransfer::FileDataEndMsg;
+using deskflow::filetransfer::FileOfferMsg;
 using deskflow::filetransfer::FileReceiver;
 using deskflow::filetransfer::FileResultMsg;
+using deskflow::filetransfer::FileSender;
 using deskflow::filetransfer::kMsgFFileAccept;
 using deskflow::filetransfer::kMsgFFileAck;
 using deskflow::filetransfer::kMsgFFileCancel;
 using deskflow::filetransfer::kMsgFFileChunk;
+using deskflow::filetransfer::kMsgFFileDataEnd;
+using deskflow::filetransfer::kMsgFFileOffer;
 using deskflow::filetransfer::kMsgFFileResult;
+using deskflow::filetransfer::kMsgFWindowUpdate;
+using deskflow::filetransfer::MaxChunkBytes;
 using deskflow::filetransfer::ReceiverState;
+using deskflow::filetransfer::SenderState;
 using deskflow::filetransfer::TransferResultCancelled;
 using deskflow::filetransfer::TransferResultDigest;
 using deskflow::filetransfer::TransferResultDisk;
 using deskflow::filetransfer::TransferResultOk;
 using deskflow::filetransfer::TransferResultPeerGone;
+using deskflow::filetransfer::WindowUpdateMsg;
+
+namespace {
+
+constexpr double PumpNowSeconds = 1.0;
+
+/** Outbox keeps the bytes one side wrote for the other. */
+using Outbox = std::vector<std::string>;
+
+/** routeToReceiver hands one message of the sender to the receiver. */
+void routeToReceiver(FileReceiver &receiver, const std::string &bytes)
+{
+  deskflow::test::MemoryStream stream;
+  stream.push(bytes);
+
+  char code[4];
+  stream.read(code, sizeof(code));
+  const std::string codeText(code, sizeof(code));
+
+  if (codeText == codeOf(kMsgFFileOffer)) {
+    FileOfferMsg msg;
+    decode(stream, msg);
+    receiver.onOffer(msg);
+  } else if (codeText == codeOf(kMsgFFileChunk)) {
+    deskflow::filetransfer::FileChunkMsg msg;
+    decode(stream, msg);
+    receiver.onChunk(msg);
+  } else if (codeText == codeOf(kMsgFFileDataEnd)) {
+    FileDataEndMsg msg;
+    decode(stream, msg);
+    receiver.onDataEnd(msg);
+  } else if (codeText == codeOf(kMsgFFileCancel)) {
+    FileCancelMsg msg;
+    decode(stream, msg);
+    receiver.onCancel(msg);
+  }
+}
+
+/** routeToSender hands one message of the receiver to the sender. */
+void routeToSender(FileSender &sender, const std::string &bytes)
+{
+  deskflow::test::MemoryStream stream;
+  stream.push(bytes);
+
+  char code[4];
+  stream.read(code, sizeof(code));
+  const std::string codeText(code, sizeof(code));
+
+  if (codeText == codeOf(kMsgFFileAccept)) {
+    FileAcceptMsg msg;
+    decode(stream, msg);
+    sender.onAccept(msg, PumpNowSeconds);
+  } else if (codeText == codeOf(kMsgFFileAck)) {
+    FileAckMsg msg;
+    decode(stream, msg);
+    sender.onAck(msg, PumpNowSeconds);
+  } else if (codeText == codeOf(kMsgFWindowUpdate)) {
+    WindowUpdateMsg msg;
+    decode(stream, msg);
+    sender.onWindowUpdate(msg, PumpNowSeconds);
+  } else if (codeText == codeOf(kMsgFFileResult)) {
+    FileResultMsg msg;
+    decode(stream, msg);
+    sender.onResult(msg);
+  }
+}
+
+/**
+ * @brief pumpPair carries the messages between the sender and the receiver in
+ * rounds until neither side has anything left to say. It stands in for the
+ * stream that joins the two ends of a transfer.
+ */
+void pumpPair(FileSender &sender, Outbox &toReceiver, FileReceiver &receiver, Outbox &toSender)
+{
+  for (int round = 0; round < 64; ++round) {
+    const Outbox fromSender = toReceiver;
+    toReceiver.clear();
+    for (const auto &bytes : fromSender) {
+      routeToReceiver(receiver, bytes);
+    }
+
+    const Outbox fromReceiver = toSender;
+    toSender.clear();
+    for (const auto &bytes : fromReceiver) {
+      routeToSender(sender, bytes);
+    }
+
+    if (toReceiver.empty() && toSender.empty()) {
+      return;
+    }
+  }
+}
+
+/** bodyOf builds a body of chunkCount chunks of the highest chunk size. */
+std::string bodyOf(uint32_t chunkCount)
+{
+  const size_t bytes = static_cast<size_t>(chunkCount) * MaxChunkBytes;
+  std::string body;
+  body.reserve(bytes);
+  for (size_t i = 0; i < bytes; ++i) {
+    body.push_back(static_cast<char>('a' + (i % 26)));
+  }
+  return body;
+}
+
+} // namespace
 
 #ifdef FT_HARNESS
 #define FT_TEST_LIST(F)                                                                                                \
@@ -54,7 +173,10 @@ using deskflow::filetransfer::TransferResultPeerGone;
   F(renameFailure_failsAsDisk)                                                                                         \
   F(peerCancel_discardsAndReports)                                                                                     \
   F(cancel_reasonPeerGone_reportsPeerGone)                                                                             \
-  F(lateAndForeignMessages_areIgnored)
+  F(lateAndForeignMessages_areIgnored)                                                                 \
+  F(pairedTransfer_sixteenChunks_lands)                                                                                \
+  F(pairedTransfer_seventeenChunks_lands)                                                                              \
+  F(pairedTransfer_twentyFourChunks_landsWithMatchingDigest)
 #endif
 
 class FileReceiverTests : public QObject
@@ -81,8 +203,13 @@ private Q_SLOTS:
   void peerCancel_discardsAndReports();
   void cancel_reasonPeerGone_reportsPeerGone();
   void lateAndForeignMessages_areIgnored();
+  void pairedTransfer_sixteenChunks_lands();
+  void pairedTransfer_seventeenChunks_lands();
+  void pairedTransfer_twentyFourChunks_landsWithMatchingDigest();
 
 private:
+  void runPairedTransfer(uint32_t chunkCount);
+
   // ProtocolUtil logs on every read and write and needs the log to exist.
   [[maybe_unused]] Log m_log;
 };
@@ -426,6 +553,66 @@ void FileReceiverTests::lateAndForeignMessages_areIgnored()
   QCOMPARE(storage.discards(), uint32_t(0));
   QCOMPARE(capture.count(), size_t(4));
   QCOMPARE(receiver.receivedChunks(), uint32_t(1));
+}
+
+void FileReceiverTests::runPairedTransfer(uint32_t chunkCount)
+{
+  const std::string body = bodyOf(chunkCount);
+
+  FakeSink storage;
+  Outbox toReceiver;
+  Outbox toSender;
+  FileReceiver receiver(sinkOf(storage), [&toSender](const std::string &bytes) { toSender.push_back(bytes); });
+
+  size_t offset = 0;
+  FileSender sender(
+      [&offset, &body](uint32_t maxBytes) {
+        deskflow::filetransfer::SourceResult part;
+        const size_t take = (std::min)(static_cast<size_t>(maxBytes), body.size() - offset);
+        part.data = body.substr(offset, take);
+        offset += take;
+        part.endOfData = offset == body.size();
+        return part;
+      },
+      [&toReceiver](const std::string &bytes) { toReceiver.push_back(bytes); });
+
+  QVERIFY(sender.offer(offerOf(TransferId, body.size()), 0.0));
+  pumpPair(sender, toReceiver, receiver, toSender);
+
+  // The file landed whole under the offered name and both sides are done.
+  QCOMPARE(stateOf(receiver), static_cast<int>(ReceiverState::Finished));
+  QCOMPARE(static_cast<int>(sender.state()), static_cast<int>(SenderState::Finished));
+  QCOMPARE(sender.resultStatus(), TransferResultOk);
+  QCOMPARE(receiver.finalName(), QString("notes.txt"));
+  QCOMPARE(storage.body(), body);
+  QCOMPARE(receiver.receivedChunks(), chunkCount);
+  QCOMPARE(sender.sentChunks(), chunkCount);
+  // A file that fits in the first window is sent whole before any ack; a
+  // larger one only completes because the acks open the window again. The
+  // acks that arrive after the end are not counted by the sender.
+  if (chunkCount > DefaultCredit) {
+    QVERIFY(sender.ackedChunks() > 0);
+  }
+  QCOMPARE(storage.discards(), uint32_t(0));
+  QCOMPARE(storage.renames(), uint32_t(1));
+}
+
+void FileReceiverTests::pairedTransfer_sixteenChunks_lands()
+{
+  // The window in force at the offer fits the file exactly.
+  runPairedTransfer(16);
+}
+
+void FileReceiverTests::pairedTransfer_seventeenChunks_lands()
+{
+  // One chunk past the first window: the ceiling has to slide.
+  runPairedTransfer(17);
+}
+
+void FileReceiverTests::pairedTransfer_twentyFourChunks_landsWithMatchingDigest()
+{
+  // The digest is checked by the receiver itself before it lands the file.
+  runPairedTransfer(24);
 }
 
 QTEST_MAIN(FileReceiverTests)
