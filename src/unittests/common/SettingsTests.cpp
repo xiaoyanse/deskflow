@@ -6,14 +6,25 @@
 
 #include "SettingsTests.h"
 
+#include "EnvGuard.h"
+
 #include <QFile>
 #include <QSignalSpy>
 
 void SettingsTests::initTestCase()
 {
+  delete m_isolationEnv;
+  m_isolationEnv = new IsolationEnvGuard;
+
   QFile oldSettings(m_settingsFile);
   if (oldSettings.exists())
     oldSettings.remove();
+}
+
+void SettingsTests::cleanupTestCase()
+{
+  delete m_isolationEnv;
+  m_isolationEnv = nullptr;
 }
 
 void SettingsTests::setSettingsFile()

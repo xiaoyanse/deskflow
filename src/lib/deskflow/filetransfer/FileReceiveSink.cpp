@@ -21,7 +21,7 @@ void sweepOrphanTempFiles(const QString &dir)
   // the temp names are made here alone, so only they are the remains of a
   // transfer; a landed file or one of another name is never touched
   const QFileInfoList orphans = QDir(dir).entryInfoList(
-      {QStringLiteral(".deskflow-transfer-*.part")}, QDir::Files, QDir::Name
+      {QStringLiteral(".deskflow-transfer-*.part")}, QDir::Files | QDir::Hidden, QDir::Name
   );
   for (const QFileInfo &orphan : orphans) {
     if (!QFile::remove(orphan.absoluteFilePath())) {

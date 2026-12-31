@@ -8,6 +8,9 @@
 
 #include <QTest>
 
+
+class IsolationEnvGuard;
+
 class SettingsTests : public QObject
 {
   Q_OBJECT
@@ -29,8 +32,12 @@ private Q_SLOTS:
   void checkCleanComputerName();
   void checkCleanComputerName_LongName();
   void checkClearState();
+  // Tests do not depend on the isolation variables being set outside the test process.
+  void cleanupTestCase();
 
 private:
+  IsolationEnvGuard *m_isolationEnv = nullptr;
+
   inline static const QString m_settingsPathTemp = QStringLiteral("tmp/test");
   inline static const QString m_settingsFile = QStringLiteral("%1/Deskflow.conf").arg(m_settingsPathTemp);
   inline static const QString m_stateFile = QStringLiteral("%1/Deskflow.state").arg(m_settingsPathTemp);

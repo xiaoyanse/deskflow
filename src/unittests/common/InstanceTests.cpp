@@ -15,33 +15,9 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include "EnvGuard.h"
+
 namespace {
-
-// Restores the variable to its previous state, so later tests see the real environment.
-class EnvGuard
-{
-public:
-  EnvGuard(const char *name, const QString &value) : m_name(name)
-  {
-    m_wasSet = qEnvironmentVariableIsSet(name);
-    m_oldValue = qgetenv(name);
-    qputenv(name, value.toUtf8());
-  }
-  ~EnvGuard()
-  {
-    if (m_wasSet)
-      qputenv(m_name, m_oldValue);
-    else
-      qunsetenv(m_name);
-  }
-  EnvGuard(const EnvGuard &) = delete;
-  EnvGuard &operator=(const EnvGuard &) = delete;
-
-private:
-  const char *m_name;
-  bool m_wasSet = false;
-  QByteArray m_oldValue;
-};
 
 QString sameSlash(const QString &path)
 {
@@ -54,6 +30,9 @@ class InstanceTests : public QObject
 {
   Q_OBJECT
 private Q_SLOTS:
+  // Tests do not depend on the isolation variables being set outside the test process.
+  void initTestCase();
+  void cleanupTestCase();
   // Pure name helpers; these run before the settings singleton is first used.
   void instanceName_data();
   void instanceName();
@@ -62,7 +41,21 @@ private Q_SLOTS:
   void filePathOverrides();
   // The settings singleton is created lazily, so the override must be set before first use.
   void settingsFromEnvironment();
+
+private:
+  IsolationEnvGuard *m_isolationEnv = nullptr;
 };
+
+void InstanceTests::initTestCase()
+{
+  m_isolationEnv = new IsolationEnvGuard;
+}
+
+void InstanceTests::cleanupTestCase()
+{
+  delete m_isolationEnv;
+  m_isolationEnv = nullptr;
+}
 
 void InstanceTests::instanceName_data()
 {
