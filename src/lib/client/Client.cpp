@@ -13,6 +13,7 @@
 #include "base/Log.h"
 #include "client/ServerProxy.h"
 #include "client/ServerProxy1_10.h"
+#include "client/ServerProxy1_11.h"
 #include "client/ServerProxy1_7.h"
 #include "client/ServerProxy1_8.h"
 #include "client/ServerProxy1_9.h"
@@ -276,6 +277,11 @@ void Client::setLocalMode(LocalMode mode)
   m_upstreamInput.handleModeChange(mode, backToWatch);
 }
 
+void Client::releaseInput(uint16_t buttonMask)
+{
+  m_computer->releaseInput(buttonMask);
+}
+
 void Client::setClipboard(ClipboardID id, const IClipboard *clipboard)
 {
   m_computer->setClipboard(id, clipboard);
@@ -521,6 +527,9 @@ bool Client::setupComputer(int16_t protocolMinor)
     break;
   case 10:
     m_server = new ServerProxy1_10(this, m_stream, m_events);
+    break;
+  case 11:
+    m_server = new ServerProxy1_11(this, m_stream, m_events);
     break;
   default:
     break;

@@ -1650,16 +1650,17 @@ void Server::onScreensaver(bool activated)
     m_xSaver = m_x;
     m_ySaver = m_y;
 
-    // jump to primary computer
-    if (m_active != m_primaryClient) {
-      switchComputer(m_primaryClient, 0, 0, true);
-    }
-
     // a secondary in control loses the session, and the end of the screen
-    // saver does not jump back to where it was
+    // saver does not jump back to where it was.  The session ends before the
+    // jump, so the release reaches the computer the cursor is on.
     if (m_bidirectionalControl && m_controller != nullptr && m_controller != m_primaryClient) {
       endControl(ControlEndReason::ScreenSaver);
       m_activeSaver = nullptr;
+    }
+
+    // jump to primary computer
+    if (m_active != m_primaryClient) {
+      switchComputer(m_primaryClient, 0, 0, true);
     }
     settleAfterRow();
   } else {
@@ -2465,7 +2466,8 @@ void Server::startControlFromEdge(
       Config::dirName(direction), getName(neighbour).c_str()
   );
   cancelEdgeWait(getName(source));
-  if (m_controller != nullptr && m_controller != source) {
+  const bool takesOver = m_controller != nullptr && m_controller != source;
+  if (takesOver) {
     endControl(ControlEndReason::Takeover);
   }
 
@@ -2476,6 +2478,12 @@ void Server::startControlFromEdge(
       LOG_WARN("can't leave the server computer for an edge hit");
       settlePrimary();
       return;
+    }
+    if (!takesOver) {
+      // no session ended that released the cursor computer: the operator of S
+      // takes over from the forward control, and the computer under the
+      // cursor lifts every mouse button for it, also when it stays the target
+      releaseOnCursorSecondary(kReleaseAllButtons);
     }
   } else {
     static_cast<ClientProxy1_9 *>(source)->sendLocalMode(LocalMode::Relay);
@@ -2539,8 +2547,10 @@ void Server::endControl(ControlEndReason reason)
   leaveMotionEdge(getName(motionController()));
 
   // what the server relayed as down is released where it went: on S by a
-  // call, as long as another computer drove it, on a secondary by the leave
-  // that takes the cursor away
+  // call, as long as another computer drove it; on a secondary by a release
+  // message, which reaches it whether or not the cursor leaves it.  While S
+  // controlled, the buttons down came from its own keyboard and mouse.
+  releaseOnCursorSecondary(m_controller == m_primaryClient ? kReleaseAllButtons : relayedButtonMask());
   if (m_active == m_primaryClient && m_controller != m_primaryClient) {
     m_primaryClient->releaseAllInput();
   }

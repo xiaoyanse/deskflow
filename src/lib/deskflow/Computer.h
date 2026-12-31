@@ -220,6 +220,14 @@ public:
   */
   void releaseAllInput();
 
+  //! Lift every key and the mouse buttons of \p buttonMask
+  /*!
+  Bit \c id of the mask lifts the mouse button with \c ButtonID == id; the
+  other mouse buttons stay as they are, so a drag of the local user is not
+  cut short.  Use when another computer stops controlling this one.
+  */
+  void releaseInput(uint32_t buttonMask);
+
   //! Keep injected keys across key state updates
   /*!
   While \c hold is set, a key state update does not drop the keys

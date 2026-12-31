@@ -98,9 +98,10 @@ public:
     FakePlatformComputer *primaryPlatform;
 
     /*!
-    The protocol minor version the peers negotiate, 9 or 10. At 10 the fixture
-    builds a ClientProxy1_10 for every peer and sets the version the proxy
-    reports, as the unknown proxy of a real connection does after the hello.
+    The protocol minor version the peers negotiate, 9, 10 or 11. At 10 the
+    fixture builds a ClientProxy1_10 for every peer, at 11 a ClientProxy1_11,
+    and sets the version the proxy reports, as the unknown proxy of a real
+    connection does after the hello.
     */
     int peerMinorVersion = 9;
   };

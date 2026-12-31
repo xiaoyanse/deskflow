@@ -1,0 +1,31 @@
+/*
+ * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-exception
+ */
+
+#pragma once
+
+#include "server/ClientProxy1_10.h"
+
+#include <cstdint>
+
+//! Proxy for client implementing protocol version 1.11
+/*!
+Adds the reverse-control messages of 1.11: the sender of kMsgCReleaseInput,
+which lifts the keys and mouse buttons the secondary holds for a controller,
+and kMsgULocalInputActivity, which reports local input made on the secondary.
+*/
+class ClientProxy1_11 : public ClientProxy1_10
+{
+public:
+  ClientProxy1_11(const std::string &name, deskflow::IStream *adoptedStream, Server *server, IEventQueue *events);
+  ~ClientProxy1_11() override = default;
+
+  //! Lift the keys and the mouse buttons of \p buttonMask on the client
+  void sendReleaseInput(uint16_t buttonMask);
+
+protected:
+  // ClientProxy overrides
+  bool parseMessage(const uint8_t *code) override;
+};

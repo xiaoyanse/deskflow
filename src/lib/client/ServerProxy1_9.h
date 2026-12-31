@@ -67,11 +67,12 @@ protected:
   */
   virtual void localModeReceived(LocalMode mode);
 
-private:
+  //! Whether the local mode lets an upstream message through
   bool canSend() const
   {
     return m_localMode != LocalMode::Off;
   }
 
+private:
   LocalMode m_localMode = LocalMode::Off;
 };

@@ -45,7 +45,7 @@ static const int16_t kProtocolMajorVersion = 1;
  * @note When incrementing the minor version, the Deskflow application version should also increment
  * @since Protocol version 1.0
  */
-static const int16_t kProtocolMinorVersion = 10;
+static const int16_t kProtocolMinorVersion = 11;
 
 /**
  * @brief Default TCP port for Deskflow connections
@@ -1168,7 +1168,8 @@ extern const char *const kMsgDLanguageSynchronisation;
 
 /**
  * @defgroup protocol_upstream Upstream Messages
- * @brief Reverse control messages (secondary to primary) and local mode control
+ * @brief Reverse control messages (secondary to primary), and the messages
+ * the primary sends to steer or release a secondary in reverse control
  * @{
  */
 
@@ -1308,6 +1309,46 @@ extern const char *const kMsgUMouseUp;
  * @since Protocol version 1.9
  */
 extern const char *const kMsgUMouseWheel;
+
+/**
+ * @brief Release the keys and mouse buttons down on a secondary computer
+ *
+ * **Message Code**: `"CREL"`
+ * **Direction**: Primary → Secondary
+ * **Format**: `"CREL%2i"`
+ * **Parameters**:
+ * - `$1`: Button mask (2 bytes) - Bit `id` is set for the mouse button with
+ *   `ButtonID == id` to release; `kReleaseAllButtons` releases every mouse
+ *   button
+ *
+ * Lifts every key, then the mouse buttons of the mask. The local mode and
+ * the cursor are left alone. Sent when the control of this secondary ends,
+ * also when the cursor stays on it.
+ *
+ * @since Protocol version 1.11
+ */
+extern const char *const kMsgCReleaseInput;
+
+/**
+ * @brief Mask of kMsgCReleaseInput that releases every mouse button
+ *
+ * @since Protocol version 1.11
+ */
+static const uint16_t kReleaseAllButtons = 0xffff;
+
+/**
+ * @brief The secondary computer made local input
+ *
+ * **Message Code**: `"UACT"`
+ * **Direction**: Secondary → Primary
+ * **Format**: `"UACT"`
+ *
+ * Sent when local keyboard or mouse input is made while the secondary is in
+ * Watch mode.
+ *
+ * @since Protocol version 1.11
+ */
+extern const char *const kMsgULocalInputActivity;
 
 /** @} */ // end of protocol_upstream group
 

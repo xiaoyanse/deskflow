@@ -1,0 +1,34 @@
+/*
+ * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-exception
+ */
+
+#pragma once
+
+#include "client/ServerProxy1_10.h"
+
+#include <cstdint>
+
+//! Proxy for server implementing protocol version 1.11
+/*!
+Adds the reverse-control messages of 1.11: the parser of kMsgCReleaseInput,
+which lifts the keys and the mouse buttons of a mask, and the sender of
+kMsgULocalInputActivity. The sender follows the send rule of 1.9: it writes
+nothing while the local mode is Off.
+*/
+class ServerProxy1_11 : public ServerProxy1_10
+{
+public:
+  ServerProxy1_11(Client *client, deskflow::IStream *stream, IEventQueue *events);
+  ~ServerProxy1_11() override = default;
+
+  //! Tell the server that local input was made on this computer
+  void sendLocalInputActivity();
+
+protected:
+  ConnectionResult parseMessage(const uint8_t *code) override;
+
+  //! Deliver the button mask carried by kMsgCReleaseInput
+  virtual void releaseInputReceived(uint16_t buttonMask);
+};
