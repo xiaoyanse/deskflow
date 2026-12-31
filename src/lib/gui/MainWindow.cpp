@@ -29,6 +29,7 @@
 #include "gui/core/CoreProcess.h"
 #include "gui/core/FileTransferController.h"
 #include "gui/core/FileTransferNotifier.h"
+#include "gui/dialogs/FileReceivePromptDialog.h"
 #include "gui/ipc/DaemonIpcClient.h"
 #include "gui/widgets/DropWindow.h"
 #include "gui/widgets/LogDock.h"
@@ -752,6 +753,11 @@ void MainWindow::createFileTransferController()
   if (m_fileTransferController) {
     m_fileTransferController->deleteLater();
   }
+  // the last core session ended, so nothing it asked about is pending any more
+  if (m_fileReceivePrompt) {
+    m_fileReceivePrompt->hide();
+    m_fileReceivePrompt->deleteLater();
+  }
   m_fileTransferController = new FileTransferController(m_coreProcess.coreIpcClient(), this);
 
   m_fileTransferNotifier = new FileTransferNotifier(m_fileTransferController, this);
@@ -762,6 +768,38 @@ void MainWindow::createFileTransferController()
       qDebug("not showing file transfer message, no tray icon");
     }
   });
+
+  connect(
+      m_fileTransferController, &FileTransferController::fileReceiveRequested, this, &MainWindow::showFileReceivePrompt
+  );
+  connect(
+      m_fileTransferController, &FileTransferController::fileReceiveResolved, this,
+      [this](quint32 id, const QString &reason) {
+        // a request that waited behind the prompt is not the one on screen
+        if (m_fileReceivePrompt && m_fileReceivePrompt->id() == id) {
+          m_fileReceivePrompt->resolve(reason);
+        }
+      }
+  );
+}
+
+void MainWindow::showFileReceivePrompt(quint32 id, const QString &name, qint64 size, const QString &source)
+{
+  // the controller announces the next request only once the last one is answered or ended,
+  // so a prompt still on screen is a closed one showing its reason
+  if (m_fileReceivePrompt) {
+    m_fileReceivePrompt->hide();
+    m_fileReceivePrompt->deleteLater();
+  }
+
+  // the prompt shows the source row only when the request names a source computer
+  auto *prompt = new deskflow::gui::FileReceivePromptDialog(id, source, name, size, this);
+  m_fileReceivePrompt = prompt;
+  connect(prompt, &deskflow::gui::FileReceivePromptDialog::answered, this, [this](quint32 id, bool accept) {
+    m_fileTransferController->replyFileReceive(id, accept);
+  });
+  connect(prompt, &deskflow::gui::FileReceivePromptDialog::closed, prompt, &QObject::deleteLater);
+  prompt->show();
 }
 
 void MainWindow::applyConfig()

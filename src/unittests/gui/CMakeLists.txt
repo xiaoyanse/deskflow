@@ -33,6 +33,20 @@ create_test(
 )
 
 create_test(
+  NAME FileReceivePromptTests
+  DEPENDS gui
+  SOURCE FileReceivePromptTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+
+create_test(
+  NAME FileReceivePromptQueueTests
+  DEPENDS gui
+  SOURCE FileReceivePromptQueueTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+
+create_test(
   NAME FileTransferSettingsBridgeTests
   DEPENDS gui
   SOURCE FileTransferSettingsBridgeTests.cpp

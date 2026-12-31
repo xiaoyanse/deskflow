@@ -74,6 +74,7 @@ QString encodedObject(const QJsonObject &object)
 const QString kExtra = QStringLiteral("extra");
 const QString kId = QStringLiteral("id");
 const QString kError = QStringLiteral("error");
+const QString kReason = QStringLiteral("reason");
 
 } // namespace
 
@@ -98,6 +99,9 @@ private Q_SLOTS:
   void fileTransferState_name_isOptional();
   void fileTransferState_statesAreSharedWords();
   void fileTransferState_reasonsAreSharedWords();
+  void fileReceiveResolved_reasonsAreSharedWords();
+  void fileReceiveResolved_unknownReason_isRejected();
+  void fileReceiveRequest_source_isOptional();
   void payload_invalidValues_areRejected();
   void payload_rejectsNonObjectJson();
 };
@@ -206,6 +210,7 @@ void IpcPayloadTests::payload_roundTrip_allTypes()
   QVERIFY(roundTrips(FileTargets{{QStringLiteral("a,b"), QStringLiteral("报告")}, 12}));
   QVERIFY(roundTrips(FileTargets{QStringList{}, 0}));
   QVERIFY(roundTrips(FileReceiveRequest{9, QStringLiteral("name (1).txt"), 4294967296LL}));
+  QVERIFY(roundTrips(FileReceiveResolved{9, ReceiveResolutionReasons::Accepted}));
   QVERIFY(roundTrips(FileTransferState{9, QStringLiteral("sending"), 8192, 4294967296LL, QString()}));
   QVERIFY(roundTrips(FileTransferState{9, TransferStates::Failed, 10, 20, QStringLiteral("disk"), QString()}));
   QVERIFY(
@@ -306,6 +311,62 @@ void IpcPayloadTests::fileTransferState_reasonsAreSharedWords()
   QVERIFY(decoded.has_value());
   QCOMPARE(decoded->state, TransferStates::Failed);
   QCOMPARE(decoded->error, QStringLiteral("peer-rejected (2)"));
+}
+
+void IpcPayloadTests::fileReceiveResolved_reasonsAreSharedWords()
+{
+  // The core ends a receive request with one of these words and the GUI closes
+  // the matching prompt; the word reaches the user as a sentence.
+  const QStringList reasons = {
+      QStringLiteral("accepted"), QStringLiteral("declined"), QStringLiteral("timeout"), QStringLiteral("cancelled")
+  };
+  QCOMPARE(ReceiveResolutionReasons::Accepted, reasons.at(0));
+  QCOMPARE(ReceiveResolutionReasons::Declined, reasons.at(1));
+  QCOMPARE(ReceiveResolutionReasons::TimedOut, reasons.at(2));
+  QCOMPARE(ReceiveResolutionReasons::Cancelled, reasons.at(3));
+
+  for (const auto &reason : reasons) {
+    QJsonObject object;
+    object.insert(kId, 12);
+    object.insert(kReason, reason);
+    const auto decoded = decodePayload<FileReceiveResolved>(encodedObject(object));
+    QVERIFY2(decoded.has_value(), qPrintable(reason));
+    QCOMPARE(decoded->id, 12u);
+    QCOMPARE(decoded->reason, reason);
+  }
+}
+
+void IpcPayloadTests::fileReceiveResolved_unknownReason_isRejected()
+{
+  const auto resolved = [this](const QJsonValue &id, const QJsonValue &reason) {
+    QJsonObject object;
+    object.insert(kId, id);
+    object.insert(kReason, reason);
+    return decodePayload<FileReceiveResolved>(encodedObject(object)).has_value();
+  };
+
+  QVERIFY(!resolved(12, QStringLiteral("maybe")));
+  QVERIFY(!resolved(12, QString())); // empty reason
+  QVERIFY(!resolved(12, 5)); // not a string
+  QVERIFY(!resolved(0, ReceiveResolutionReasons::Cancelled)); // 0 is not a request id
+  QVERIFY(!resolved(12, QJsonValue(QJsonValue::Undefined))); // reason left out
+}
+
+void IpcPayloadTests::fileReceiveRequest_source_isOptional()
+{
+  // the source is left out when the core does not send one, so an older core reads as before
+  const FileReceiveRequest bare{9, QStringLiteral("a.txt"), 12};
+  QVERIFY(roundTrips(bare));
+  QVERIFY(!toJson(bare).contains(QStringLiteral("source")));
+
+  const FileReceiveRequest withSource{9, QStringLiteral("a.txt"), 12, QStringLiteral("studio")};
+  QVERIFY(roundTrips(withSource));
+  QCOMPARE(decodePayload<FileReceiveRequest>(encodePayload(withSource))->source, QStringLiteral("studio"));
+
+  // a source that is present must be a string
+  auto object = toJson(withSource);
+  object.insert(QStringLiteral("source"), 5);
+  QVERIFY(!decodePayload<FileReceiveRequest>(encodedObject(object)).has_value());
 }
 
 void IpcPayloadTests::payload_invalidValues_areRejected()

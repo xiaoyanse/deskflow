@@ -36,6 +36,7 @@ struct Commands
   inline static const QString FileTransferState = QStringLiteral("fileTransferState");
   inline static const QString FileTargets = QStringLiteral("fileTargets");
   inline static const QString FileReceiveRequest = QStringLiteral("fileReceiveRequest");
+  inline static const QString FileReceiveResolved = QStringLiteral("fileReceiveResolved");
   inline static const QString SwitchPauseState = QStringLiteral("switchPauseState");
 };
 
@@ -105,12 +106,49 @@ struct FileTargets
 
 /**
  * @brief FileReceiveRequest asks the user to accept an incoming file, core to GUI.
+ *
+ * The source is the screen name of the computer that sends the file; it is
+ * optional and left out when empty, so a payload without it reads as before.
  */
 struct FileReceiveRequest
 {
   quint32 id{0};
   QString name;
   qint64 size{0};
+  QString source;
+};
+
+/**
+ * @brief ReceiveAskTimeoutSeconds is how long a receive request waits for the user.
+ *
+ * The core's pending-request state machine treats a request nobody answered
+ * when this time is over as declined; the GUI prompt counts down the same
+ * time. Both sides read this one constant.
+ */
+constexpr int ReceiveAskTimeoutSeconds = 20;
+
+/**
+ * @brief ReceiveResolutionReasons are the reasons of FileReceiveResolved.
+ *
+ * accepted and declined are the user's answers; timeout and cancelled mean the
+ * core ended the request without one, by its own deadline or because the sender
+ * withdrew the offer or went away.
+ */
+struct ReceiveResolutionReasons
+{
+  inline static const QString Accepted = QStringLiteral("accepted");
+  inline static const QString Declined = QStringLiteral("declined");
+  inline static const QString TimedOut = QStringLiteral("timeout");
+  inline static const QString Cancelled = QStringLiteral("cancelled");
+};
+
+/**
+ * @brief FileReceiveResolved ends a receive request, core to GUI; the GUI closes the prompt of the id.
+ */
+struct FileReceiveResolved
+{
+  quint32 id{0};
+  QString reason;
 };
 
 /**
@@ -190,6 +228,7 @@ QJsonObject toJson(const FileReceiveReply &value);
 QJsonObject toJson(const SwitchPause &value);
 QJsonObject toJson(const FileTargets &value);
 QJsonObject toJson(const FileReceiveRequest &value);
+QJsonObject toJson(const FileReceiveResolved &value);
 QJsonObject toJson(const FileTransferState &value);
 QJsonObject toJson(const SwitchPauseState &value);
 

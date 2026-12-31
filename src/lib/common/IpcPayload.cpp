@@ -37,6 +37,8 @@ const QString kTransferred = QStringLiteral("transferred");
 const QString kError = QStringLiteral("error");
 const QString kPaused = QStringLiteral("paused");
 const QString kSecondsLeft = QStringLiteral("secondsLeft");
+const QString kReason = QStringLiteral("reason");
+const QString kSource = QStringLiteral("source");
 
 bool isInteger(double value)
 {
@@ -171,9 +173,18 @@ QJsonObject toJson(const FileTargets &value)
 
 QJsonObject toJson(const FileReceiveRequest &value)
 {
-  return makeObject(
+  QJsonObject object = makeObject(
       {{kId, static_cast<double>(value.id)}, {kName, value.name}, {kSize, static_cast<double>(value.size)}}
   );
+  if (!value.source.isEmpty()) {
+    object.insert(kSource, value.source);
+  }
+  return object;
+}
+
+QJsonObject toJson(const FileReceiveResolved &value)
+{
+  return makeObject({{kId, static_cast<double>(value.id)}, {kReason, value.reason}});
 }
 
 QJsonObject toJson(const FileTransferState &value)
@@ -264,6 +275,29 @@ template <> std::optional<FileReceiveRequest> fromJson<FileReceiveRequest>(const
   FileReceiveRequest value;
   if (!readId(object, value.id) || !readValue(object, kName, value.name) || value.name.isEmpty() ||
       !readValue(object, kSize, value.size)) {
+    return std::nullopt;
+  }
+  const auto source = object.value(kSource);
+  if (!source.isString() && !source.isUndefined()) {
+    return std::nullopt;
+  }
+  value.source = source.toString();
+  return value;
+}
+
+template <> std::optional<FileReceiveResolved> fromJson<FileReceiveResolved>(const QJsonObject &object)
+{
+  FileReceiveResolved value;
+  if (!readId(object, value.id) || !readValue(object, kReason, value.reason)) {
+    return std::nullopt;
+  }
+  static const QStringList reasons = {
+      ReceiveResolutionReasons::Accepted,
+      ReceiveResolutionReasons::Declined,
+      ReceiveResolutionReasons::TimedOut,
+      ReceiveResolutionReasons::Cancelled
+  };
+  if (!reasons.contains(value.reason)) {
     return std::nullopt;
   }
   return value;

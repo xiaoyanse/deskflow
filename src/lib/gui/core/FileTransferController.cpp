@@ -61,10 +61,18 @@ void FileTransferController::cancelFile(quint32 id)
 
 void FileTransferController::replyFileReceive(quint32 id, bool accept)
 {
-  if (!m_client) {
-    return;
+  if (m_client) {
+    m_client->sendFileReceiveReply(id, accept);
   }
-  m_client->sendFileReceiveReply(id, accept);
+
+  // the answer ends the request for the GUI whether or not a core took it
+  const int position = findReceiveRequest(id);
+  if (position >= 0) {
+    m_receiveRequests.removeAt(position);
+  }
+  if (position == 0) {
+    showNextReceiveRequest();
+  }
 }
 
 void FileTransferController::requestFileTargets()
@@ -124,6 +132,15 @@ deskflow::ipc::FileReceiveRequest FileTransferController::receiveRequest() const
   return m_receiveRequest;
 }
 
+QList<quint32> FileTransferController::pendingReceiveRequestIds() const
+{
+  QList<quint32> ids;
+  for (const auto &request : m_receiveRequests) {
+    ids.append(request.id);
+  }
+  return ids;
+}
+
 bool FileTransferController::isSwitchPaused() const
 {
   return m_switchPauseState.paused;
@@ -147,13 +164,9 @@ void FileTransferController::onCommandReceived(const QString &command, const QSt
     m_targets = *targets;
     Q_EMIT fileTargetsReceived(targets->targets, targets->edges);
   } else if (command == payload::Commands::FileReceiveRequest) {
-    const auto request = payload::decodePayload<payload::FileReceiveRequest>(args);
-    if (!request) {
-      qWarning().noquote() << QStringLiteral("invalid file receive request: %1").arg(args);
-      return;
-    }
-    m_receiveRequest = *request;
-    Q_EMIT fileReceiveRequested(request->id, request->name, request->size);
+    onReceiveRequest(args);
+  } else if (command == payload::Commands::FileReceiveResolved) {
+    onReceiveResolved(args);
   } else if (command == payload::Commands::SwitchPauseState) {
     const auto pause = payload::decodePayload<payload::SwitchPauseState>(args);
     if (!pause) {
@@ -163,6 +176,68 @@ void FileTransferController::onCommandReceived(const QString &command, const QSt
     m_switchPauseState = *pause;
     Q_EMIT switchPauseUpdated(pause->paused, pause->secondsLeft);
   }
+}
+
+void FileTransferController::onReceiveRequest(const QString &args)
+{
+  const auto request = payload::decodePayload<payload::FileReceiveRequest>(args);
+  if (!request) {
+    qWarning().noquote() << QStringLiteral("invalid file receive request: %1").arg(args);
+    return;
+  }
+  m_receiveRequest = *request;
+
+  // the core repeats nothing, so the same id is the same request shown again
+  if (findReceiveRequest(request->id) >= 0) {
+    return;
+  }
+  m_receiveRequests.append(*request);
+  if (m_receiveRequests.size() == 1) {
+    showNextReceiveRequest();
+  }
+}
+
+void FileTransferController::onReceiveResolved(const QString &args)
+{
+  const auto resolved = payload::decodePayload<payload::FileReceiveResolved>(args);
+  if (!resolved) {
+    qWarning().noquote() << QStringLiteral("invalid file receive resolved: %1").arg(args);
+    return;
+  }
+
+  const int position = findReceiveRequest(resolved->id);
+  if (position == 0) {
+    m_receiveRequests.removeFirst();
+  } else if (position > 0) {
+    m_receiveRequests.removeAt(position);
+  }
+
+  Q_EMIT fileReceiveResolved(resolved->id, resolved->reason);
+  if (position == 0) {
+    showNextReceiveRequest();
+  }
+}
+
+int FileTransferController::findReceiveRequest(quint32 id) const
+{
+  for (int index = 0; index < m_receiveRequests.size(); index++) {
+    if (m_receiveRequests.at(index).id == id) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+/**
+ * @brief showNextReceiveRequest announces the first request in the line; the views see one at a time.
+ */
+void FileTransferController::showNextReceiveRequest()
+{
+  if (m_receiveRequests.isEmpty()) {
+    return;
+  }
+  const auto &request = m_receiveRequests.first();
+  Q_EMIT fileReceiveRequested(request.id, request.name, request.size, request.source);
 }
 
 void FileTransferController::onTransferState(const QString &args)

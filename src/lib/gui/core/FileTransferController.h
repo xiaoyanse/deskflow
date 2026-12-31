@@ -43,6 +43,11 @@ struct FileTransferStatus
  * The controller exists for the whole main window lifetime, so the client is
  * null until the core runs; the main window hands over a fresh controller when
  * the core restarts with a fresh client.
+ *
+ * Receive requests are handed out one at a time: the first of them is announced
+ * with fileReceiveRequested and the rest wait behind it. An answer, or an end
+ * the core reports with fileReceiveResolved, takes a request out of the line
+ * and the next one is announced. A fresh controller starts with an empty line.
  */
 class FileTransferController : public QObject
 {
@@ -54,6 +59,10 @@ public:
   // actions, encoded and sent to the core
   void sendFile(const QString &target, const QString &path);
   void cancelFile(quint32 id);
+
+  /**
+   * @brief replyFileReceive answers a receive request and ends it for the GUI, so the next one is announced.
+   */
   void replyFileReceive(quint32 id, bool accept);
   void requestFileTargets();
 
@@ -79,6 +88,11 @@ public:
   QStringList fileTargets() const;
   int targetEdges() const;
   deskflow::ipc::FileReceiveRequest receiveRequest() const;
+
+  /**
+   * @brief pendingReceiveRequestIds lists the receive requests waiting for the user, the shown one first.
+   */
+  QList<quint32> pendingReceiveRequestIds() const;
   bool isSwitchPaused() const;
   int switchPauseSecondsLeft() const;
 
@@ -87,7 +101,18 @@ Q_SIGNALS:
       quint32 id, const QString &state, qint64 transferred, qint64 size, const QString &error, const QString &name
   );
   void fileTargetsReceived(const QStringList &targets, int edges);
-  void fileReceiveRequested(quint32 id, const QString &name, qint64 size);
+  /**
+   * @brief fileReceiveRequested announces the request the user is asked about now; source is the
+   *        sending computer, empty when the core does not name one. It is the last argument, so a
+   *        listener that has no use for it connects as before.
+   */
+  void fileReceiveRequested(quint32 id, const QString &name, qint64 size, const QString &source);
+
+  /**
+   * @brief fileReceiveResolved tells that the core ended a receive request; reason is one of
+   *        ReceiveResolutionReasons. It is also reported for a request this controller does not hold.
+   */
+  void fileReceiveResolved(quint32 id, const QString &reason);
   void switchPauseUpdated(bool paused, int secondsLeft);
 
 private Q_SLOTS:
@@ -95,6 +120,10 @@ private Q_SLOTS:
 
 private:
   void onTransferState(const QString &args);
+  void onReceiveRequest(const QString &args);
+  void onReceiveResolved(const QString &args);
+  int findReceiveRequest(quint32 id) const;
+  void showNextReceiveRequest();
   void storeTransferState(const deskflow::ipc::FileTransferState &state);
 
 private:
@@ -103,6 +132,7 @@ private:
   QList<quint32> m_resultOrder;
   deskflow::ipc::FileTargets m_targets;
   deskflow::ipc::FileReceiveRequest m_receiveRequest;
+  QList<deskflow::ipc::FileReceiveRequest> m_receiveRequests;
   deskflow::ipc::SwitchPauseState m_switchPauseState;
 };
 
