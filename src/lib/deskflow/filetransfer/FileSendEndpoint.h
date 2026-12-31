@@ -129,6 +129,12 @@ public:
   /// none was sent yet; it survives the end of a transfer, so an owner that
   /// numbers offers of its own never repeats one of these.
   uint32_t lastWireId() const;
+  /**
+   * @brief noteWireId notes that the offer \p id went to the peer under the
+   * numbering of this end although this end did not make it, so that none of
+   * its own offers repeats it. Only while this end is idle.
+   */
+  void noteWireId(uint32_t id);
   uint64_t bytesAcked() const;
   //@}
 

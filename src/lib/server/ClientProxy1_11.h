@@ -15,6 +15,9 @@
 Adds the reverse-control messages of 1.11: the sender of kMsgCReleaseInput,
 which lifts the keys and mouse buttons the secondary holds for a controller,
 and kMsgULocalInputActivity, which reports local input made on the secondary.
+
+FTOF carries a fifth field here, the name of the screen the file is for: it
+is read into FileOfferMsg::targetName, and written from it.
 */
 class ClientProxy1_11 : public ClientProxy1_10
 {
@@ -25,7 +28,11 @@ public:
   //! Lift the keys and the mouse buttons of \p buttonMask on the client
   void sendReleaseInput(uint16_t buttonMask);
 
+  //! Offer a file, to the screen named by FileOfferMsg::targetName
+  void sendFileOffer(const FileOfferMsg &msg) override;
+
 protected:
   // ClientProxy overrides
   bool parseMessage(const uint8_t *code) override;
+  void readOffer(FileOfferMsg &msg) override;
 };

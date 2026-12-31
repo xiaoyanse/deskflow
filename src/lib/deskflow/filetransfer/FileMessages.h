@@ -51,6 +51,10 @@ extern const char *const kMsgFFileResult;
 /**
  * @brief FileOfferMsg offers a file to the peer; the size is split in two
  * words, high first, so the full 64 bit range is covered.
+ *
+ * targetName is the screen the file is for: empty for the peer itself. Only
+ * the proxies of 1.11 carry it on the wire; a 1.10 offer always leaves it
+ * empty, and the endpoints of a connection never look at it.
  */
 struct FileOfferMsg
 {
@@ -58,6 +62,7 @@ struct FileOfferMsg
   uint32_t sizeHigh = 0;
   uint32_t sizeLow = 0;
   std::string fileName;
+  std::string targetName;
 };
 
 /**

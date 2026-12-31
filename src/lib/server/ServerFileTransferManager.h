@@ -11,6 +11,7 @@
 #include "deskflow/filetransfer/FileSendEndpoint.h"
 #include "deskflow/filetransfer/FileSettings.h"
 #include "server/ClientProxy1_10.h"
+#include "server/ServerFileRelay.h"
 
 #include <QString>
 
@@ -130,6 +131,11 @@ constexpr double kPolicyRefusalReportSeconds = 1.0;
  *
  * The numbers reported to the GUI are the manager's own, one per transfer,
  * because wire numbers repeat on every connection and in both directions.
+ *
+ * An offer a peer makes for another peer is relayed to that peer by
+ * ServerFileRelay, message by message. Nothing of it is written here and the
+ * GUI of this computer is told nothing; it needs the feature to be on no
+ * more than a switch pause does.
  */
 class ServerFileTransferManager
 {
@@ -169,6 +175,12 @@ public:
   void applySettings(const proto::FileSettings &settings);
   /// isEnabled tells whether the feature is on.
   bool isEnabled() const;
+  /// relayedCount is how many transfers are being relayed through this
+  /// computer right now.
+  size_t relayedCount() const
+  {
+    return m_relay->size();
+  }
   /**
    * @brief sendFile offers the local file at \p path to the computer named
    * \p target. A request that cannot start is reported as failed and leaves
@@ -218,8 +230,21 @@ private:
   void reportRefused(const void *key, uint32_t wireId, uint8_t answer, const QString &name, bool asked);
   //@}
 
-  /// onPeerOffer answers an offer the peer sent.
+  /// onPeerOffer answers an offer the peer sent, or relays it when it is
+  /// for another peer.
   void onPeerOffer(const void *key, const proto::FileOfferMsg &msg);
+
+  /// @name transfers relayed through this computer
+  //@{
+  /// relayOffer answers the offer \p msg that \p source made for another
+  /// computer: it goes on to that computer, or is refused here.
+  void relayOffer(ServerFilePeer &source, const proto::FileOfferMsg &msg);
+  /// relayMessage hands a message of \p key to the relays.
+  /// @return false when no relayed transfer is its, so the endpoints take it.
+  bool relayMessage(const void *key, const RelayMessage &msg) const;
+  /// outlet is where the relays write to the peer \p key; null when it is gone.
+  proto::FileMessageSink *outlet(const void *key) const;
+  //@}
 
   /// peer is the peer of \p key, or null.
   ServerFilePeer *peer(const void *key) const;
@@ -263,6 +288,8 @@ private:
   /// key of the peer and whether it is a send, to the GUI number, the wire id
   /// and the size offered.
   std::map<std::pair<const void *, bool>, std::tuple<quint32, uint32_t, uint64_t>> m_current;
+  /// m_relay holds the transfers that go through this computer.
+  std::unique_ptr<ServerFileRelay> m_relay;
   quint32 m_nextId = 1;
   /// m_pause is who holds the switch pause: 0 nobody, 1 the GUI, 2 a peer.
   int m_pauseOwner = 0;

@@ -19,6 +19,7 @@
 #include "server/ClientProxyUnknown.h"
 
 #include "../shared/FileMessageWire.h"
+#include "deskflow/filetransfer/FileMessages.h"
 
 #include <QTest>
 
@@ -87,6 +88,7 @@ private Q_SLOTS:
   void helloMinor10_keepsThe1_10ProxyAndIsNotThe1_11Proxy();
   void releaseInput_writesTheCodeAndTheMask();
   void localInputActivity_isConsumedToItsEnd();
+  void fileOffer_carriesTheTargetBothWays();
   // [1.11-end]
   void helloMinor11_isAcceptedAndRecordsThePeerVersion();
   void helloMinor10_isAcceptedAsBefore();
@@ -198,6 +200,45 @@ void ClientProxy1_11Tests::helloMinor10_isAcceptedAsBefore()
   QVERIFY(dynamic_cast<ClientProxy1_10 *>(ready) != nullptr);
   QCOMPARE(dynamic_cast<ClientProxy1_0 *>(ready)->peerMinorVersion(), static_cast<int16_t>(10));
   delete ready;
+}
+
+void ClientProxy1_11Tests::fileOffer_carriesTheTargetBothWays()
+{
+  RealServerFixture fixture;
+  FakeEventQueue &events = fixture.events();
+  auto *stream = new FakeStream(&events);
+  ClientProxy1_11 proxy("client", stream, &fixture.server(), &events);
+  stream->takeWritten();
+  // the shape message completes the handshake; a shape message behind a file
+  // message tells that the stream is where the next message starts
+  feedMessage(*stream, asBytes(infoMessage()), events);
+  events.runRound();
+  stream->takeWritten();
+  int shapes = 0;
+  events.addHandler(EventTypes::ComputerShapeChanged, proxy.getEventTarget(), [&shapes](const auto &) { ++shapes; });
+  RecordingMessages<ClientProxyFileMessages> received;
+  proxy.setFileMessages(&received);
+  proxy.setFileTransferEnabled(true);
+
+  // what it sends is the five field format
+  using TargetedOffer = deskflow::filetransfer::FileTargetedOfferMsg;
+  proxy.sendFileOffer(FileOfferMsg{7, 2, 0x01020304u, "notes.txt", "gamma"});
+  WireStream expected;
+  deskflow::filetransfer::encode(expected, TargetedOffer{7, 2, 0x01020304u, "notes.txt", "gamma"});
+  QCOMPARE(static_cast<FakeStream *>(proxy.getStream())->takeWritten(), asBytes(expected.takeWritten()));
+
+  // and what it reads carries the target, with the stream left where the
+  // next message starts
+  WireStream incoming;
+  deskflow::filetransfer::encode(incoming, TargetedOffer{9, 0, 5, "a.txt", "beta"});
+  QVERIFY(feedMessage(*stream, asBytes(incoming.takeWritten() + infoMessage()), events) >= 1);
+  QCOMPARE(received.received().size(), static_cast<size_t>(1));
+  QCOMPARE(received.kindOf(0), Kind::Offer);
+  const FileOfferMsg &read = received.as<FileOfferMsg>(0);
+  QCOMPARE(read.transferId, 9u);
+  QCOMPARE(read.fileName, std::string("a.txt"));
+  QCOMPARE(read.targetName, std::string("beta"));
+  QCOMPARE(shapes, 1);
 }
 
 QTEST_MAIN(ClientProxy1_11Tests)

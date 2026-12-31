@@ -125,7 +125,7 @@ bool ServerProxy1_10::parseFileMessage(const uint8_t *code)
   try {
     if (memcmp(code, kMsgFFileOffer, 4) == 0) {
       FileOfferMsg msg;
-      deskflow::filetransfer::decode(*getStream(), msg);
+      readOffer(msg);
       deliverFile(m_fileMessages, &ServerProxyFileMessages::fileOffer, deliver, msg);
     } else if (memcmp(code, kMsgFFileAccept, 4) == 0) {
       FileAcceptMsg msg;
@@ -180,6 +180,11 @@ bool ServerProxy1_10::parseFileMessage(const uint8_t *code)
     LOG_WARN("bad file transfer message from the server dropped");
   }
   return true;
+}
+
+void ServerProxy1_10::readOffer(FileOfferMsg &msg)
+{
+  deskflow::filetransfer::decode(*getStream(), msg);
 }
 
 void ServerProxy1_10::switchPauseReceived(uint16_t leaseSeconds)
