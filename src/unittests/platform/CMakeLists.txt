@@ -17,13 +17,8 @@ elseif(APPLE)
     SOURCE OSXClipboardTests.cpp
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
   )
-  create_test(
-    NAME OSXKeyStateTests
-    DEPENDS platform
-    LIBS base arch
-    SOURCE OSXKeyStateTests.cpp
-    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
-  )
+  # OSXKeyStateTests injects native input, even with Qt offscreen.
+  # Keep its source, but do not build or register it as a test.
 elseif(UNIX)
   if(LIBEI_FOUND)
     create_test(

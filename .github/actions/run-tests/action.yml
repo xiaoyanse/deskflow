@@ -20,7 +20,22 @@ runs:
       env:
         QT_QPA_PLATFORM: offscreen
       run: |
-        ctest --test-dir  "build/src/unittests" --output-on-failure
+        test_dir="build/src/unittests"
+        test_args=()
+        if [[ "$RUNNER_OS" == "macOS" ]]; then
+          inventory=$(LC_ALL=C ctest --test-dir "$test_dir" -N) || exit 1
+          printf '%s\n' "$inventory"
+          if [[ "$inventory" == *OSXKeyStateTests* ]]; then
+            echo "Refusing to run native-input tests on macOS" >&2
+            exit 1
+          fi
+          if ! grep -Eq '^Total Tests: [1-9][0-9]*$' <<< "$inventory"; then
+            echo "Expected a non-empty macOS test inventory" >&2
+            exit 1
+          fi
+          test_args+=(--no-tests=error)
+        fi
+        ctest --test-dir "$test_dir" --output-on-failure "${test_args[@]}"
         result=$?
 
         if [ $result -ne 0 ]; then
