@@ -54,6 +54,14 @@ create_test(
 )
 
 create_test(
+  NAME FileTransferAskTests
+  DEPENDS client
+  LIBS arch base io mt net platform server app ${extra_libs}
+  SOURCE FileTransferAskTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/client"
+)
+
+create_test(
   NAME FileTransferIpcBridgeTests
   DEPENDS client
   LIBS arch base io mt net platform server app gui Qt6::Network ${extra_libs}

@@ -28,6 +28,10 @@ struct ManagerReports
 {
   std::function<void(const payload::FileTransferState &state)> transfer;
   std::function<void(const QStringList &targets)> targets;
+  /// receiveRequest asks the user to take a file; receiveResolved ends
+  /// such a request that ended without the user's answer.
+  std::function<void(const payload::FileReceiveRequest &request)> receiveRequest;
+  std::function<void(const payload::FileReceiveResolved &resolved)> receiveResolved;
 };
 
 enum class TransferWay : uint8_t
@@ -106,6 +110,13 @@ public:
 
   /// rename notes the final name of a sent transfer.
   void rename(quint32 guiId, const QString &name);
+
+  /// freshId is a number of the GUI that no transfer has, for a request
+  /// that is not a transfer.
+  quint32 freshId();
+  /// note tells the GUI that \p slot goes on and what it waits for, in
+  /// \p error, as a word the GUI shows next to the progress.
+  void note(const TransferSlot &slot, const QString &error);
 
   /// clear forgets every transfer.
   void clear();

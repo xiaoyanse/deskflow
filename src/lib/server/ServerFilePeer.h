@@ -79,7 +79,8 @@ public:
     return m_send.get();
   }
   /// isAskRefused tells whether the manager refused the offer \p wireId
-  /// because this computer asks first.
+  /// at the end of a request of the ask flow: the user said no, nobody
+  /// answered, or the offer was one too many.
   bool isAskRefused(uint32_t wireId) const
   {
     return m_askRefused == wireId;
@@ -89,10 +90,9 @@ public:
     m_askRefused = wireId;
   }
 
-  /// @name offers refused by policy
-  /// A peer that keeps offering while this computer refuses by policy gets
-  /// every offer answered, but the GUI is told at most once in
-  /// kPolicyRefusalReportSeconds: a report per offer would flood it and spend
+  /// @name offers refused because the feature is off
+  /// A peer that keeps offering while the feature is off gets every offer
+  /// answered, but the GUI is told at most once in kPolicyRefusalReportSeconds: a report per offer would flood it and spend
   /// its numbers for nothing.
   //@{
   /// notePolicyRefusal counts an offer refused at \p now and tells whether
@@ -110,6 +110,9 @@ public:
   void takeQuery() const;
   /// takePause applies a switch pause of \p leaseSeconds.
   void takePause(uint16_t leaseSeconds) const;
+  /// takeCancel hands over the cancel of the offer \p wireId.
+  /// @return true when an ask request of that offer ended by it.
+  bool takeCancel(uint32_t wireId) const;
   //@}
 
   /// relayMessage hands \p msg, which the proxy parsed on this connection,
@@ -129,6 +132,7 @@ private:
   void reportFinished(bool sending, uint32_t wireId, const QString &finalName) const;
   void reportCancelled(bool sending, uint32_t wireId) const;
   void reportFailed(bool sending, uint32_t wireId, proto::FileFailure failure, uint32_t detail) const;
+  void reportAsked(uint32_t wireId) const;
   void reportRefused(uint32_t wireId, uint8_t answer, const QString &name);
   //@}
 
@@ -185,6 +189,11 @@ inline void
 ServerFilePeer::reportFailed(bool sending, uint32_t wireId, proto::FileFailure failure, uint32_t detail) const
 {
   m_owner.reportFailed(m_key, sending, wireId, failure, detail);
+}
+
+inline void ServerFilePeer::reportAsked(uint32_t wireId) const
+{
+  m_owner.reportAsked(m_key, wireId);
 }
 
 inline void ServerFilePeer::reportRefused(uint32_t wireId, uint8_t answer, const QString &name)

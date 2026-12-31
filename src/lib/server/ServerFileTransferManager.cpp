@@ -43,7 +43,8 @@ QString lastElement(const QString &path)
 
 ServerFileTransferManager::ServerFileTransferManager(QString primaryName, ServerFileEnvironment environment)
     : m_primaryName(std::move(primaryName)),
-      m_env(std::move(environment))
+      m_env(std::move(environment)),
+      m_ask(m_env.clock, static_cast<double>(payload::ReceiveAskTimeoutSeconds))
 {
   m_lastTick = m_env.clock();
   m_relay = std::make_unique<ServerFileRelay>([this](const void *key) { return outlet(key); });
@@ -85,6 +86,7 @@ void ServerFileTransferManager::removePeer(const void *key)
   auto peer = std::move(it->second);
   m_peers.erase(it);
   m_order.erase(std::remove(m_order.begin(), m_order.end(), key), m_order.end());
+  dropAsksOf(key);
   if (m_pauseOwner == kPausePeer && m_pausePeer == key) {
     releaseSwitchPause();
   }
@@ -127,14 +129,14 @@ void ServerFileTransferManager::applySettings(const proto::FileSettings &setting
 
 void ServerFileTransferManager::sweepReceiveDirOnce()
 {
-  if (m_sweptReceiveDir || !m_settings.enabled) {
+  if (!m_settings.enabled) {
     return;
   }
   const auto dir = proto::resolveReceiveDir(m_settings.receiveDir);
-  if (!dir.has_value()) {
+  if (!dir.has_value() || m_sweptReceiveDirs.count(*dir) != 0) {
     return;
   }
-  m_sweptReceiveDir = true;
+  m_sweptReceiveDirs.insert(*dir);
   proto::sweepOrphanTempFiles(*dir);
 }
 
@@ -308,6 +310,7 @@ void ServerFileTransferManager::tick()
       item.send()->tick();
     }
   }
+  expireAsks();
   const auto now = m_env.clock();
   m_pauseLeft -= now - m_lastTick;
   m_lastTick = now;
@@ -339,10 +342,18 @@ void ServerFileTransferManager::onPeerOffer(const void *key, const proto::FileOf
     return;
   }
   if (m_settings.enabled && m_settings.askBeforeReceive) {
-    // refused here and never handed to the endpoint: a transfer must not
-    // land on this computer before its user said yes
-    found->setAskRefused(msg.transferId);
-    found->receive()->rejectOffer(msg, proto::AnswerDenied);
+    // held here and never handed to the endpoint: a transfer must not land
+    // on this computer before its user said yes
+    holdOffer(*found, msg);
+    return;
+  }
+  takeOffer(key, msg);
+}
+
+void ServerFileTransferManager::takeOffer(const void *key, const proto::FileOfferMsg &msg)
+{
+  auto *found = peer(key);
+  if (found == nullptr || found->receive() == nullptr) {
     return;
   }
   found->receive()->onOffer(msg);

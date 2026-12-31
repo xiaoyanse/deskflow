@@ -139,6 +139,16 @@ void TransferLedger::fileFresh(const QString &name, const QString &error)
   end(slot, payload::TransferStates::Failed, error);
 }
 
+void TransferLedger::note(const TransferSlot &slot, const QString &error)
+{
+  publish(slot, payload::TransferStates::Sending, slot.transferred, error, false);
+}
+
+quint32 TransferLedger::freshId()
+{
+  return m_nextGuiId++;
+}
+
 void TransferLedger::progress(const TransferSlot &slot, uint64_t transferred)
 {
   auto current = slot;

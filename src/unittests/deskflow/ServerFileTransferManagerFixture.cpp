@@ -8,6 +8,7 @@
 
 #include <QString>
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -54,6 +55,17 @@ server::ServerFileEnvironment ManagerWorld::environment()
   env.gui.pause = [this](const payload::SwitchPauseState &state) {
     gui.push_back(text("pause", state.paused ? 1 : 0, state.secondsLeft));
   };
+  env.gui.receiveRequest = [this](const payload::FileReceiveRequest &request) {
+    // the source is left out when empty, as the payload does
+    QString line = QStringLiteral("ask %1 %2 %3").arg(request.id).arg(request.name).arg(request.size);
+    if (!request.source.isEmpty()) {
+      line += QLatin1Char(' ') + request.source;
+    }
+    gui.push_back(line.toStdString());
+  };
+  env.gui.receiveResolved = [this](const payload::FileReceiveResolved &resolved) {
+    gui.push_back(QStringLiteral("resolved %1 %2").arg(resolved.id).arg(resolved.reason).toStdString());
+  };
   return env;
 }
 
@@ -96,6 +108,13 @@ TestFilePeerPort *ManagerWorld::connect(const void *key, const QString &name, in
   ports.push_back(kept);
   manager->addPeer(key, name, minor, std::make_unique<KeptPort>(kept));
   return kept.get();
+}
+
+size_t ManagerWorld::asks() const
+{
+  return static_cast<size_t>(std::count_if(gui.begin(), gui.end(), [](const std::string &line) {
+    return line.rfind("ask ", 0) == 0;
+  }));
 }
 
 void ManagerWorld::enable(int maxSizeMb, bool ask)

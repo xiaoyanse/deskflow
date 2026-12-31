@@ -81,6 +81,12 @@ public:
   {
     m_sendPause(seconds);
   }
+  /// out is where this end writes to the server, for a message that is no
+  /// transfer, such as the note that an offer is being asked about.
+  FileMessageSink &out()
+  {
+    return *m_out;
+  }
 
 private:
   // The outlet goes first, so it is the last to go: the endpoints refer to it.

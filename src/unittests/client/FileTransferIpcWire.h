@@ -155,10 +155,30 @@ struct Wire
         if (const auto targets = payload::decodePayload<payload::FileTargets>(args)) {
           targetLists.push_back(targets->targets);
         }
+      } else if (command == payload::Commands::FileReceiveRequest) {
+        if (const auto request = payload::decodePayload<payload::FileReceiveRequest>(args)) {
+          requests.push_back(*request);
+        }
+      } else if (command == payload::Commands::FileReceiveResolved) {
+        if (const auto resolved = payload::decodePayload<payload::FileReceiveResolved>(args)) {
+          this->resolved.push_back(*resolved);
+        }
       }
     });
     gui.connectToServer();
     return true;
+  }
+
+  //! askFirst pushes the settings of a computer that asks before it takes a
+  //! file, and gives the pipe time to carry them.
+  void askFirst()
+  {
+    gui.sendFileSettings(payload::FileSettings{true, QString(), true, kMaxSizeMbDefault});
+    // a few rounds of the pipe and the queue, for the settings to arrive
+    for (int round = 0; round < 5; round++) {
+      QTest::qWait(kRoundMs);
+      pump();
+    }
   }
 
   //! ready binds the proxy and puts it in the state it has after the hello.
@@ -295,6 +315,10 @@ struct Wire
   std::unique_ptr<FileTransferCoreBinding> binding;
   std::vector<payload::FileTransferState> states;
   std::vector<QStringList> targetLists;
+  //! requests are the asks to take a file the GUI got; resolved is how each
+  //! ended without its answer.
+  std::vector<payload::FileReceiveRequest> requests;
+  std::vector<payload::FileReceiveResolved> resolved;
 };
 
 } // namespace

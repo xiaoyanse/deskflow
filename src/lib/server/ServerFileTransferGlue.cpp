@@ -10,7 +10,6 @@
 #include "base/Event.h"
 #include "base/EventQueueTimer.h"
 #include "base/IEventQueue.h"
-#include "base/Log.h"
 #include "common/IpcPayload.h"
 #include "deskflow/filetransfer/FileMessageSink.h"
 #include "deskflow/ipc/CoreIpcServer.h"
@@ -206,11 +205,13 @@ void ServerFileTransferGlue::connectCommands(deskflow::core::ipc::CoreIpcServer 
           [post] { post([](ServerFileTransferGlue &glue) { glue.requestTargets(); }); }, direct
       )
   );
-  // asking first is not built yet: a reply has nothing to answer to
   m_connections.append(
       QObject::connect(
           &ipc, &CoreIpcServer::fileReceiveReplyRequested, this,
-          [](quint32, bool) { LOG_DEBUG("file receive reply ignored: asking first is not supported"); }, direct
+          [post](quint32 id, bool accept) {
+            post([id, accept](ServerFileTransferGlue &glue) { glue.replyFileReceive(id, accept); });
+          },
+          direct
       )
   );
   m_connections.append(
@@ -281,8 +282,7 @@ void ServerFileTransferGlue::requestTargets()
 
 void ServerFileTransferGlue::replyFileReceive(quint32 id, bool accept)
 {
-  // no offer is ever held back for an answer while there is no ask flow
-  LOG_DEBUG("file receive reply (id: %u, accept: %d) has no request to answer", id, accept ? 1 : 0);
+  m_manager->replyFileReceive(id, accept);
 }
 
 void ServerFileTransferGlue::setSwitchPause(int seconds)
