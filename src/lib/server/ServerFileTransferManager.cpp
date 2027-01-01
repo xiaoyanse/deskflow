@@ -53,7 +53,7 @@ ServerFileTransferManager::ServerFileTransferManager(QString primaryName, Server
 
   // the paste of the local user asks the secondary that owns the clipboard
   m_pasteWaiter = std::make_unique<paste::PasteWaiter>(
-      [this] { return nextPasteId(); },
+      [this](const std::string &connection) { return nextPasteId(connection); },
       [this](const std::string &connection, const paste::PasteRequestMsg &request) {
         sendPasteRequest(connection, request);
       }

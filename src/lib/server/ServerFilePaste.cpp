@@ -206,16 +206,22 @@ void ServerFileTransferManager::sendPasteRequest(const std::string &connection, 
   m_pasteConnection = connection;
 }
 
-uint32_t ServerFileTransferManager::nextPasteId()
+uint32_t ServerFileTransferManager::nextPasteId(const std::string &connection)
 {
-  // a xorshift: the numbers stay under kPrimaryFirstWireId, so a request of
-  // this computer never names the number of one of its own offers
-  uint32_t id = m_pasteIdState;
-  id ^= id << 13;
-  id ^= id >> 17;
-  id ^= id << 5;
-  m_pasteIdState = id;
-  return id & 0x7fff'ffffu ? id & 0x7fff'ffffu : 1u;
+  // the request numbers above everything answered on this connection and the
+  // last request of it: an offer of a number under those counts as answered
+  // already. the offers of this computer live at kPrimaryFirstWireId and
+  // above, so a request that would reach them leaves no number to ask with.
+  auto *found = peerNamed(QString::fromStdString(connection));
+  if (found == nullptr || found->receive() == nullptr) {
+    return 0;
+  }
+  const uint32_t next = (std::max)(found->receive()->lastOfferId(), found->lastPasteRequestId()) + 1;
+  if (next == 0 || next >= kPrimaryFirstWireId) {
+    return 0;
+  }
+  found->notePasteRequestId(next);
+  return next;
 }
 
 void ServerFileTransferManager::advancePasteClock()

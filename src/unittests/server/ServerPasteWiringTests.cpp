@@ -191,6 +191,11 @@ private Q_SLOTS:
   void offer_fromBelow12_asksAsAlways();
   void offer_whileOff_asksAsAlways();
   void pasteKey_theFirstTickAfterIt_doesNotEndThePaste();
+
+  // the numbers of the paste on the wire
+  void pasteKey_twiceOnOneConnection_theSecondOfferIsTaken();
+  void upload_afterAPasteOfItsConnection_isTaken();
+  void pasteKey_asksAboveEverythingAnsweredOnItsConnection();
 };
 
 void ServerPasteWiringTests::pasteKey_theFirstTickAfterIt_doesNotEndThePaste()
@@ -512,6 +517,80 @@ void ServerPasteWiringTests::offer_ofAnotherTransfer_asksAsAlways()
   QCOMPARE(w.secondary->sink.codes(), std::string("FTAR"));
   QCOMPARE(
       w.secondary->sink.at<deskflow::filetransfer::FileAcceptMsg>(0).result, deskflow::filetransfer::AnswerAsked);
+}
+
+void ServerPasteWiringTests::pasteKey_twiceOnOneConnection_theSecondOfferIsTaken()
+{
+  PasteWorld w;
+  QVERIFY(w.ok);
+  QVERIFY(w.copy("notes.txt"));
+  // the secondary owns the clipboard the user pastes from
+  w.owner = "secondary";
+  w.world.now = 50000.0;
+
+  // the first paste is asked and answered whole
+  w.pressPaste();
+  QCOMPARE(w.secondary->pasteRequests.size(), static_cast<size_t>(1));
+  const uint32_t first = w.secondary->pasteRequests[0].transferId;
+  deskflow::test::receiveAll(*w.secondary->router, first, "abc");
+  QVERIFY(!w.world.manager->isPasteWaiting());
+
+  // the second paste on the same connection asks above what was answered
+  w.pressPaste();
+  QCOMPARE(w.secondary->pasteRequests.size(), static_cast<size_t>(2));
+  const uint32_t second = w.secondary->pasteRequests[1].transferId;
+  QVERIFY(second > first);
+  // and its offer is taken: the batch is over, not left waiting for an answer
+  deskflow::test::receiveAll(*w.secondary->router, second, "abc");
+  QVERIFY(!w.world.manager->isPasteWaiting());
+}
+
+void ServerPasteWiringTests::upload_afterAPasteOfItsConnection_isTaken()
+{
+  PasteWorld w;
+  QVERIFY(w.ok);
+  QVERIFY(w.copy("notes.txt"));
+  w.owner = "secondary";
+  w.world.now = 50000.0;
+  // files are taken without a question, so an upload lands at once
+  w.world.enable(deskflow::filetransfer::kMaxSizeMbDefault, false);
+
+  w.pressPaste();
+  const uint32_t first = w.secondary->pasteRequests[0].transferId;
+  deskflow::test::receiveAll(*w.secondary->router, first, "abc");
+  QVERIFY(!w.world.manager->isPasteWaiting());
+
+  // the upload the secondary numbers above the paste it answered is taken:
+  // nothing of the paste silences it
+  w.secondary->router->fileOffer(deskflow::filetransfer::FileOfferMsg{first + 1, 0, 3, "other.txt"});
+  w.secondary->router->fileChunk(deskflow::filetransfer::FileChunkMsg{first + 1, 0, "abc"});
+  w.secondary->router->fileDataEnd(deskflow::test::endOf(first + 1, 1, "abc"));
+  QCOMPARE(w.world.landed.count("other.txt"), size_t{1});
+}
+
+void ServerPasteWiringTests::pasteKey_asksAboveEverythingAnsweredOnItsConnection()
+{
+  PasteWorld w;
+  QVERIFY(w.ok);
+  QVERIFY(w.copy("notes.txt"));
+  w.owner = "secondary";
+  w.world.now = 50000.0;
+  w.world.enable(deskflow::filetransfer::kMaxSizeMbDefault, false);
+
+  // a paste asked and answered, then an ordinary upload of the same connection
+  w.pressPaste();
+  const uint32_t first = w.secondary->pasteRequests[0].transferId;
+  deskflow::test::receiveAll(*w.secondary->router, first, "abc");
+  QVERIFY(!w.world.manager->isPasteWaiting());
+  w.secondary->router->fileOffer(deskflow::filetransfer::FileOfferMsg{first + 1, 0, 3, "other.txt"});
+  w.secondary->router->fileChunk(deskflow::filetransfer::FileChunkMsg{first + 1, 0, "abc"});
+  w.secondary->router->fileDataEnd(deskflow::test::endOf(first + 1, 1, "abc"));
+  QCOMPARE(w.world.landed.count("other.txt"), size_t{1});
+
+  // the next paste asks above the number answered last on this connection
+  w.pressPaste();
+  QCOMPARE(w.secondary->pasteRequests.size(), static_cast<size_t>(2));
+  QVERIFY(w.secondary->pasteRequests[1].transferId > first + 1);
 }
 
 QTEST_GUILESS_MAIN(ServerPasteWiringTests)

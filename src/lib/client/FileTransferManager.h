@@ -457,7 +457,8 @@ private:
   std::function<uint64_t()> m_pasteClock;
   //! m_pasteNowMs is what the waiter was told last; the clock never goes back
   uint64_t m_pasteNowMs = 0;
-  //! m_pasteNextId is the number after the last one a request went out with
+  //! m_pasteNextId is the number the last request went out with, or 0 before
+  //! one did; the next one asks above it and above everything answered here
   uint32_t m_pasteNextId = 0;
   //@}
 };
