@@ -14,7 +14,6 @@
 #include "client/ServerProxy1_10.h"
 #include "client/ServerProxy1_11.h"
 #include "common/Settings.h"
-#include "deskflow/clipboardpaste/PasteFeature.h"
 #include "deskflow/filetransfer/FileEventQueueSendEngine.h"
 #include "deskflow/ipc/CoreIpcServer.h"
 
@@ -48,9 +47,6 @@ FileTransferCoreBinding::FileTransferCoreBinding(IEventQueue &events, ManagerDep
     : m_events(events),
       m_manager(std::move(deps), guiReports())
 {
-  // The switch of the paste is what the settings hold until the GUI pushes
-  // them; a settings source that has none leaves it off.
-  clipboardpaste::setEnabled(Settings::value(Settings::FileTransfer::PasteEnabled).toBool());
   m_events.addHandler(EventTypes::CoreThreadCommand, this, [this](const Event &event) { onCommand(event); });
   m_timer = m_events.newTimer(kTickSeconds, this);
   m_events.addHandler(EventTypes::Timer, this, [this](const Event &event) { onTick(event); });

@@ -16,6 +16,7 @@
 
 #include "common/Settings.h"
 #include "deskflow/clipboardpaste/PasteFeature.h"
+#include "deskflow/filetransfer/FileSettings.h"
 #include "deskflow/clipboardpaste/PasteProtocol.h"
 
 #include <QFile>
@@ -92,15 +93,15 @@ void ClipboardPasteFeatureTests::cleanupTestCase()
 void ClipboardPasteFeatureTests::seed_readsThePasteSwitchFromTheSettings()
 {
   // a settings file without the switch seeds off, without an error
-  applySettingsSeed();
+  deskflow::filetransfer::applySettingsSeed();
   QVERIFY(!isEnabled());
 
   Settings::setValue(Settings::FileTransfer::PasteEnabled, true);
-  applySettingsSeed();
+  deskflow::filetransfer::applySettingsSeed();
   QVERIFY(isEnabled());
 
   Settings::setValue(Settings::FileTransfer::PasteEnabled, false);
-  applySettingsSeed();
+  deskflow::filetransfer::applySettingsSeed();
   QVERIFY(!isEnabled());
 }
 

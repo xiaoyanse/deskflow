@@ -30,6 +30,7 @@
 #include "server/Config.h"
 #include "server/PrimaryClient.h"
 #include "server/Server.h"
+#include "deskflow/filetransfer/FileSettings.h"
 #include "server/ServerFileTransferGlue.h"
 
 // must be before computer header includes
@@ -62,8 +63,8 @@ using namespace deskflow::server;
 ServerApp::ServerApp(IEventQueue *events, const QString &processName) : App(events, processName)
 {
   m_name = Settings::value(Settings::Core::ComputerName).toString().toStdString();
-  // seed the paste switch from the settings, the hello version depends on it
-  deskflow::clipboardpaste::applySettingsSeed();
+  // seed the file transfer settings, the hello version depends on the paste switch
+  deskflow::filetransfer::applySettingsSeed();
 }
 
 void ServerApp::parseArgs()

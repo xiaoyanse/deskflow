@@ -30,10 +30,17 @@ public:
 
   static CoreIpcServer &instance();
 
-  // Settings are all off until a handshaken client sends fileSettings.
+  // The settings in force: all off until a handshaken client sends fileSettings.
   const filetransfer::FileSettings &fileSettings() const
   {
     return m_fileSettings;
+  }
+
+  // Whether a handshaken client ever sent fileSettings. Until then the stored
+  // settings are the defaults, not what anyone chose: the startup seed stands.
+  bool hasFileSettings() const
+  {
+    return m_hasFileSettings;
   }
 
 Q_SIGNALS:
@@ -49,6 +56,7 @@ private:
   bool rejectBeforeHandshake(QLocalSocket *clientSocket, const QString &command);
 
   filetransfer::FileSettings m_fileSettings;
+  bool m_hasFileSettings{false};
 };
 
 } // namespace deskflow::core::ipc

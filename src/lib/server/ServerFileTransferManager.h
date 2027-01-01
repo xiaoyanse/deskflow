@@ -235,6 +235,12 @@ public:
   void applySettings(const proto::FileSettings &settings);
   /// isEnabled tells whether the feature is on.
   bool isEnabled() const;
+
+  /// settings is what the core holds: what the GUI pushed, or the startup seed.
+  const proto::FileSettings &settings() const
+  {
+    return m_settings;
+  }
   /// relayedCount is how many transfers are being relayed through this
   /// computer right now.
   size_t relayedCount() const

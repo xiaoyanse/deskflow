@@ -9,6 +9,9 @@
 #include "client/ServerProxy1_11.h"
 #include "client/ServerProxy1_9.h"
 #include "common/Settings.h"
+#include "deskflow/clipboardpaste/PasteFeature.h"
+#include "deskflow/filetransfer/FileSettings.h"
+#include "deskflow/clipboardpaste/PasteProtocol.h"
 #include "deskflow/Computer.h"
 #include "net/NetworkAddress.h"
 
@@ -38,12 +41,25 @@ namespace {
 
 namespace client = ::deskflow::client;
 namespace payload = ::deskflow::ipc;
+namespace paste = ::deskflow::clipboardpaste;
 using client::FileTransferCoreBinding;
 using deskflow::gui::ipc::CoreIpcClient;
 
 const std::string Body = "abcde";
 
 QString offeredTarget(const std::string &bytes);
+//! restoreFileTransferSettings puts the settings file and the startup seed back: all off.
+void restoreFileTransferSettings()
+{
+  Settings::setValue(Settings::FileTransfer::Enabled, false);
+  Settings::setValue(Settings::FileTransfer::ReceiveDir, QString());
+  Settings::setValue(Settings::FileTransfer::AskBeforeReceive, false);
+  Settings::setValue(Settings::FileTransfer::MaxSizeMb, kMaxSizeMbDefault);
+  Settings::setValue(Settings::FileTransfer::SendRateKb, qint64(0));
+  Settings::setValue(Settings::FileTransfer::PasteEnabled, false);
+  deskflow::filetransfer::applySettingsSeed();
+}
+
 
 /**
  * @brief offerTargetOf111 sends a file over a fresh connection to a server
@@ -129,6 +145,7 @@ private Q_SLOTS:
   void listWithCells_reachesTheGuiAsPlaces();
   void reconnect_releasesTheOldProxyAndBindsTheNewOne();
   void slotsRunningOnTheGuiThread_whileTheBridgeGoesOnAnotherThread_endQuietly();
+  void settingsNeverPushed_matchTheSettingsFile_andLaterPushesStillApply();
 
 private:
   // The settings of the run live in a scratch folder, so the client never reads
@@ -439,6 +456,55 @@ void FileTransferIpcBridgeTests::slotsRunningOnTheGuiThread_whileTheBridgeGoesOn
   }
 
   QVERIFY(wire.targetLists.size() > before);
+}
+
+void FileTransferIpcBridgeTests::settingsNeverPushed_matchTheSettingsFile_andLaterPushesStillApply()
+{
+  // Only the settings file says anything; nothing is applied through the API.
+  const QString receiveDir = m_scratch.filePath(QStringLiteral("recv"));
+  Settings::setValue(Settings::FileTransfer::Enabled, true);
+  Settings::setValue(Settings::FileTransfer::ReceiveDir, receiveDir);
+  Settings::setValue(Settings::FileTransfer::AskBeforeReceive, true);
+  Settings::setValue(Settings::FileTransfer::MaxSizeMb, 7);
+  Settings::setValue(Settings::FileTransfer::SendRateKb, 64);
+  Settings::setValue(Settings::FileTransfer::PasteEnabled, true);
+  deskflow::filetransfer::applySettingsSeed();
+  QCOMPARE(paste::advertisedMinor(), paste::kMinorVersion);
+
+  Wire wire;
+  QVERIFY(wire.open());
+  QTRY_VERIFY_WITH_TIMEOUT(wire.gui.isConnected(), kTimeoutMs);
+  wire.ready();
+
+  // Round after round: the handover of the IPC server and what the queue
+  // dispatches. No GUI pushed settings, so the seed is what the core holds.
+  for (int round = 0; round < 5; round++) {
+    QTest::qWait(kRoundMs);
+    wire.pump();
+  }
+  const auto settings = wire.binding->manager().settings();
+  const bool pasteOn = paste::isEnabled();
+  const auto minor = paste::advertisedMinor();
+  // The settings file and the seed are put back whatever holds.
+  restoreFileTransferSettings();
+  QVERIFY(settings.enabled);
+  QCOMPARE(settings.receiveDir, receiveDir);
+  QVERIFY(settings.askBeforeReceive);
+  QCOMPARE(settings.maxSizeMb, 7);
+  QCOMPARE(settings.sendRateKb, qint64(64));
+  QVERIFY(settings.pasteEnabled);
+  QVERIFY(pasteOn);
+  QCOMPARE(minor, paste::kMinorVersion);
+
+  // What the GUI pushes later wins, in both directions: off first, then on.
+  payload::FileSettings off;
+  off.maxSizeMb = kMaxSizeMbDefault;
+  wire.gui.sendFileSettings(off);
+  QVERIFY(wire.until([&] { return !wire.binding->manager().settings().enabled; }));
+  QVERIFY(!paste::isEnabled());
+  QVERIFY(wire.enable());
+  QVERIFY(wire.proxy->isFileTransferEnabled());
+  QCOMPARE(wire.binding->manager().settings().maxSizeMb, kMaxSizeMbDefault);
 }
 
 void FileTransferIpcBridgeTests::listWithCells_reachesTheGuiAsPlaces()

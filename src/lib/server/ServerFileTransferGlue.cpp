@@ -301,7 +301,8 @@ void ServerFileTransferGlue::connectCommands(deskflow::core::ipc::CoreIpcServer 
 
   // The settings the GUI pushed before anyone listened are kept by the IPC
   // server, on its own thread. That thread reads them out and hands them
-  // over; this thread never reads them.
+  // over; this thread never reads them. Until the GUI pushes any, the startup
+  // seed of the settings file is applied instead: through the same command.
   //
   // The keep-alive is held weakly here: this call waits on the thread of the
   // IPC server until its event loop runs, which can be after this object is
@@ -310,7 +311,8 @@ void ServerFileTransferGlue::connectCommands(deskflow::core::ipc::CoreIpcServer 
   QMetaObject::invokeMethod(
       &ipc,
       [events = &m_events, alive = std::weak_ptr<int>(m_alive), target = this, &ipc] {
-        postCommand(*events, alive, target, [settings = ipc.fileSettings()](ServerFileTransferGlue &glue) {
+        const proto::FileSettings settings = ipc.hasFileSettings() ? ipc.fileSettings() : proto::startupSettings();
+        postCommand(*events, alive, target, [settings](ServerFileTransferGlue &glue) {
           glue.applySettings(settings);
         });
       },
