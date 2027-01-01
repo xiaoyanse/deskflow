@@ -46,6 +46,14 @@ create_test(
 )
 
 create_test(
+  NAME CopiedFileListTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE CopiedFileListTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
   NAME ClipboardPasteFeatureTests
   DEPENDS app
   LIBS arch base io ${extra_libs}
@@ -315,6 +323,16 @@ if(BUILD_X11_SUPPORT)
     LIBS arch base ${extra_libs}
     SOURCE XkbLayoutParserTests.cpp
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+  )
+endif()
+
+if(BUILD_X11_SUPPORT AND UNIX AND NOT APPLE)
+  create_test(
+    NAME X11CopiedFilesTests
+    DEPENDS app
+    LIBS arch base io platform
+    SOURCE X11CopiedFilesTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/unittests/deskflow"
   )
 endif()
 
