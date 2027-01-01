@@ -23,6 +23,7 @@
 #include <QTest>
 
 #include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -313,10 +314,11 @@ class ClipboardPasteWiringTests : public QObject
     FakeCopiedFiles *files = nullptr;
   };
 
-  //! A paste receiver over the proxy of \p client, wired to its keys
+  //! A paste receiver over the proxy of \p client, wired to its keys; \p readRef
+  //! is how the paste reads the reference of the clipboard
   struct KeyRig
   {
-    explicit KeyRig(Harness &h, std::string *bytes)
+    explicit KeyRig(Harness &h, std::function<std::string()> readRef)
         : waiter(
               [] { return nextId++; },
               [&h](const std::string &, const PasteRequestMsg &msg) {
@@ -327,7 +329,7 @@ class ClipboardPasteWiringTests : public QObject
               }
           ),
           receiver(
-              waiter, [bytes] { return *bytes; }, [] { return std::string(deskflow::client::kPasteConnection); },
+              waiter, std::move(readRef), [] { return std::string(deskflow::client::kPasteConnection); },
               [this] { return localSource; }
           )
     {
@@ -392,6 +394,12 @@ private Q_SLOTS:
   void paste_switchedOffWhileReceiving_cancelsTheTransfer();
   void pasteKey_onTheSourceComputer_asksForNothing();
   void pasteKey_elsewhere_asksTheServer_andLeavesTheClipboardAlone();
+  // the receiver: a reference that arrived over the wire
+  void pasteKey_afterAReceivedReference_asksForTheServer();
+  void pasteKey_afterTheReferenceIsReplaced_asksForNothing();
+  void pasteKey_afterTheGrabDropsIt_orSwitchOff_asksForNothing();
+  void pasteKey_belowA12Connection_noReferenceArrives();
+  void disconnect_dropsTheReceivedReference();
   void request_fromTheServer_isParsedToItsEnd_whateverTheSwitch();
 
 private:
@@ -790,8 +798,7 @@ void ClipboardPasteWiringTests::pasteKey_onTheSourceComputer_asksForNothing()
   setEnabled(true);
   // the reference of the server is on the clipboard of this computer
   h.platform->m_owned.unmarshall(paste::marshalled("", paste::sampleBody()), 3);
-  std::string bytes = paste::sampleBody();
-  KeyRig keys(h, &bytes);
+  KeyRig keys(h, [bytes = paste::sampleBody()] { return bytes; });
   keys.localSource = true;
   h.client.keyDown(kPasteKeyV, KeyModifierControl, 0, "");
   h.client.keyUp(kPasteKeyV, KeyModifierControl, 0);
@@ -835,6 +842,77 @@ void ClipboardPasteWiringTests::pasteKey_elsewhere_asksTheServer_andLeavesTheCli
   h.client.keyDown(kPasteKeyV, KeyModifierControl, 0, "");
   h.client.keyUp(kPasteKeyV, KeyModifierControl, 0);
   QVERIFY(!holdsPasteMessage(paste::bytes(h.stream->takeWritten())));
+}
+
+void ClipboardPasteWiringTests::pasteKey_afterAReceivedReference_asksForTheServer()
+{
+  Harness h(12);
+  setEnabled(true);
+  // the host copies a file: the clipboard with its reference arrives here
+  QVERIFY(h.feed(paste::clipboardWire(kClipboardClipboard, paste::marshalled("hello", paste::sampleBody()))));
+  // the clipboard the client received holds the text and the reference alike
+  h.platform->m_lastSet.open(0);
+  QCOMPARE(h.platform->m_lastSet.get(IClipboard::Format::Text), std::string("hello"));
+  QVERIFY(h.platform->m_lastSet.has(IClipboard::Format::FileRef));
+  h.platform->m_lastSet.close();
+  // a paste here reads the reference back and asks the server for the file
+  KeyRig keys(h, [&h] { return h.client.localFileRef(kClipboardClipboard); });
+  h.client.keyDown(kPasteKeyV, KeyModifierControl, 0, "");
+  h.client.keyUp(kPasteKeyV, KeyModifierControl, 0);
+  QVERIFY(holdsPasteMessage(paste::bytes(h.stream->takeWritten())));
+}
+
+void ClipboardPasteWiringTests::pasteKey_afterTheReferenceIsReplaced_asksForNothing()
+{
+  Harness h(12);
+  setEnabled(true);
+  QVERIFY(h.feed(paste::clipboardWire(kClipboardClipboard, paste::marshalled("", paste::sampleBody()))));
+  // then the host copies plain text: the clipboard that arrives holds no
+  // reference, and nothing of the file is left to ask for
+  QVERIFY(h.feed(paste::clipboardWire(kClipboardClipboard, paste::marshalled("just text", ""))));
+  KeyRig keys(h, [&h] { return h.client.localFileRef(kClipboardClipboard); });
+  h.client.keyDown(kPasteKeyV, KeyModifierControl, 0, "");
+  h.client.keyUp(kPasteKeyV, KeyModifierControl, 0);
+  QVERIFY(!holdsPasteMessage(paste::bytes(h.stream->takeWritten())));
+}
+
+void ClipboardPasteWiringTests::pasteKey_afterTheGrabDropsIt_orSwitchOff_asksForNothing()
+{
+  Harness h(12);
+  setEnabled(true);
+  QVERIFY(h.feed(paste::clipboardWire(kClipboardClipboard, paste::marshalled("", paste::sampleBody()))));
+  // the grab of the clipboard ends what the wire had brought
+  QVERIFY(h.feed(deskflow::test::toolMessage(kMsgCClipboard, static_cast<uint32_t>(kClipboardClipboard), 0u)));
+  KeyRig keys(h, [&h] { return h.client.localFileRef(kClipboardClipboard); });
+  h.client.keyDown(kPasteKeyV, KeyModifierControl, 0, "");
+  h.client.keyUp(kPasteKeyV, KeyModifierControl, 0);
+  QVERIFY(!holdsPasteMessage(paste::bytes(h.stream->takeWritten())));
+
+  // a reference arrives again, but the switch is off: nothing is asked
+  QVERIFY(h.feed(paste::clipboardWire(kClipboardClipboard, paste::marshalled("", paste::sampleBody()))));
+  setEnabled(false);
+  h.client.keyDown(kPasteKeyV, KeyModifierControl, 0, "");
+  h.client.keyUp(kPasteKeyV, KeyModifierControl, 0);
+  QVERIFY(!holdsPasteMessage(paste::bytes(h.stream->takeWritten())));
+}
+
+void ClipboardPasteWiringTests::pasteKey_belowA12Connection_noReferenceArrives()
+{
+  // below 1.12 the arrival gate takes the reference off the clipboard
+  Harness h(11);
+  setEnabled(true);
+  QVERIFY(h.feed(paste::clipboardWire(kClipboardClipboard, paste::marshalled("hello", paste::sampleBody()))));
+  QVERIFY(h.client.localFileRef(kClipboardClipboard).empty());
+}
+
+void ClipboardPasteWiringTests::disconnect_dropsTheReceivedReference()
+{
+  Harness h(12);
+  setEnabled(true);
+  QVERIFY(h.feed(paste::clipboardWire(kClipboardClipboard, paste::marshalled("", paste::sampleBody()))));
+  QVERIFY(!h.client.localFileRef(kClipboardClipboard).empty());
+  h.client.handleDisconnected();
+  QVERIFY(h.client.localFileRef(kClipboardClipboard).empty());
 }
 
 void ClipboardPasteWiringTests::request_fromTheServer_isParsedToItsEnd_whateverTheSwitch()

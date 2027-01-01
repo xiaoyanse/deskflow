@@ -294,6 +294,7 @@ void Client::setClipboard(ClipboardID id, const IClipboard *clipboard)
   m_computer->setClipboard(id, clipboard);
   m_ownClipboard[id] = false;
   m_sentClipboard[id] = false;
+  noteReceivedFileRef(id, clipboard);
 }
 
 void Client::grabClipboard(ClipboardID id)
@@ -301,6 +302,24 @@ void Client::grabClipboard(ClipboardID id)
   m_computer->grabClipboard(id);
   m_ownClipboard[id] = false;
   m_sentClipboard[id] = false;
+  // the clipboard that carried the reference is gone
+  m_receivedFileRef[id].clear();
+}
+
+void Client::noteReceivedFileRef(ClipboardID id, const IClipboard *clipboard)
+{
+  if (clipboard == nullptr) {
+    return;
+  }
+  // the arrival gate has already taken the reference off below 1.12; a
+  // clipboard without one ends whatever was held before.  the clipboard
+  // arrives closed, so the read is bracketed like every other one.
+  const IClipboard::Time time = clipboard->getTime();
+  if (clipboard->open(time)) {
+    m_receivedFileRef[id] =
+        clipboard->has(IClipboard::Format::FileRef) ? clipboard->get(IClipboard::Format::FileRef) : std::string();
+    clipboard->close();
+  }
 }
 
 void Client::setClipboardDirty(ClipboardID, bool)
@@ -487,6 +506,11 @@ void Client::addFileRef(ClipboardID, Clipboard &clipboard)
 
 std::string Client::localFileRef(ClipboardID id) const
 {
+  // a reference from the wire is read back from the client's own hand: it
+  // never reaches the platform clipboard in a form it keeps
+  if (!m_receivedFileRef[id].empty()) {
+    return m_receivedFileRef[id];
+  }
   Clipboard clipboard;
   m_computer->getClipboard(id, &clipboard);
   if (clipboard.has(IClipboard::Format::FileRef)) {
@@ -663,6 +687,10 @@ void Client::cleanupComputer()
     m_upstreamInput.removeHandlers(getEventTarget());
     delete m_server;
     m_server = nullptr;
+    // references came over this connection; the next one brings its own
+    for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
+      m_receivedFileRef[id].clear();
+    }
   }
 }
 
@@ -771,6 +799,8 @@ void Client::handleClipboardGrabbed(const Event &event)
   m_ownClipboard[info->m_id] = true;
   m_sentClipboard[info->m_id] = false;
   m_timeClipboard[info->m_id] = 0;
+  // a copy made here replaces what the wire brought, reference included
+  m_receivedFileRef[info->m_id].clear();
 
   // if we're not the active computer then send the clipboard now,
   // otherwise we'll wait until we leave.
