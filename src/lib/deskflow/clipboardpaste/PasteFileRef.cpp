@@ -67,12 +67,34 @@ bool isBareFileName(const std::string &name)
   return QString::fromUtf8(utf8).toUtf8() == utf8;
 }
 
+TokenWords tokenWords(const std::array<uint8_t, kTokenBytes> &token)
+{
+  TokenWords words{};
+  for (size_t w = 0; w < words.size(); ++w) {
+    const uint32_t high = static_cast<uint32_t>(token[4 * w]) << 24 | static_cast<uint32_t>(token[4 * w + 1]) << 16;
+    words[w] = high | static_cast<uint32_t>(token[4 * w + 2]) << 8 | static_cast<uint32_t>(token[4 * w + 3]);
+  }
+  return words;
+}
+
+std::array<uint8_t, kTokenBytes> tokenFromWords(const TokenWords &words)
+{
+  std::array<uint8_t, kTokenBytes> token{};
+  for (size_t w = 0; w < words.size(); ++w) {
+    for (size_t b = 0; b < sizeof(uint32_t); ++b) {
+      token[4 * w + b] = static_cast<uint8_t>(words[w] >> (24 - 8 * b));
+    }
+  }
+  return token;
+}
+
 std::string encodeFileRef(const FileRef &ref)
 {
   if (ref.entries.empty() || ref.entries.size() > MaxFileRefCount) {
     return "";
   }
-  if (!std::all_of(ref.entries.begin(), ref.entries.end(), [](const FileRefEntry &e) { return isBareFileName(e.name); })) {
+  if (!std::all_of(ref.entries.begin(), ref.entries.end(),
+                   [](const FileRefEntry &e) { return isBareFileName(e.name); })) {
     return "";
   }
 

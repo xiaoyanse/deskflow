@@ -13,6 +13,7 @@
 #include "../deskflow/FileMessageTestFakes.h"
 #include "../deskflow/FileSessionTestFakes.h"
 
+#include <QDir>
 #include <QStringList>
 
 #include <cstdint>
@@ -44,7 +45,8 @@ inline FileSettings enabledSettings()
 {
   FileSettings settings;
   settings.enabled = true;
-  settings.receiveDir = QStringLiteral("D:/downloads");
+  // absolute on every platform: QDir::tempPath() follows the private TMP of the run
+  settings.receiveDir = QDir::tempPath() + "/downloads";
   return settings;
 }
 
