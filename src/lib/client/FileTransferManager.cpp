@@ -108,6 +108,7 @@ void FileTransferManager::unbind()
   // gate closes for good, as the proxy is about to go away.
   m_connection->setMessages(nullptr);
   m_connection->setEnabled(false);
+  m_pasteProxy = nullptr;
   // abort tells the GUI about a transfer that ran, and sends nothing.
   m_connection->receive().abort();
   m_connection->send().abort();
@@ -277,6 +278,14 @@ void FileTransferManager::sendFile(const QString &path, const QString &target)
     );
   } else if (m_ledger.hasReservation()) {
     m_ledger.fileUnstarted(failureReason(FileFailure::Disk, 0));
+  }
+}
+
+void FileTransferManager::pasteRequest(const clipboardpaste::PasteRequestMsg &msg)
+{
+  // the proxy writes nothing while the feature is off here
+  if (m_pasteProxy != nullptr) {
+    m_pasteProxy->sendPasteRequest(msg);
   }
 }
 

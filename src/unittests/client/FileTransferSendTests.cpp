@@ -6,10 +6,17 @@
 
 #include "FileTransferManagerFixture.h"
 
+#include "../shared/FileMessageWire.h"
 #include "../shared/LogCapture.h"
+#include "ClientTestFakes.h"
+#include "arch/Arch.h"
 #include "base/Log.h"
-
+#include "client/Client.h"
+#include "client/ServerProxy1_12.h"
+#include "deskflow/Computer.h"
+#include "deskflow/clipboardpaste/PasteFeature.h"
 #include "deskflow/filetransfer/FileNames.h"
+#include "net/NetworkAddress.h"
 
 #include <QTest>
 
@@ -20,6 +27,7 @@ namespace deskflow::test {
 
 namespace {
 
+using client::FileTransferManager;
 using client::failureReason;
 using filetransfer::AnswerAccept;
 using filetransfer::AnswerDenied;
@@ -50,14 +58,128 @@ private Q_SLOTS:
   void receivedFile_andSentFile_doNotShareAnId();
   void refusalReason_mapsTheNewAnswers();
   void transferStartAndEnd_areLoggedWithPeerAndReason();
+  void pasteRequest_goesOutThroughAProxyOf112();
+  void pasteRequest_isNotSentThroughAnOlderProxy();
+  void pasteRequest_withoutSuchAProxy_isNotSent();
 
 private:
-  // One per test program: the code under test logs through it.
+  // One per test program: the platform layer, and the log the code under test uses.
+  [[maybe_unused]] Arch m_arch;
   [[maybe_unused]] Log m_log;
 };
 
 void FileTransferSendTests::initTestCase()
 {
+  m_arch.init();
+  // the one platform helper of the process, as the tests of the proxies have it
+  static TestAppUtil appUtil;
+  (void)appUtil;
+}
+
+namespace {
+
+using deskflow::test::FakeEventQueue;
+using deskflow::test::FakePlatform;
+using deskflow::test::FakeStream;
+using deskflow::test::StubSocketFactory;
+using deskflow::test::TestAppUtil;
+namespace paste = ::deskflow::clipboardpaste;
+
+//! A paste request as the waiter of this computer would make it.
+const paste::PasteRequestMsg Request{77, 2, {{1, 2, 3, 4}}};
+
+//! What \p stream holds, as text.
+std::string written(FakeStream &stream)
+{
+  return stream.takeWritten().toStdString();
+}
+
+/**
+ * @brief ProxyRig is a real proxy of the server, of \p Proxy, over a stream
+ * the test reads, with what the proxy takes from its client. The client was
+ * never connected: no message is parsed, the proxy only writes.
+ */
+template <typename Proxy> struct ProxyRig
+{
+  ProxyRig()
+      : platform(new FakePlatform(&events)),
+        computer(platform, &events),
+        factory(new StubSocketFactory()),
+        client(&events, "stub", NetworkAddress(), factory, &computer),
+        proxy(&client, &stream, &events)
+{
+    // do nothing
+  }
+
+  FakeEventQueue events;
+  FakeStream stream;
+  FakePlatform *platform;
+  Computer computer;
+  StubSocketFactory *factory;
+  Client client;
+  Proxy proxy;
+};
+
+//! The request as it is written for a server of 1.12.
+std::string requestOnTheWire()
+{
+  return std::string(paste::kMsgFPasteRequest, 4) +
+         deskflow::test::toolMessage("%4i%4i%4i%4i%4i%4i", 77u, 2u, 1u, 2u, 3u, 4u);
+}
+
+} // namespace
+
+void FileTransferSendTests::pasteRequest_goesOutThroughAProxyOf112()
+{
+  ProxyRig<ServerProxy1_12> wire;
+  ManagerRig rig;
+  const bool wasEnabled = paste::isEnabled();
+  rig.manager.bind(wire.proxy);
+  QVERIFY2(rig.manager.isBound(), "bound");
+  QVERIFY2(written(wire.stream).empty(), "nothing written by the bind");
+
+  // the request is the proxy's to write, so it follows the switch of the feature
+  paste::setEnabled(true);
+  QVERIFY2(paste::isEnabled(), "feature switched on");
+  rig.manager.pasteRequest(Request);
+  QVERIFY2(true, "request handed over");
+  QCOMPARE(written(wire.stream), requestOnTheWire());
+
+  // nothing else is told: not the GUI
+  QVERIFY(rig.states.empty());
+  paste::setEnabled(wasEnabled);
+}
+
+void FileTransferSendTests::pasteRequest_isNotSentThroughAnOlderProxy()
+{
+  ProxyRig<ServerProxy1_10> wire;
+  ManagerRig rig;
+  const bool wasEnabled = paste::isEnabled();
+  paste::setEnabled(true);
+  rig.manager.bind(wire.proxy);
+  QVERIFY(rig.manager.isBound());
+  QVERIFY(written(wire.stream).empty());
+
+  // a server before 1.12 reads no such message: it is told nothing
+  rig.manager.pasteRequest(Request);
+  QVERIFY(written(wire.stream).empty());
+  paste::setEnabled(wasEnabled);
+}
+
+void FileTransferSendTests::pasteRequest_withoutSuchAProxy_isNotSent()
+{
+  ManagerRig rig;
+  const bool wasEnabled = paste::isEnabled();
+  paste::setEnabled(true);
+  // unbound: nothing to write to
+  rig.manager.pasteRequest(Request);
+
+  // the proxy of the tests is not one of 1.12
+  rig.connect();
+  rig.manager.pasteRequest(Request);
+  QCOMPARE(rig.proxy.codes(), std::string(""));
+  QVERIFY(rig.states.empty());
+  paste::setEnabled(wasEnabled);
 }
 
 void FileTransferSendTests::send_offersStreamsAndReportsFinishedWithTheNameOfThePeer()

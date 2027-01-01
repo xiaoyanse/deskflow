@@ -99,6 +99,20 @@ public:
    * @return false when the request was refused.
    */
   bool sendFile(const QString &fileName, uint64_t size, ReadCallback source);
+  /**
+   * @brief sendFileAs offers a file of \p size bytes under \p transferId, the
+   * number the caller made, and streams it from \p source once the peer
+   * accepts. It is for an offer that answers a request of the peer, which
+   * knows that number already. What sendFile refuses is refused here too, the
+   * largest file included; but a refusal is reported to nobody, as the caller
+   * answers the request itself: \p refusal tells why, and is empty once the
+   * offer went out. The number 0 is refused. Later offers of this end start
+   * after the highest number that went out, so none of them repeats it.
+   * @return false when the request was refused.
+   */
+  bool sendFileAs(
+      uint32_t transferId, const QString &fileName, uint64_t size, ReadCallback source,
+      std::optional<FileFailure> &refusal);
   /// setOfferTarget names the computer every offer of this end is made for
   /// after: empty, the default, is the peer itself. The name is put on the
   /// offer when it leaves this end, as the engine knows nothing of it; only
@@ -171,6 +185,16 @@ private:
   SendEngineEvents engineEvents(uint32_t transferId);
   /// isCurrent tells whether an id is that of the running transfer.
   bool isCurrent(uint32_t transferId) const;
+  /// refusalFor tells why a request of \p size bytes cannot start, or nothing.
+  std::optional<FileFailure> refusalFor(uint64_t size) const;
+  /// startTransfer offers \p size bytes of \p fileName under \p transferId and
+  /// hands \p source to the engine; the checks are made before it. Nothing is
+  /// reported here: \p refusal is Disk when no engine could be made, and empty
+  /// once the offer went out.
+  /// @return false when nothing was offered.
+  bool startTransfer(
+      uint32_t transferId, const QString &fileName, uint64_t size, ReadCallback source,
+      std::optional<FileFailure> &refusal);
 
   FileMessageSink &m_out;
   std::string m_offerTarget;

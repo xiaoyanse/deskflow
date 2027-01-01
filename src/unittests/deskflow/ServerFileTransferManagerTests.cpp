@@ -58,6 +58,7 @@ private Q_SLOTS:
   void send_toUnknownOrOldPeer_failsBeforeTheWire();
   void send_rejectedOrCancelledByPeer_isReported();
   void send_overTheLimit_failsBeforeTheOffer();
+  void send_oneRunIsToldWholeFromStartToEnd();
   void removedPeer_endsItsTransfersAndNoOther();
   void sameNameConnection_getsCleanStateAndTheOldOneCleansUpLate();
   void switchPause_isAppliedAndReleased();
@@ -281,6 +282,46 @@ void ServerFileTransferManagerTests::send_overTheLimit_failsBeforeTheOffer()
   QCOMPARE(world.portA->sink.count(), size_t(0));
   QCOMPARE(world.engines, size_t(0));
   QCOMPARE(world.gui, (std::vector<std::string>{"1 failed 0 0 too-large"}));
+}
+
+void ServerFileTransferManagerTests::send_oneRunIsToldWholeFromStartToEnd()
+{
+  ManagerWorld world;
+  world.enable();
+  world.files[Path] = Body;
+  world.portA = world.connect(&world.a, QString("alpha"));
+
+  // the whole run of one send, as the GUI is told it: the line of the file
+  // is known from the first report on, and the number never changes
+  QVERIFY(world.manager->sendFile(QString("alpha"), Path));
+  auto &messages = *world.manager->peerMessages(&world.a);
+  messages.fileAccept(FileAcceptMsg{kPrimaryFirstWireId, AnswerAccept, DefaultCredit});
+  messages.fileAck(FileAckMsg{kPrimaryFirstWireId, 0});
+  messages.fileResult(FileResultMsg{kPrimaryFirstWireId, TransferResultOk, "demo (1).txt"});
+
+  QCOMPARE(world.guiStates.size(), size_t(3));
+  const QStringList states{
+      payload::TransferStates::Sending, payload::TransferStates::Sending, payload::TransferStates::Finished
+  };
+  const QList<qint64> done{0, 5, 5};
+  for (size_t i = 0; i < world.guiStates.size(); ++i) {
+    const auto &state = world.guiStates.at(i);
+    QCOMPARE(state.id, quint32(1));
+    QCOMPARE(state.state, states.at(static_cast<qsizetype>(i)));
+    QCOMPARE(state.transferred, done.at(static_cast<qsizetype>(i)));
+    QCOMPARE(state.size, qint64(5));
+    QVERIFY(state.error.isEmpty());
+    QCOMPARE(state.peer, QString("alpha"));
+    QCOMPARE(state.path, Path);
+    QCOMPARE(state.role, payload::TransferStates::Sending);
+  }
+  QVERIFY(world.guiStates.front().name.isEmpty());
+  QCOMPARE(world.guiStates.back().name, QString("demo (1).txt"));
+
+  // the next send is a transfer of its own, under the next wire number
+  QVERIFY(world.manager->sendFile(QString("alpha"), Path));
+  QCOMPARE(world.portA->sink.at<FileOfferMsg>(3).transferId, kPrimaryFirstWireId + 1);
+  QCOMPARE(world.gui.back(), std::string("2 sending 0 5"));
 }
 
 void ServerFileTransferManagerTests::removedPeer_endsItsTransfersAndNoOther()

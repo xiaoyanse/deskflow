@@ -69,27 +69,35 @@ void FileSendEndpoint::setEngineFactory(SendEngineFactory engineFactory)
   m_engineFactory = std::move(engineFactory);
 }
 
-bool FileSendEndpoint::sendFile(const QString &fileName, uint64_t size, ReadCallback source)
+std::optional<FileFailure> FileSendEndpoint::refusalFor(uint64_t size) const
 {
-  // A request that cannot start has no id; its report tells why with the id 0.
-  std::optional<FileFailure> refusal;
   if (!m_enabled) {
-    refusal = FileFailure::Disabled;
-  } else if (m_state != State::Idle || m_nextTransferId == 0) {
-    refusal = FileFailure::Busy;
-  } else if (size > m_maxSizeBytes) {
-    refusal = FileFailure::TooLarge;
-  } else if (!m_engineFactory) {
-    refusal = FileFailure::Disk;
+    return FileFailure::Disabled;
   }
-  if (refusal.has_value()) {
-    makeReport(m_reports.failed, 0, *refusal, 0);
-    return false;
+  if (m_state != State::Idle || m_nextTransferId == 0) {
+    return FileFailure::Busy;
   }
+  if (size > m_maxSizeBytes) {
+    return FileFailure::TooLarge;
+  }
+  if (!m_engineFactory) {
+    return FileFailure::Disk;
+  }
+  return std::nullopt;
+}
 
+bool FileSendEndpoint::startTransfer(
+    uint32_t transferId, const QString &fileName, uint64_t size, ReadCallback source,
+    std::optional<FileFailure> &refusal
+)
+{
+  refusal.reset();
   FileOfferMsg offer;
-  offer.transferId = m_nextTransferId++;
+  offer.transferId = transferId;
   m_lastWireId = offer.transferId;
+  // whatever number the caller used, nothing of this end is offered under it
+  // again; a number below one that went out before moves nothing
+  m_nextTransferId = (std::max)(m_nextTransferId, transferId + 1);
   const auto words = splitFileSize(size);
   offer.sizeHigh = words.first;
   offer.sizeLow = words.second;
@@ -102,11 +110,47 @@ bool FileSendEndpoint::sendFile(const QString &fileName, uint64_t size, ReadCall
   if (!m_engine) {
     const auto id = m_transferId;
     settle();
-    makeReport(m_reports.failed, id, FileFailure::Disk, 0);
+    refusal = FileFailure::Disk;
     return false;
   }
   m_engine->offer(offer);
   return true;
+}
+
+bool FileSendEndpoint::sendFile(const QString &fileName, uint64_t size, ReadCallback source)
+{
+  // A request that cannot start has no id; its report tells why with the id 0.
+  const auto refusal = refusalFor(size);
+  if (refusal.has_value()) {
+    makeReport(m_reports.failed, 0, *refusal, 0);
+    return false;
+  }
+  std::optional<FileFailure> why;
+  if (!startTransfer(m_nextTransferId, fileName, size, std::move(source), why)) {
+    // the only refusal left is an engine that could not be made
+    makeReport(m_reports.failed, m_lastWireId, *why, 0);
+    return false;
+  }
+  return true;
+}
+
+bool FileSendEndpoint::sendFileAs(
+    uint32_t transferId, const QString &fileName, uint64_t size, ReadCallback source,
+    std::optional<FileFailure> &refusal
+)
+{
+  refusal.reset();
+  // zero is no number on the wire
+  if (transferId == 0) {
+    refusal = FileFailure::Busy;
+    return false;
+  }
+  const auto why = refusalFor(size);
+  if (why.has_value()) {
+    refusal = *why;
+    return false;
+  }
+  return startTransfer(transferId, fileName, size, std::move(source), refusal);
 }
 
 void FileSendEndpoint::cancel()

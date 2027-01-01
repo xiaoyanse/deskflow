@@ -21,6 +21,9 @@ namespace {
 using deskflow::test::Long;
 using deskflow::test::TwoChunks;
 
+//! The first number the primary offers under, as a caller of sendFileAs gives it.
+constexpr uint32_t CallerId = 0x8000'0000u;
+
 } // namespace
 
 class FileSendEndpointTests : public QObject
@@ -38,6 +41,9 @@ private Q_SLOTS:
   void secondRequest_isRefusedBusyWhileOneRuns();
   void messagesOfAnotherId_areIgnored();
   void sizeTravelsAsBothWords();
+  void sendAs_offersUnderTheIdOfTheCaller_andNoLaterOfferRepeatsIt();
+  void sendAs_refused_tellsWhyAndReportsNothing();
+  void sendAs_withALowerNumber_movesNoLaterOfferBack();
 
 private:
   // One per test program: the code under test logs through it.
@@ -248,6 +254,101 @@ void FileSendEndpointTests::sizeTravelsAsBothWords()
   QCOMPARE(offer.sizeHigh, 1u);
   QCOMPARE(offer.sizeLow, 5u);
   QCOMPARE(joinFileSize(offer.sizeHigh, offer.sizeLow), size);
+}
+
+void FileSendEndpointTests::sendAs_offersUnderTheIdOfTheCaller_andNoLaterOfferRepeatsIt()
+{
+  SendFixture fixture;
+  std::optional<FileFailure> refusal = FileFailure::Disk;
+
+  QVERIFY(fixture.endpoint->sendFileAs(CallerId, "C:\\dir\\pasted.txt", 5, sourceOf("abcde"), refusal));
+
+  QVERIFY(!refusal.has_value());
+  QCOMPARE(fixture.sink.codes(), std::string("FTOF"));
+  const auto offer = fixture.sink.at<FileOfferMsg>(0);
+  QCOMPARE(offer.transferId, CallerId);
+  QCOMPARE(joinFileSize(offer.sizeHigh, offer.sizeLow), static_cast<uint64_t>(5));
+  QCOMPARE(offer.fileName, std::string("pasted.txt"));
+  QCOMPARE(fixture.endpoint->transferId(), CallerId);
+  QCOMPARE(fixture.endpoint->lastWireId(), CallerId);
+  QCOMPARE(fixture.engines, static_cast<size_t>(1));
+  QVERIFY(fixture.events.empty());
+
+  // from here on it is a transfer like any other
+  fixture.accept();
+  QCOMPARE(fixture.sink.codes(), std::string("FTOF FTCH FTEN"));
+  fixture.endpoint->onAck({CallerId, 0});
+  fixture.endpoint->onResult({CallerId, TransferResultOk, "pasted (1).txt"});
+  QVERIFY(!fixture.endpoint->isActive());
+  const std::vector<std::string> expected{"progress 2147483648 5 5", "finished 2147483648 pasted (1).txt"};
+  QCOMPARE(fixture.events, expected);
+
+  // the number of the caller, and everything below the next of this end, is
+  // never offered again by an ordinary request
+  QVERIFY(fixture.send("f"));
+  QCOMPARE(fixture.sink.at<FileOfferMsg>(3).transferId, CallerId + 1);
+}
+
+void FileSendEndpointTests::sendAs_withALowerNumber_movesNoLaterOfferBack()
+{
+  SendFixture fixture;
+  std::optional<FileFailure> refusal;
+
+  // a number of this end that was never used, but below one that went out
+  QVERIFY(fixture.send("abcde"));
+  fixture.accept();
+  fixture.endpoint->onResult({FirstId, TransferResultOk, "a.txt"});
+  QVERIFY(fixture.endpoint->sendFileAs(FirstId + 20, "pasted.txt", 1, sourceOf("a"), refusal));
+  QCOMPARE(fixture.sink.at<FileOfferMsg>(3).transferId, FirstId + 20);
+  fixture.accept();
+  fixture.endpoint->onResult({FirstId + 20, TransferResultOk, "a.txt"});
+  QVERIFY(!fixture.endpoint->isActive());
+
+  QVERIFY(fixture.endpoint->sendFileAs(FirstId + 3, "pasted.txt", 1, sourceOf("a"), refusal));
+
+  // the caller's number is used as given, but the next of this end stays above
+  // the highest one that went out
+  QCOMPARE(fixture.sink.at<FileOfferMsg>(6).transferId, FirstId + 3);
+  QVERIFY(!fixture.endpoint->sendFileAs(FirstId + 21, "b.txt", 1, sourceOf("a"), refusal));
+  QCOMPARE(*refusal, FileFailure::Busy);
+  fixture.accept();
+  fixture.endpoint->onResult({FirstId + 3, TransferResultOk, "pasted.txt"});
+  QVERIFY(!fixture.endpoint->isActive());
+  QVERIFY(fixture.send("f"));
+  QCOMPARE(fixture.sink.at<FileOfferMsg>(9).transferId, FirstId + 21);
+  QCOMPARE(fixture.endpoint->lastWireId(), FirstId + 21);
+}
+
+void FileSendEndpointTests::sendAs_refused_tellsWhyAndReportsNothing()
+{
+  SendFixture fixture;
+  fixture.endpoint->setMaxSizeBytes(4);
+  std::optional<FileFailure> refusal;
+
+  // the caller answers a refusal of a paste request itself: the endpoint
+  // raises no report, so nothing fails twice on this computer
+  QVERIFY(!fixture.endpoint->sendFileAs(CallerId, "a.txt", 5, sourceOf("abcde"), refusal));
+  QVERIFY(refusal.has_value());
+  QCOMPARE(*refusal, FileFailure::TooLarge);
+
+  // zero is no number on the wire
+  QVERIFY(!fixture.endpoint->sendFileAs(0, "a.txt", 1, sourceOf("a"), refusal));
+  QCOMPARE(*refusal, FileFailure::Busy);
+
+  fixture.endpoint->setEnabled(false);
+  QVERIFY(!fixture.endpoint->sendFileAs(CallerId, "a.txt", 1, sourceOf("a"), refusal));
+  QCOMPARE(*refusal, FileFailure::Disabled);
+  fixture.endpoint->setEnabled(true);
+  fixture.endpoint->setMaxSizeBytes(100);
+
+  QVERIFY(fixture.send("abcde"));
+  QVERIFY(!fixture.endpoint->sendFileAs(CallerId + 9, "a.txt", 1, sourceOf("a"), refusal));
+  QCOMPARE(*refusal, FileFailure::Busy);
+
+  QCOMPARE(fixture.sink.codes(), std::string("FTOF"));
+  QCOMPARE(fixture.engines, static_cast<size_t>(1));
+  QCOMPARE(fixture.endpoint->transferId(), FirstId);
+  QVERIFY(fixture.events.empty());
 }
 
 QTEST_GUILESS_MAIN(FileSendEndpointTests)

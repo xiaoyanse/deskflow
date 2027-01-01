@@ -193,24 +193,26 @@ bool ServerFileTransferManager::sendFile(const QString &target, const QString &p
     return false;
   }
 
-  const auto *key = found->key();
   // a refusal of the endpoint is reported by the endpoint, with the number 0
   if (!found->send()->sendFile(lastElement(path), file->size, file->source)) {
     return false;
   }
+  startSend(*found, path, found->send()->transferId(), file->size);
+  return true;
+}
+
+void ServerFileTransferManager::startSend(ServerFilePeer &peer, const QString &path, uint32_t transferId, uint64_t size)
+{
+  const auto *key = peer.key();
   // the reports of this transfer carry the source file, so the GUI can tell
   // which one they are about
   m_paths[std::make_pair(key, true)] = path;
-  const auto id = track(key, true, found->send()->transferId(), false, file->size);
-  tell(
-      id, fileWords::sending(), 0, file->size, QString(), QString(), found->name(), path,
-      payload::TransferStates::Sending
-  );
+  const auto id = track(key, true, transferId, false, size);
+  tell(id, fileWords::sending(), 0, size, QString(), QString(), peer.name(), path, payload::TransferStates::Sending);
   LOG_INFO(
-      "file transfer with \"%s\" sending: \"%s\" (0/%llu bytes)", found->name().toStdString().c_str(),
-      lastElement(path).toStdString().c_str(), static_cast<unsigned long long>(file->size)
+      "file transfer with \"%s\" sending: \"%s\" (0/%llu bytes)", peer.name().toStdString().c_str(),
+      lastElement(path).toStdString().c_str(), static_cast<unsigned long long>(size)
   );
-  return true;
 }
 
 void ServerFileTransferManager::cancel(quint32 id)

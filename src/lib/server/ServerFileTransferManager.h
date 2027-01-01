@@ -324,6 +324,10 @@ private:
   /// failAtOnce reports a request that could not start, under a new number.
   /// The peer and the path are what the GUI knows of the file it asked for.
   void failAtOnce(const QString &reason, const QString &peer, const QString &path);
+  /// startSend files a send that the endpoint of \p peer took under the wire
+  /// number \p transferId, of \p size bytes read from \p path, and tells the
+  /// GUI that it started. Called only once the offer went out.
+  void startSend(ServerFilePeer &peer, const QString &path, uint32_t transferId, uint64_t size);
   /// pause applies the stored pause to the server.
   void pause(double seconds) const;
   /// releaseSwitchPause ends the pause and tells the GUI.
