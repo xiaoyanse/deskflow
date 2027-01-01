@@ -10,6 +10,8 @@
 #include "client/FileTransferLedger.h"
 #include "deskflow/filetransfer/FileAskGate.h"
 #include "client/ServerProxy1_10.h"
+#include "client/ServerProxy1_12.h"
+#include "deskflow/clipboardpaste/PasteProtocol.h"
 #include "deskflow/filetransfer/FileMessageRouter.h"
 #include "deskflow/filetransfer/FileMessageSink.h"
 #include "deskflow/filetransfer/FileSender.h"
@@ -96,6 +98,8 @@ public:
         [&proxy](bool enabled) { proxy.setFileTransferEnabled(enabled); },
         [&proxy](uint16_t seconds) { proxy.sendSwitchPause(SwitchPauseMsg{seconds}); }
     );
+    // only the proxy of 1.12 can write a paste request; another one is left out
+    m_pasteProxy = dynamic_cast<ServerProxy1_12 *>(&proxy);
   }
 
   /// unbind detaches from the proxy: a transfer that runs fails, and the
@@ -136,6 +140,11 @@ public:
   /// the wire for the server to relay. A request that cannot start is
   /// reported as failed at once, under an id of its own.
   void sendFile(const QString &path, const QString &target = QString());
+  /// pasteRequest asks the server for the file of \p msg, by the transfer
+  /// number this computer made up. A server that negotiated less than 1.12,
+  /// or no connection, is told nothing. The answer is nobody's here: nothing
+  /// is filed, the one who waits handles it.
+  void pasteRequest(const clipboardpaste::PasteRequestMsg &msg);
   /// cancel stops the transfer the GUI knows by \p guiId.
   void cancel(quint32 guiId);
   /// replyFileReceive answers the receive request the GUI knows as \p
@@ -240,6 +249,10 @@ private:
   /// m_peerKnowsAsk tells whether the server's answers tell a held offer
   /// apart from a refusal; it is so from 1.11 on.
   bool m_peerKnowsAsk = false;
+  /// m_pasteProxy is the proxy of the bound connection when it is one of 1.12,
+  /// which is the only one that writes a paste request; null otherwise. It is
+  /// not owned and lives as long as the binding.
+  ServerProxy1_12 *m_pasteProxy = nullptr;
 };
 
 } // namespace deskflow::client

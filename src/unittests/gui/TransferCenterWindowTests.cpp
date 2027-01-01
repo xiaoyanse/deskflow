@@ -270,11 +270,17 @@ void TransferCenterWindowTests::openFolder_showsTheFileSelected_whereTheSystemCa
   // a file that is there gets the command of the system that selects it; the
   // path is one argument of its own, never part of a command line
   const auto command = deskflow::gui::revealCommand(m_sourcePath);
+#if defined(Q_OS_WIN) || defined(Q_OS_MAC)
   QVERIFY2(command.has_value(), "a file that is there must have a command on this platform");
   QVERIFY(!command->program.isEmpty());
   QCOMPARE(command->arguments.size(), 2);
   QCOMPARE(command->arguments.last(), m_sourcePath);
   QVERIFY(command->arguments != QStringList{m_sourcePath});
+#else
+  // by design another system has no such command: the caller opens the folder
+  // alone, without a selection
+  QVERIFY(!command.has_value());
+#endif
 
   // a file that is not there gets nothing: there is nothing to select
   QVERIFY(!deskflow::gui::revealCommand(m_scratch.filePath(QStringLiteral("never-written.txt"))).has_value());
