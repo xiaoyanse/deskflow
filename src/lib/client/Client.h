@@ -192,7 +192,9 @@ public:
   {
     return m_ownClipboard[id];
   }
-  //! The bytes of the file reference on the local clipboard \p id; empty if none
+  //! The bytes of the file reference a paste reads back on this computer;
+  //! the last one received over the wire, or one the platform holds; empty
+  //! if none
   std::string localFileRef(ClipboardID id) const;
 
   //@}
@@ -278,6 +280,7 @@ private:
   void saveRelativeRestorePosition();
   void sendClipboard(ClipboardID);
   void addFileRef(ClipboardID id, Clipboard &clipboard);
+  void noteReceivedFileRef(ClipboardID id, const IClipboard *clipboard);
   void sendEvent(deskflow::EventTypes);
   void sendConnectionFailedEvent(const char *msg);
   void setupConnecting();
@@ -337,6 +340,9 @@ private:
   bool m_sentClipboard[kClipboardEnd];
   IClipboard::Time m_timeClipboard[kClipboardEnd];
   std::string m_dataClipboard[kClipboardEnd];
+  // the platform clipboard cannot keep a reference of 1.12 to read back, so
+  // the client holds the last one each clipboard of the wire arrived with
+  std::string m_receivedFileRef[kClipboardEnd];
   IEventQueue *m_events = nullptr;
   bool m_useSecureNetwork = false;
   bool m_enableClipboard = true;
