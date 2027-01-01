@@ -18,6 +18,7 @@
 #include "common/Settings.h"
 #include "deskflow/Computer.h"
 #include "deskflow/DisplayException.h"
+#include "deskflow/clipboardpaste/PasteFeature.h"
 #include "deskflow/ipc/CoreIpc.h"
 #include "deskflow/ipc/CoreIpcServer.h"
 #include "net/NetworkAddress.h"
@@ -47,7 +48,8 @@
 
 ClientApp::ClientApp(IEventQueue *events, const QString &processName) : App(events, processName)
 {
-  // do nothing
+  // seed the paste switch from the settings, the hello version depends on it
+  deskflow::clipboardpaste::applySettingsSeed();
 }
 
 ClientApp::~ClientApp()

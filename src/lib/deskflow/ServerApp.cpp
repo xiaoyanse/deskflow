@@ -18,6 +18,7 @@
 #include "deskflow/Computer.h"
 #include "deskflow/DisplayException.h"
 #include "deskflow/ProtocolTypes.h"
+#include "deskflow/clipboardpaste/PasteFeature.h"
 #include "deskflow/ipc/CoreIpc.h"
 #include "deskflow/ipc/CoreIpcServer.h"
 #include "deskflow/ipc/SwitchNoticeIpc.h"
@@ -61,7 +62,8 @@ using namespace deskflow::server;
 ServerApp::ServerApp(IEventQueue *events, const QString &processName) : App(events, processName)
 {
   m_name = Settings::value(Settings::Core::ComputerName).toString().toStdString();
-  // do nothing
+  // seed the paste switch from the settings, the hello version depends on it
+  deskflow::clipboardpaste::applySettingsSeed();
 }
 
 void ServerApp::parseArgs()
