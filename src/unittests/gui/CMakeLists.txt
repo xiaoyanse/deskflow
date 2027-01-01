@@ -140,6 +140,12 @@ create_test(
   SOURCE SettingsDialogSwitchNoticeTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
 )
+create_test(
+  NAME SettingsDialogPasteTests
+  DEPENDS gui
+  SOURCE SettingsDialogPasteTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
 
 create_test(
   NAME ConnectionPanelTests

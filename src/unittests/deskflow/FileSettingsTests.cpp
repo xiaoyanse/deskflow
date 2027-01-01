@@ -32,6 +32,7 @@ void FileSettingsTests::defaults_areAllOffAndValid()
   const FileSettings settings;
   QCOMPARE(settings.enabled, false);
   QCOMPARE(settings.askBeforeReceive, false);
+  QCOMPARE(settings.pasteEnabled, false);
   QVERIFY(settings.receiveDir.isEmpty());
   QCOMPARE(settings.maxSizeMb, deskflow::filetransfer::kMaxSizeMbDefault);
   QCOMPARE(settings.windowAutoHideSeconds, deskflow::filetransfer::kWindowAutoHideSecondsDefault);

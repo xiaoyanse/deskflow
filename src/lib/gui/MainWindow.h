@@ -89,6 +89,13 @@ public:
 
   void hide();
 
+  /**
+   * @brief pasteChangeNeedsRestart tells whether a change of the paste switch
+   *        asks the running core to restart: the core advertises the paste
+   *        protocol at hello time, so a flipped switch needs a new handshake.
+   */
+  static bool pasteChangeNeedsRestart(bool appliedPasteEnabled, bool currentPasteEnabled);
+
 protected:
   void changeEvent(QEvent *e) override;
   bool eventFilter(QObject *obj, QEvent *event) override;
@@ -217,6 +224,10 @@ private:
   QPushButton *m_transferCenterButton = nullptr;
   QPointer<deskflow::gui::FileReceivePromptDialog> m_fileReceivePrompt;
   QPointer<deskflow::gui::ipc::CoreIpcClient> m_dropWindowClient;
+  // the paste switch value the running core was last told about, and whether
+  // the change of it already restarted the core on its own
+  bool m_appliedPasteEnabled = false;
+  bool m_pasteRestartedCore = false;
 
   LogDock *m_logDock;
   StatusBar *m_statusBar = nullptr;

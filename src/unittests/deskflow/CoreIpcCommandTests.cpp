@@ -13,6 +13,7 @@
 #include "deskflow/filetransfer/FileSettings.h"
 
 #include <QDir>
+#include <QJsonDocument>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QObject>
@@ -71,6 +72,8 @@ private Q_SLOTS:
   void switchPause_beforeHandshake_isRejected();
 
   void fileSettings_afterHandshake_decodesFields();
+  void fileSettings_pasteEnabled_carriesToTheCore();
+  void fileSettings_withoutPasteKey_readsAsOff();
   void fileSend_afterHandshake_decodesFields();
   void fileCancel_afterHandshake_decodesFields();
   void fileTargetsRequest_afterHandshake_isDecoded();
@@ -363,6 +366,31 @@ void CoreIpcCommandTests::fileSettings_afterHandshake_decodesFields()
   QCOMPARE(m_server->fileSettings().maxSizeMb, 512);
   // The payload does not carry windowAutoHideSeconds; the default stays.
   QCOMPARE(m_server->fileSettings().windowAutoHideSeconds, deskflow::filetransfer::kWindowAutoHideSecondsDefault);
+}
+
+void CoreIpcCommandTests::fileSettings_pasteEnabled_carriesToTheCore()
+{
+  const payload::FileSettings settings{true, sampleReceiveDir(), false, 512, 0, true};
+  m_client->sendFileSettings(settings);
+  QTRY_COMPARE(m_settingsCount, 1);
+  QVERIFY(m_lastSettings.has_value());
+  QCOMPARE(m_lastSettings->pasteEnabled, true);
+  QCOMPARE(m_server->fileSettings().pasteEnabled, true);
+}
+
+void CoreIpcCommandTests::fileSettings_withoutPasteKey_readsAsOff()
+{
+  // a payload of a GUI before the paste switch carries none of it, which reads as off
+  auto object = payload::toJson(payload::FileSettings{true, sampleReceiveDir(), false, 512, 0, true});
+  object.remove(QStringLiteral("pasteEnabled"));
+  const auto argument = payload::encodeBase64Url(QJsonDocument(object).toJson(QJsonDocument::Compact));
+  auto socket = connectRawClient();
+  completeHandshake(*socket);
+  writeAndFlush(*socket, payload::Commands::FileSettings + QLatin1Char('=') + argument);
+  QTRY_COMPARE(m_settingsCount, 1);
+  QVERIFY(m_lastSettings.has_value());
+  QCOMPARE(m_lastSettings->enabled, true);
+  QCOMPARE(m_lastSettings->pasteEnabled, false);
 }
 
 void CoreIpcCommandTests::fileSend_afterHandshake_decodesFields()

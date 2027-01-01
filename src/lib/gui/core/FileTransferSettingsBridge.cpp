@@ -34,6 +34,7 @@ deskflow::ipc::FileSettings FileTransferSettingsBridge::fileTransferSettings()
   settings.receiveDir = fileTransferReceiveDir();
   settings.askBeforeReceive = Settings::value(Settings::FileTransfer::AskBeforeReceive).toBool();
   settings.maxSizeMb = Settings::value(Settings::FileTransfer::MaxSizeMb).toLongLong();
+  settings.pasteEnabled = Settings::value(Settings::FileTransfer::PasteEnabled).toBool();
   return settings;
 }
 

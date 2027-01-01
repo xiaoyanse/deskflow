@@ -96,6 +96,9 @@ private Q_SLOTS:
   void payload_roundTrip_allTypes();
   void payload_unknownField_isIgnored();
   void payload_missingOrWrongField_isRejected();
+  void fileSettings_pasteEnabled_roundTrips();
+  void fileSettings_withoutPasteKey_readsAsOff();
+  void fileSettings_pasteKeyOfWrongType_isRejected();
   void fileTransferState_name_isOptional();
   void fileTransferState_peerPathRole_areOptional();
   void fileTransferState_statesAreSharedWords();
@@ -204,6 +207,8 @@ void IpcPayloadTests::payload_roundTrip_allTypes()
 {
   QVERIFY(roundTrips(FileSettings{true, QStringLiteral("D:/下载"), true, 2048}));
   QVERIFY(roundTrips(FileSettings{false, QString(), false, 0}));
+  QVERIFY(roundTrips(FileSettings{true, QStringLiteral("D:/下载"), true, 2048, 0, true}));
+  QVERIFY(roundTrips(FileSettings{false, QString(), false, 0, 0, true}));
   QVERIFY(roundTrips(FileSend{QStringLiteral("laptop"), QStringLiteral("/tmp/a b=c.txt")}));
   QVERIFY(roundTrips(FileCancel{7}));
   QVERIFY(roundTrips(FileReceiveReply{std::numeric_limits<quint32>::max(), false}));
@@ -250,6 +255,36 @@ void IpcPayloadTests::payload_missingOrWrongField_isRejected()
   auto withoutError = toJson(FileTransferState{1, QStringLiteral("done"), 1, 1, QStringLiteral("x"), QString()});
   withoutError.remove(kError);
   QVERIFY(decodePayload<FileTransferState>(encodedObject(withoutError)).has_value());
+}
+void IpcPayloadTests::fileSettings_pasteEnabled_roundTrips()
+{
+  // the paste switch rides along only while it is on, like the send cap
+  const FileSettings on{true, QStringLiteral("dir"), false, 512, 0, true};
+  QVERIFY(toJson(on).value(QStringLiteral("pasteEnabled")).toBool());
+  const auto decoded = decodePayload<FileSettings>(encodePayload(on));
+  QVERIFY(decoded.has_value());
+  QCOMPARE(decoded->pasteEnabled, true);
+  const FileSettings off{true, QStringLiteral("dir"), false, 512, 0, false};
+  QVERIFY(!toJson(off).contains(QStringLiteral("pasteEnabled")));
+  const auto decodedOff = decodePayload<FileSettings>(encodePayload(off));
+  QVERIFY(decodedOff.has_value());
+  QCOMPARE(decodedOff->pasteEnabled, false);
+}
+void IpcPayloadTests::fileSettings_withoutPasteKey_readsAsOff()
+{
+  // a GUI of a version before the paste switch sends none of it, which reads as off
+  auto object = toJson(FileSettings{true, QStringLiteral("dir"), false, 512, 0, true});
+  object.remove(QStringLiteral("pasteEnabled"));
+  const auto decoded = decodePayload<FileSettings>(encodedObject(object));
+  QVERIFY(decoded.has_value());
+  QCOMPARE(decoded->enabled, true);
+  QCOMPARE(decoded->pasteEnabled, false);
+}
+void IpcPayloadTests::fileSettings_pasteKeyOfWrongType_isRejected()
+{
+  auto object = toJson(FileSettings{true, QStringLiteral("dir"), false, 512, 0, true});
+  object.insert(QStringLiteral("pasteEnabled"), QStringLiteral("yes"));
+  QVERIFY(!decodePayload<FileSettings>(encodedObject(object)).has_value());
 }
 
 void IpcPayloadTests::fileTransferState_name_isOptional()
