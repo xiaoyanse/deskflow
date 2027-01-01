@@ -376,7 +376,8 @@ void DropWindowMapTests::askedState_isShownAsWaiting_andTheEndStateReplacesIt()
       Commands::FileTransferState,
       encodePayload(FileTransferState{7, TransferStates::Failed, 4, 10, TransferReasons::Busy, kHost})
   );
-  QVERIFY(labelTexts(window).contains(QStringLiteral("failed: busy")));
+  // the reason reads as the notification says it, never as the word of the protocol
+  QVERIFY(labelTexts(window).contains(QStringLiteral("failed: The other computer is busy")));
 }
 
 void DropWindowMapTests::show_asksForTheTargetsOnce()

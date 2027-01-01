@@ -11,6 +11,7 @@
 #include "gui/core/FileTransferController.h"
 #include "gui/widgets/DropTargetArea.h"
 
+#include <QStringList>
 #include <QTest>
 
 using namespace deskflow::ipc;
@@ -54,6 +55,7 @@ private Q_SLOTS:
   void send_claimsItsOwnTransfer_whileAFileArrives();
   void send_ofAnotherPath_isNotClaimed();
   void statesWithoutFields_claimTheFirstReportAsBefore();
+  void failedSend_showsTheReasonAsTheNotificationDoes();
 
 private:
   // the scratch folder of the file that is dropped
@@ -157,6 +159,37 @@ void DropWindowClaimTests::statesWithoutFields_claimTheFirstReportAsBefore()
 
   feedState(client, 5, TransferStates::Finished, 10, 10, QString(), QString(), QString(), QString());
   QVERIFY(labelTexts(window).contains(TransferStates::Finished));
+}
+
+void DropWindowClaimTests::failedSend_showsTheReasonAsTheNotificationDoes()
+{
+  RecordingClient client;
+  FileTransferController controller(&client);
+  TestDropWindow window(&controller);
+  window.showAt(QPoint(300, 300));
+  window.acceptPath(m_filePath);
+  startSend(window, kHost);
+  feedState(
+      client, 7, TransferStates::Sending, 5, 10, QStringLiteral("报告.pdf"), kHost, m_filePath, TransferStates::Sending
+  );
+
+  // The send fails with a word the window does not know: the label says what
+  // the notification would say, and never the code.
+  FileTransferState payload;
+  payload.id = 7;
+  payload.state = TransferStates::Failed;
+  payload.transferred = 5;
+  payload.size = 10;
+  payload.error = QStringLiteral("mystery-word");
+  payload.peer = kHost;
+  payload.path = m_filePath;
+  payload.role = TransferStates::Sending;
+  client.feed(Commands::FileTransferState, encodePayload(payload));
+
+  const auto labels = labelTexts(window);
+  QVERIFY(labels.contains(QStringLiteral("%1: Transfer failed").arg(TransferStates::Failed)));
+  const auto shown = labels.join(QLatin1Char(' '));
+  QVERIFY2(!shown.contains(payload.error), qPrintable(shown));
 }
 
 QTEST_MAIN(DropWindowClaimTests)

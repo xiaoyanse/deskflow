@@ -8,6 +8,7 @@
 
 #include "../shared/FileDiskTestUtil.h"
 #include "common/IpcPayload.h"
+#include "deskflow/filetransfer/FileSessionTypes.h"
 #include "gui/core/FileReveal.h"
 #include "gui/core/TransferHistory.h"
 #include "gui/widgets/TransferCenterWindow.h"
@@ -15,6 +16,7 @@
 #include <QFileInfo>
 #include <QLabel>
 #include <QPushButton>
+#include <QStringList>
 #include <QTest>
 #include <QTreeWidget>
 
@@ -79,6 +81,7 @@ private Q_SLOTS:
   void clearHistory_asksFirst_andForgetsOnYes();
   void sizeColumn_followsTheSizeOfTheFile();
   void failedEntry_showsTheWordOfTheResult_thenTheReason();
+  void failedEntry_showsTheReasonAsTheNotificationDoes();
 
 private:
   // the scratch folder of the history file and of the files that are sent
@@ -308,9 +311,43 @@ void TransferCenterWindowTests::failedEntry_showsTheWordOfTheResult_thenTheReaso
   // the word comes first, in the words of the window; the reason follows it
   const QString failed = list->topLevelItem(0)->text(5);
   QVERIFY2(failed.startsWith(TransferCenterWindow::tr("Failed")), qPrintable(failed));
-  QVERIFY(failed.contains(TransferReasons::PeerGone));
+  QVERIFY(failed.contains(QStringLiteral("The other computer disconnected")));
   // without a reason the word stands alone
   QCOMPARE(list->topLevelItem(1)->text(5), TransferCenterWindow::tr("Cancelled"));
+}
+
+void TransferCenterWindowTests::failedEntry_showsTheReasonAsTheNotificationDoes()
+{
+  RecordingClient client;
+  FileTransferController controller(&client);
+  TransferHistory history(m_filePath, [now = &m_now] { return *now; });
+  history.attachToController(&controller);
+  TransferCenterWindow window(&history, &controller);
+
+  // a paste that failed where the content was copied, and a word of a core to come
+  const QStringList words = {deskflow::filetransfer::PasteReasons::Expired, QStringLiteral("mystery-word")};
+  for (int i = 0; i < words.size(); ++i) {
+    feedState(
+        client, quint32(40 + i), TransferStates::Failed, 0, 10, words[i], QStringLiteral("p.txt"),
+        QStringLiteral("pc"), m_sourcePath, TransferStates::Receiving
+    );
+  }
+  auto *list = window.findChild<QTreeWidget *>();
+  QVERIFY(list);
+  QCOMPARE(list->topLevelItemCount(), 2);
+  // the column says what the notification says, in so many words
+  const QStringList expected = {
+      QStringLiteral("%1: The copied content expired; copy it again on the other computer"),
+      QStringLiteral("%1: Transfer failed"),
+  };
+  for (int i = 0; i < words.size(); ++i) {
+    const auto column = list->topLevelItem(i)->text(5);
+    QCOMPARE(column, expected[i].arg(TransferCenterWindow::tr("Failed")));
+    // the code is not what the column shows
+    QVERIFY2(!column.contains(words[i]), qPrintable(column));
+  }
+  // the reason that was stored stays the word, so the column can be read in any language
+  QCOMPARE(history.entries().at(1).reason, QStringLiteral("mystery-word"));
 }
 
 void TransferCenterWindowTests::clearHistory_asksFirst_andForgetsOnYes()

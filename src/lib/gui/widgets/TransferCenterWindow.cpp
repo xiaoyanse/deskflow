@@ -8,6 +8,7 @@
 
 #include "common/IpcPayload.h"
 #include "gui/core/FileReveal.h"
+#include "gui/core/FileTransferNotifier.h"
 #include "gui/core/FileTransferController.h"
 
 #include <QDateTime>
@@ -153,8 +154,9 @@ void TransferCenterWindow::rebuild()
     } else if (entry.result == TransferHistory::Cancelled) {
       result = tr("Cancelled");
     }
+    // the stored reason is a word; the column shows what the notification says
     if (!entry.reason.isEmpty()) {
-      result = QStringLiteral("%1: %2").arg(result, entry.reason);
+      result = QStringLiteral("%1: %2").arg(result, FileTransferNotifier::failureText(entry.reason));
     }
     row->setText(Result, entry.retried ? QStringLiteral("%1 (%2)").arg(result, tr("sent again")) : result);
 

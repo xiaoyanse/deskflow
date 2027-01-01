@@ -1689,6 +1689,38 @@ Enabling this setting will disable the server config GUI.</source>
         <source>File transfer failed</source>
         <translation>文件传输失败</translation>
     </message>
+    <message>
+        <source>The other computer did not answer</source>
+        <translation>源电脑没有回应</translation>
+    </message>
+    <message>
+        <source>The copied content expired; copy it again on the other computer</source>
+        <translation>内容已过期，请在源电脑重新复制</translation>
+    </message>
+    <message>
+        <source>The copied content was already used; copy it again on the other computer</source>
+        <translation>已被使用过，请重新复制</translation>
+    </message>
+    <message>
+        <source>The file changed on the other computer</source>
+        <translation>文件已变化</translation>
+    </message>
+    <message>
+        <source>The other computer has paste file transfer turned off</source>
+        <translation>源电脑未启用粘贴传文件</translation>
+    </message>
+    <message>
+        <source>The file could not be read on the other computer</source>
+        <translation>源电脑上读不出该文件</translation>
+    </message>
+    <message>
+        <source>The paste was cancelled</source>
+        <translation>粘贴传文件已中止</translation>
+    </message>
+    <message>
+        <source>Transfer failed</source>
+        <translation>传输失败</translation>
+    </message>
 </context>
 <context>
     <name>DiagnosticsExporter</name>
