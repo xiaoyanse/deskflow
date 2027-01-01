@@ -14,6 +14,7 @@
 #include "client/ServerProxy1_10.h"
 #include "client/ServerProxy1_11.h"
 #include "common/Settings.h"
+#include "deskflow/clipboardpaste/PasteFeature.h"
 #include "deskflow/filetransfer/FileEventQueueSendEngine.h"
 #include "deskflow/ipc/CoreIpcServer.h"
 
@@ -47,6 +48,9 @@ FileTransferCoreBinding::FileTransferCoreBinding(IEventQueue &events, ManagerDep
     : m_events(events),
       m_manager(std::move(deps), guiReports())
 {
+  // The switch of the paste is what the settings hold until the GUI pushes
+  // them; a settings source that has none leaves it off.
+  clipboardpaste::setEnabled(Settings::value(Settings::FileTransfer::PasteEnabled).toBool());
   m_events.addHandler(EventTypes::CoreThreadCommand, this, [this](const Event &event) { onCommand(event); });
   m_timer = m_events.newTimer(kTickSeconds, this);
   m_events.addHandler(EventTypes::Timer, this, [this](const Event &event) { onTick(event); });
@@ -78,6 +82,14 @@ void FileTransferCoreBinding::proxyBound(ServerProxy *proxy)
     // only from 1.11 on do a held offer and a refusal get different answers
     m_manager.setPeerKnowsAsk(dynamic_cast<ServerProxy1_11 *>(fileProxy) != nullptr);
     m_manager.bind(*fileProxy);
+    if (m_client != nullptr) {
+      // a paste here reads the reference the client set on the clipboard, and
+      // asks for nothing while this computer owns the clipboard (#11)
+      auto *client = m_client;
+      m_manager.setPasteClipboardReader([client] { return client->localFileRef(kClipboardClipboard); });
+      m_manager.setPasteLocalSource([client] { return client->ownsClipboard(kClipboardClipboard); });
+      client->setPasteSource(&m_manager.pasteSource());
+    }
   }
 }
 
@@ -108,6 +120,12 @@ attachFileTransfer(IEventQueue &events, deskflow::core::ipc::CoreIpcServer &serv
   // for the handler of the commands, which is the binding itself.
   auto binding = std::make_unique<FileTransferCoreBinding>(events, productManagerDeps());
   binding->watch(client);
+  // the keys of the local user are seen by the paste; none of them is taken
+  auto *bound = binding.get();
+  client.setPasteKeys(
+      {[bound](KeyID keyId, KeyModifierMask mask) { return bound->manager().pasteKeyDown(keyId, mask); },
+       [bound](KeyID keyId) { bound->manager().pasteKeyUp(keyId); }}
+  );
   binding->manager().setEngineFactory(
       filetransfer::makeEventQueueEngineFactory(events, binding.get(), filetransfer::steadyNow)
   );

@@ -11,6 +11,8 @@
 
 #include <cstdint>
 
+#include <functional>
+
 //! Proxy for server implementing protocol version 1.12
 /*!
 Adds the paste-to-send-files messages of 1.12: the sender of kMsgFPasteRequest
@@ -33,9 +35,21 @@ public:
   //! Ask for a file of a reference; nothing is written while the feature is off
   void sendPasteRequest(const deskflow::clipboardpaste::PasteRequestMsg &msg);
 
+  //! Refuse a request of the server; nothing is written while the feature is off
+  void sendPasteInvalid(const deskflow::clipboardpaste::PasteInvalidMsg &msg);
+
+  using PasteRequestHandler = std::function<void(const deskflow::clipboardpaste::PasteRequestMsg &)>;
+
+  //! Set the receiver of the parsed requests; not owned, may be empty
+  void setPasteRequestHandler(PasteRequestHandler handler)
+  {
+    m_pasteRequestHandler = std::move(handler);
+  }
+
 protected:
   ConnectionResult parseMessage(const uint8_t *code) override;
 
 private:
   deskflow::clipboardpaste::ServerProxyPasteMessages *m_pasteMessages = nullptr;
+  PasteRequestHandler m_pasteRequestHandler;
 };

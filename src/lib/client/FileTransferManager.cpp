@@ -8,13 +8,16 @@
 
 #include "base/Log.h"
 #include "client/FileTransferReporter.h"
+#include "deskflow/clipboardpaste/PasteFeature.h"
 #include "deskflow/filetransfer/FileNames.h"
 #include "deskflow/filetransfer/FileReceiveDir.h"
 #include "deskflow/filetransfer/FileReceiveSink.h"
 
+
 #include <QStringList>
 
 #include <algorithm>
+#include <chrono>
 
 #include <cstdint>
 #include <utility>
@@ -23,8 +26,81 @@ namespace deskflow::client {
 
 namespace {
 
+using clipboardpaste::PasteRefusal;
+using clipboardpaste::PasteResultCode;
 using filetransfer::FileFailure;
 constexpr uint64_t noBytes = 0;
+//! The milliseconds of the steady clock, for the wait of a paste
+uint64_t steadyPasteClockMs()
+{
+  return static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+          .count()
+  );
+}
+
+//! Requests of this computer are numbered below this: from here on are the server's
+constexpr uint32_t kPasteIdLimit = 0x80000000u;
+//! The one connection of a client, as the table is told who asks
+constexpr uint64_t kConnectionHandle = 1;
+
+//! The word a pasted file that no transfer reports is filed under, by its code
+QString pasteFailureReason(PasteResultCode code)
+{
+  switch (code) {
+  case PasteResultCode::NoAnswer:
+    return QStringLiteral("paste-no-answer");
+  case PasteResultCode::Expired:
+    return QStringLiteral("paste-expired");
+  case PasteResultCode::Used:
+    return QStringLiteral("paste-used");
+  case PasteResultCode::Changed:
+    return QStringLiteral("paste-changed");
+  case PasteResultCode::SourceOff:
+    return QStringLiteral("paste-source-off");
+  case PasteResultCode::PolicyRejected:
+    // nothing reports it in this version: the server has no ask policy for a pull
+    break;
+  case PasteResultCode::Busy:
+    return payload::TransferReasons::Busy;
+  case PasteResultCode::TooLarge:
+    return payload::TransferReasons::TooLarge;
+  case PasteResultCode::Unreadable:
+    return QStringLiteral("paste-unreadable");
+  case PasteResultCode::Aborted:
+    return QStringLiteral("paste-aborted");
+  case PasteResultCode::Completed:
+  case PasteResultCode::TransferFailed:
+  case PasteResultCode::TransferCancelled:
+    break;
+  }
+  return QString();
+}
+
+//! Why the send endpoint refused a file that a request asked for
+PasteRefusal refusalOf(FileFailure failure)
+{
+  switch (failure) {
+  case FileFailure::Busy:
+    return PasteRefusal::Busy;
+  case FileFailure::TooLarge:
+    return PasteRefusal::TooLarge;
+  case FileFailure::Disabled:
+    return PasteRefusal::SourceOff;
+  case FileFailure::Disk:
+    return PasteRefusal::Unreadable;
+  case FileFailure::Rejected:
+  case FileFailure::Cancelled:
+  case FileFailure::PeerCancelled:
+  case FileFailure::Stalled:
+  case FileFailure::PeerGone:
+  case FileFailure::DigestMismatch:
+  case FileFailure::NoResult:
+  case FileFailure::InvalidData:
+    break;
+  }
+  return PasteRefusal::Busy;
+}
 
 /**
  * @brief nameForReport is what the GUI is told of a file name the peer sent:
@@ -64,8 +140,30 @@ FileTransferManager::FileTransferManager(ManagerDeps deps, ManagerReports report
     : m_deps(std::move(deps)),
       m_reports(reports),
       m_ledger(std::move(reports)),
-      m_ask(m_deps.clock, static_cast<double>(payload::ReceiveAskTimeoutSeconds))
+      m_ask(m_deps.clock, static_cast<double>(payload::ReceiveAskTimeoutSeconds)),
+      m_pasteWaiter(
+          [this] { return nextPasteId(); },
+          [this](const std::string &connection, const clipboardpaste::PasteRequestMsg &msg) {
+            sendPasteRequest(connection, msg);
+          }
+      ),
+      m_pasteReceiver(
+          m_pasteWaiter, [this] { return readPasteRef(); }, [] { return std::string(kPasteConnection); },
+          [this] { return m_pasteIsLocalSource ? m_pasteIsLocalSource() : false; }
+      )
 {
+  // the table lives on the clock of the endpoints, in milliseconds
+  if (m_deps.clock) {
+    m_pasteTable = std::make_unique<clipboardpaste::PasteRefTable>(
+        [clock = m_deps.clock] { return static_cast<int64_t>(clock() * 1000.0); }
+    );
+  } else {
+    m_pasteTable = std::make_unique<clipboardpaste::PasteRefTable>();
+  }
+  m_pasteSource = std::make_unique<clipboardpaste::PasteSource>(
+      *m_pasteTable, [](const std::string &line) { LOG_DEBUG("%s", line.c_str()); }
+  );
+  m_pasteReceiver.setResultReport([this](const clipboardpaste::PasteResult &result) { onPasteResult(result); });
 }
 
 FileTransferManager::~FileTransferManager()
@@ -73,6 +171,7 @@ FileTransferManager::~FileTransferManager()
   // Nothing of the manager itself is told from here on; a connection that is
   // still bound is detached.
   m_reports = ManagerReports();
+  m_pasteReceiver.setResultReport(nullptr);
   unbind();
 }
 
@@ -108,7 +207,14 @@ void FileTransferManager::unbind()
   // gate closes for good, as the proxy is about to go away.
   m_connection->setMessages(nullptr);
   m_connection->setEnabled(false);
-  m_pasteProxy = nullptr;
+  // the copy is over and the paste that waits ends here (#1); the proxy holds
+  // no receiver from here on
+  m_pasteSource->invalidate();
+  m_pasteReceiver.featureOff();
+  if (m_pasteWire) {
+    m_pasteWire->close();
+    m_pasteWire.reset();
+  }
   // abort tells the GUI about a transfer that ran, and sends nothing.
   m_connection->receive().abort();
   m_connection->send().abort();
@@ -128,7 +234,14 @@ void FileTransferManager::unbind()
 void FileTransferManager::applySettings(const filetransfer::FileSettings &settings)
 {
   const bool wasEnabled = m_settings.enabled;
+  const bool pasteWasOn = clipboardpaste::isEnabled();
   m_settings = settings;
+  clipboardpaste::setEnabled(settings.pasteEnabled);
+  // S4: a paste that waits ends before the endpoints hear of the settings, so
+  // that none of their reports starts the next request
+  if (pasteWasOn && !settings.pasteEnabled) {
+    pasteSwitchedOff();
+  }
   if (m_connection) {
     applyToConnection();
   }
@@ -284,9 +397,187 @@ void FileTransferManager::sendFile(const QString &path, const QString &target)
 void FileTransferManager::pasteRequest(const clipboardpaste::PasteRequestMsg &msg)
 {
   // the proxy writes nothing while the feature is off here
-  if (m_pasteProxy != nullptr) {
-    m_pasteProxy->sendPasteRequest(msg);
+  if (m_pasteWire != nullptr) {
+    m_pasteWire->sendRequest(msg);
   }
+}
+
+void FileTransferManager::advancePasteClock()
+{
+  m_pasteNowMs = (std::max)(m_pasteNowMs, m_pasteClock ? m_pasteClock() : steadyPasteClockMs());
+}
+
+bool FileTransferManager::pasteKeyDown(KeyID keyId, KeyModifierMask mask)
+{
+  // The wait of a paste is timed from the moment the waiter was told last, so
+  // it is told now before a paste can start: without that its deadline would
+  // lie before the first tick, and every paste would end as unanswered.
+  advancePasteClock();
+  m_pasteReceiver.tick(m_pasteNowMs);
+  if (m_pasteReceiver.noteKeyDown(keyId, mask)) {
+    return true;
+  }
+  // the paste key itself is no other input, whoever pressed it meanwhile
+  if (clipboardpaste::PasteReceiver::isPasteKey(keyId, mask)) {
+    return false;
+  }
+  return m_pasteReceiver.noteOtherInput();
+}
+
+void FileTransferManager::pasteKeyUp(KeyID keyId)
+{
+  m_pasteReceiver.noteKeyUp(keyId);
+}
+
+void FileTransferManager::onPasteRequest(const clipboardpaste::PasteRequestMsg &msg)
+{
+  // the wire of a connection below 1.12, and the switch, are both checked here:
+  // a request that arrives anyway is answered nothing
+  if (!m_connection || !m_pasteWire || !m_pasteWire->carries() || !m_settings.enabled ||
+      !clipboardpaste::isEnabled()) {
+    LOG_DEBUG("paste request %u ignored: the feature is off here", msg.transferId);
+    return;
+  }
+
+  const auto refuse = [this, id = msg.transferId](PasteRefusal reason) {
+    m_pasteWire->sendRefusal(clipboardpaste::PasteInvalidMsg{id, reason});
+  };
+  auto held = m_pasteSource->resolveAndOpen(
+      clipboardpaste::tokenFromWords(msg.token), msg.index,
+      clipboardpaste::Requester::fromConnection(kConnectionHandle)
+  );
+  switch (held.status) {
+  case clipboardpaste::PasteRequestStatus::Available:
+    break;
+  case clipboardpaste::PasteRequestStatus::OutOfRange:
+    refuse(PasteRefusal::Expired);
+    return;
+  case clipboardpaste::PasteRequestStatus::Changed:
+    refuse(PasteRefusal::Changed);
+    return;
+  case clipboardpaste::PasteRequestStatus::SourceOff:
+    refuse(PasteRefusal::SourceOff);
+    return;
+  case clipboardpaste::PasteRequestStatus::Used:
+    refuse(PasteRefusal::Used);
+    return;
+  case clipboardpaste::PasteRequestStatus::Unreadable:
+    refuse(PasteRefusal::Unreadable);
+    return;
+  case clipboardpaste::PasteRequestStatus::Expired:
+    refuse(PasteRefusal::Expired);
+    return;
+  }
+
+  // the handle is held by the reader for as long as the transfer reads it
+  auto handle = std::make_shared<clipboardpaste::OpenedFile>(std::move(held.opened));
+  const QString path = QString::fromStdString(held.file.path);
+  const QString name = filetransfer::baseName(path);
+  // the offer is for the peer itself, whatever the last send of the GUI named
+  m_connection->send().setOfferTarget(QString());
+  std::optional<FileFailure> refusal;
+  const bool started = m_connection->send().sendFileAs(
+      msg.transferId, name, handle->size(),
+      [handle](uint32_t maxBytes) {
+        filetransfer::SourceResult part;
+        // empty means the end; no bytes means the file could not be read
+        const auto bytes = handle->read(maxBytes);
+        if (bytes.has_value()) {
+          part.data = std::move(*bytes);
+          part.endOfData = part.data.empty();
+        } else {
+          part.failed = true;
+        }
+        return part;
+      },
+      refusal
+  );
+  if (started) {
+    // filed like a send of the GUI; a request that was refused files nothing
+    m_ledger.reserve(name, handle->size(), m_peerName, path);
+    m_ledger.fileSent(m_connection->send().transferId());
+    LOG_INFO(
+        "file transfer with \"%s\" sending on paste request %u: \"%s\" (0/%llu bytes)",
+        m_peerName.toStdString().c_str(), msg.transferId, name.toStdString().c_str(),
+        static_cast<unsigned long long>(handle->size())
+    );
+    return;
+  }
+  // the requester is told by the wire; nothing is filed for a refused request
+  refuse(refusal ? refusalOf(*refusal) : PasteRefusal::Unreadable);
+}
+
+void FileTransferManager::pasteInvalid(const clipboardpaste::PasteInvalidMsg &msg)
+{
+  if (m_pasteReceiver.invalid(kPasteConnection, msg)) {
+    LOG_DEBUG("paste request %u refused by the server: %u", msg.transferId, static_cast<unsigned>(msg.reason));
+  }
+}
+
+void FileTransferManager::onPasteResult(const clipboardpaste::PasteResult &result)
+{
+  const auto asked = m_pasteNames.find(result.transferId);
+  const QString name = asked != m_pasteNames.end() ? asked->second : QString();
+  if (asked != m_pasteNames.end()) {
+    m_pasteNames.erase(asked);
+  }
+  if (result.code == PasteResultCode::Completed || result.code == PasteResultCode::TransferFailed ||
+      result.code == PasteResultCode::TransferCancelled) {
+    // the engine reported that transfer, and it was filed with its report
+    return;
+  }
+  if (result.code == PasteResultCode::Aborted && m_connection &&
+      m_ledger.find(TransferWay::Receiving, result.transferId)) {
+    // the file that was coming stops, and its own report files the cancel
+    m_connection->receive().cancel();
+    return;
+  }
+  const QString reason = pasteFailureReason(result.code);
+  LOG_INFO(
+      "file transfer with \"%s\" failed %s on paste: \"%s\"", m_peerName.toStdString().c_str(),
+      reason.toStdString().c_str(), name.toStdString().c_str()
+  );
+  m_ledger.fileFresh(name, reason, m_peerName, QString());
+}
+
+std::string FileTransferManager::readPasteRef()
+{
+  m_pasteRef.reset();
+  const std::string bytes = m_pasteReadRefBytes ? m_pasteReadRefBytes() : std::string();
+  if (!bytes.empty() && bytes.size() <= clipboardpaste::MaxFileRefBytes) {
+    m_pasteRef = clipboardpaste::decodeFileRef(bytes);
+  }
+  return bytes;
+}
+
+void FileTransferManager::sendPasteRequest(const std::string &, const clipboardpaste::PasteRequestMsg &msg)
+{
+  pasteRequest(msg);
+  if (m_pasteRef && msg.index < m_pasteRef->entries.size()) {
+    const QString name = QString::fromStdString(m_pasteRef->entries[msg.index].name);
+    m_pasteNames[msg.transferId] = nameForReport(name);
+  }
+}
+
+uint32_t FileTransferManager::nextPasteId()
+{
+  // from 1 on, under the numbers of the server, and never one a transfer of this
+  // connection or a request still out is known by
+  for (uint32_t count = 0; count < kPasteIdLimit; ++count) {
+    m_pasteNextId = m_pasteNextId + 1 >= kPasteIdLimit ? 1 : m_pasteNextId + 1;
+    const uint32_t id = m_pasteNextId;
+    if (!m_pasteNames.count(id) && !m_ledger.find(TransferWay::Sending, id) &&
+        !m_ledger.find(TransferWay::Receiving, id)) {
+      return id;
+    }
+  }
+  return 0;
+}
+
+void FileTransferManager::pasteSwitchedOff()
+{
+  m_pasteSource->invalidate();
+  m_pasteReceiver.featureOff();
 }
 
 void FileTransferManager::cancel(quint32 guiId)
@@ -340,6 +631,9 @@ void FileTransferManager::replyFileReceive(quint32 guiId, bool accept)
 void FileTransferManager::tick()
 {
   expireAsks();
+  // the paste first: its wait is over before an endpoint could time anything
+  advancePasteClock();
+  m_pasteReceiver.tick(m_pasteNowMs);
   if (m_connection) {
     m_connection->receive().tick();
     m_connection->send().tick();
@@ -350,6 +644,17 @@ void FileTransferManager::fileOffer(const FileOfferMsg &msg)
 {
   if (!m_connection) {
     return;
+  }
+  if (m_settings.enabled && m_pasteWire && m_pasteWire->carries() && clipboardpaste::isEnabled()) {
+    // the offer of the very transfer a paste waits for is taken unasked (E1);
+    // every other goes the way the settings say
+    const auto verdict = m_pasteReceiver.offer(
+        kPasteConnection, msg.transferId, msg.fileName, filetransfer::joinFileSize(msg.sizeHigh, msg.sizeLow)
+    );
+    if (verdict == clipboardpaste::OfferVerdict::AutoAccept) {
+      takeOffer(msg);
+      return;
+    }
   }
   if (m_settings.enabled && m_settings.askBeforeReceive) {
     // held here and never handed to the endpoint: a file must not land on
@@ -411,6 +716,7 @@ void FileTransferManager::onReceiveProgress(uint32_t id, uint64_t done, uint64_t
 
 void FileTransferManager::onReceiveFinished(uint32_t id, const QString &name)
 {
+  m_pasteReceiver.transferEnded(id, clipboardpaste::TransferEnd::Success);
   // The endpoint has stopped receiving and tells no size any more; the slot
   // kept the one the offer declared.
   if (const auto slot = m_ledger.fileReceived(
@@ -428,6 +734,7 @@ void FileTransferManager::onReceiveFinished(uint32_t id, const QString &name)
 
 void FileTransferManager::onReceiveCancelled(uint32_t id)
 {
+  m_pasteReceiver.transferEnded(id, clipboardpaste::TransferEnd::Cancelled);
   // A transfer can end before it reported any progress, so it is filed here.
   if (const auto slot = m_ledger.fileReceived(id, QString(), noBytes, m_peerName, QString())) {
     m_ledger.end(*slot, payload::TransferStates::Cancelled, cancelReason());
@@ -440,6 +747,7 @@ void FileTransferManager::onReceiveCancelled(uint32_t id)
 
 void FileTransferManager::onReceiveFailed(uint32_t id, FileFailure failure, uint32_t detail)
 {
+  m_pasteReceiver.transferEnded(id, clipboardpaste::TransferEnd::Failed);
   if (const auto slot = m_ledger.fileReceived(id, QString(), noBytes, m_peerName, QString())) {
     m_ledger.end(*slot, payload::TransferStates::Failed, failureReason(failure, detail));
     LOG_INFO(

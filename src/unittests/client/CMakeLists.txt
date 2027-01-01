@@ -94,6 +94,14 @@ create_test(
 )
 
 create_test(
+  NAME ClipboardPasteWiringTests
+  DEPENDS client
+  LIBS arch base io mt net platform server app ${extra_libs}
+  SOURCE ClipboardPasteWiringTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/client"
+)
+
+create_test(
   NAME ServerProxy1_11Tests
   DEPENDS client
   LIBS arch base io mt net platform server app ${extra_libs}

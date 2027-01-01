@@ -21,6 +21,9 @@
 #include "common/NetworkProtocol.h"
 #include "common/Settings.h"
 #include "deskflow/Clipboard.h"
+#include "deskflow/clipboardpaste/CopiedFileList.h"
+#include "deskflow/clipboardpaste/PasteFeature.h"
+#include "deskflow/clipboardpaste/PasteSource.h"
 #include "deskflow/Computer.h"
 #include "deskflow/DeskflowException.h"
 #include "deskflow/clipboardpaste/PasteFeature.h"
@@ -75,6 +78,8 @@ Client::Client(
 {
   assert(m_socketFactory != nullptr);
   assert(m_computer != nullptr);
+
+  m_copiedFiles = deskflow::clipboardpaste::makeCopiedFileList();
 
   // register suspend/resume event handlers
   m_events->addHandler(EventTypes::ComputerSuspend, getEventTarget(), [this](const auto &) { handleSuspend(); });
@@ -305,16 +310,28 @@ void Client::setClipboardDirty(ClipboardID, bool)
 
 void Client::keyDown(KeyID id, KeyModifierMask mask, KeyButton button, const std::string &lang)
 {
+  // the paste key is only recognised: the key is carried out as before
+  if (m_pasteKeys.keyDown && m_pasteKeys.keyDown(id, mask)) {
+    LOG_DEBUG("paste key seen: a file was asked for from the server");
+  }
   m_computer->keyDown(id, mask, button, lang);
 }
 
 void Client::keyRepeat(KeyID id, KeyModifierMask mask, int32_t count, KeyButton button, const std::string &lang)
 {
+  // a repeat is other input while a paste waits, unless it is the paste key
+  // itself, which the paste tells apart from a new press
+  if (m_pasteKeys.keyDown && m_pasteKeys.keyDown(id, mask)) {
+    LOG_DEBUG("paste key seen: a file was asked for from the server");
+  }
   m_computer->keyRepeat(id, mask, count, button, lang);
 }
 
 void Client::keyUp(KeyID id, KeyModifierMask mask, KeyButton button)
 {
+  if (m_pasteKeys.keyUp) {
+    m_pasteKeys.keyUp(id);
+  }
   m_computer->keyUp(id, mask, button);
 }
 
@@ -429,6 +446,9 @@ void Client::sendClipboard(ClipboardID id)
 
   // check time
   if (m_timeClipboard[id] == 0 || clipboard.getTime() != m_timeClipboard[id]) {
+    // the copy is registered here and nowhere else: a resend on leave keeps
+    // the token it had (#10), and a copy of text leaves no reference behind
+    addFileRef(id, clipboard);
     // marshall the data
     std::string data = clipboard.marshall();
     if (data.size() >= m_maximumClipboardSize * 1024) {
@@ -445,6 +465,34 @@ void Client::sendClipboard(ClipboardID id)
       m_server->onClipboardChanged(id, &clipboard);
     }
   }
+}
+
+void Client::addFileRef(ClipboardID, Clipboard &clipboard)
+{
+  using namespace deskflow::clipboardpaste;
+  // below 1.12, or with the switch off, the file list is not even read
+  if (m_pasteSource == nullptr || m_copiedFiles == nullptr || !wireCarriesPaste(m_negotiatedMinor)) {
+    return;
+  }
+  const CopyResult copied = m_pasteSource->onCopy(*m_copiedFiles);
+  if (copied.reference.empty()) {
+    return;
+  }
+  const IClipboard::Time time = clipboard.getTime();
+  if (clipboard.open(time)) {
+    clipboard.add(IClipboard::Format::FileRef, copied.reference);
+  }
+  clipboard.close();
+}
+
+std::string Client::localFileRef(ClipboardID id) const
+{
+  Clipboard clipboard;
+  m_computer->getClipboard(id, &clipboard);
+  if (clipboard.has(IClipboard::Format::FileRef)) {
+    return clipboard.get(IClipboard::Format::FileRef);
+  }
+  return std::string();
 }
 
 void Client::sendEvent(EventTypes type)
