@@ -23,6 +23,7 @@
 #include "net/ReplayStream.h"
 
 #include <cstring>
+#include <utility>
 
 //
 // ServerProxy
@@ -199,6 +200,10 @@ ServerProxy::ConnectionResult ServerProxy::parseHandshakeMessage(const uint8_t *
     m_parser = &ServerProxy::handleMessage;
 
     m_client->handshakeComplete();
+
+    if (m_handshakeCompleteHandler) {
+      m_handshakeCompleteHandler();
+    }
   }
 
   else if (memcmp(code, kMsgCResetOptions, 4) == 0) {
@@ -417,6 +422,11 @@ bool ServerProxy::onGrabClipboard(ClipboardID id)
   LOG_VERBOSE("sending clipboard %d changed", id);
   ProtocolUtil::writef(m_stream, kMsgCClipboard, id, m_seqNum);
   return true;
+}
+
+void ServerProxy::setHandshakeCompleteHandler(std::function<void()> handler)
+{
+  m_handshakeCompleteHandler = std::move(handler);
 }
 
 void ServerProxy::onClipboardChanged(ClipboardID id, const IClipboard *clipboard)

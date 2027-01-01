@@ -177,10 +177,12 @@ FileTransferManager::~FileTransferManager()
 
 void FileTransferManager::bindConnection(
     std::unique_ptr<FileMessageSink> out, FileTransferConnection::SetMessages setMessages,
-    FileTransferConnection::SetEnabled setEnabled, FileTransferConnection::SendPause sendPause
+    FileTransferConnection::SetEnabled setEnabled, FileTransferConnection::SendPause sendPause,
+    std::function<void()> forgetHandshake
 )
 {
   unbind();
+  m_forgetHandshake = std::move(forgetHandshake);
   m_connection = std::make_unique<FileTransferConnection>(
       std::move(out), std::move(setMessages), std::move(setEnabled), std::move(sendPause), m_deps.engineFactory,
       m_deps.clock
@@ -221,6 +223,13 @@ void FileTransferManager::unbind()
   m_connection->receive().setReports({});
   m_connection->send().setReports({});
   setEndpoints(nullptr, nullptr);
+  // a handshake message that is still in the stream of the proxy is not the
+  // handshake of this binding any more
+  if (m_forgetHandshake) {
+    m_forgetHandshake();
+    m_forgetHandshake = nullptr;
+  }
+  m_handshakeDone = false;
   // the requests of the ask flow end with the connection they came on
   dropAsks();
   m_connection.reset();
@@ -323,14 +332,25 @@ void FileTransferManager::requestFileTargets()
   if (m_settings.enabled && m_connection && !m_peerName.isEmpty()) {
     targets.append(m_peerName);
     // only a server of 1.11 answers with the cells; an older one sends the
-    // list it always sent, which says nothing of places
-    if (m_peerKnowsAsk) {
+    // list it always sent, which says nothing of places. The query waits for
+    // the handshake: written before it is over, the server reads it in place
+    // of the answer to its hello and refuses the connection.
+    if (m_peerKnowsAsk && m_handshakeDone) {
       m_connection->out().sendFileQuery(filetransfer::FileQueryMsg{});
     }
   }
   if (m_reports.targets) {
     m_reports.targets(targets, targets.isEmpty() ? QList<payload::FileTargetPlace>{} : m_places);
   }
+}
+
+void FileTransferManager::handshakeComplete()
+{
+  if (!m_connection || m_handshakeDone) {
+    return;
+  }
+  m_handshakeDone = true;
+  requestFileTargets();
 }
 
 void FileTransferManager::fileList(const FileListMsg &msg)
