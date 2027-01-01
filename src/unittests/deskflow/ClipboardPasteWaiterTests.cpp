@@ -35,6 +35,8 @@ private Q_SLOTS:
   void invalid_matchingRequest_endsAtOnce_withTheMappedOutcome();
   void invalid_wholeReferenceReasons_endTheBatch_withoutAskingForTheRest();
   void invalid_unknownReason_orWrongId_isIgnored();
+  void invalid_sourceBusyTooLargeUnreadable_endTheBatch_withTheirOwnOutcome();
+  void invalid_reasonOfZero_isIgnored_andTheWaitGoesOn();
   void policyRefused_endsAtOnce_withoutWaiting();
 
   // the five second wait for the source answer, independent of the chunk idle time
@@ -246,6 +248,51 @@ void ClipboardPasteWaiterTests::invalid_unknownReason_orWrongId_isIgnored()
   QVERIFY(h.waiter.onInvalid("pc-b", PasteInvalidMsg{kFirstId, PasteRefusal::Expired}));
   QCOMPARE(h.items.size(), static_cast<size_t>(2));
   QCOMPARE(h.sent.size(), static_cast<size_t>(1));
+}
+
+void ClipboardPasteWaiterTests::invalid_sourceBusyTooLargeUnreadable_endTheBatch_withTheirOwnOutcome()
+{
+  const struct
+  {
+    PasteRefusal reason;
+    PasteOutcome expected;
+  } cases[] = {
+      {PasteRefusal::Busy, PasteOutcome::Busy},
+      {PasteRefusal::TooLarge, PasteOutcome::TooLarge},
+      {PasteRefusal::Unreadable, PasteOutcome::Unreadable},
+  };
+  for (const auto &c : cases) {
+    RecordingHarness h;
+    QVERIFY(h.waiter.begin(fourFiles(), "pc-b"));
+    QVERIFY(h.waiter.onInvalid("pc-b", PasteInvalidMsg{kFirstId, c.reason}));
+    // each holds for the whole source, so for the whole reference: nothing else is
+    // asked for, and every entry reports its own outcome
+    QCOMPARE(h.sent.size(), static_cast<size_t>(1));
+    QCOMPARE(h.items.size(), static_cast<size_t>(4));
+    QCOMPARE(h.items[0].transferId, kFirstId);
+    for (const auto &item : h.items) {
+      QCOMPARE(item.outcome, c.expected);
+    }
+    QCOMPARE(h.batches.size(), static_cast<size_t>(1));
+    QCOMPARE(h.batches[0].size(), static_cast<size_t>(4));
+    QVERIFY(!h.waiter.isWaiting());
+  }
+}
+
+void ClipboardPasteWaiterTests::invalid_reasonOfZero_isIgnored_andTheWaitGoesOn()
+{
+  // 99 is the other case, in the test above; a zero is the default of nothing
+  RecordingHarness h;
+  QVERIFY(h.waiter.begin(twoFiles(), "pc-b"));
+  QVERIFY(!h.waiter.onInvalid("pc-b", PasteInvalidMsg{kFirstId, static_cast<PasteRefusal>(0)}));
+  QVERIFY(!h.waiter.onInvalid("pc-b", PasteInvalidMsg{kFirstId, static_cast<PasteRefusal>(8)}));
+  QCOMPARE(h.items.size(), static_cast<size_t>(0));
+  QCOMPARE(h.batches.size(), static_cast<size_t>(0));
+  QVERIFY(h.waiter.isWaiting());
+  // not consumed: the same request is still answered by its offer
+  QCOMPARE(h.waiter.onOffer("pc-b", kFirstId, "a.txt", 5), OfferVerdict::AutoAccept);
+  QVERIFY(h.waiter.transferEnded(kFirstId, TransferEnd::Success));
+  QCOMPARE(h.items[0].outcome, PasteOutcome::Completed);
 }
 
 void ClipboardPasteWaiterTests::policyRefused_endsAtOnce_withoutWaiting()

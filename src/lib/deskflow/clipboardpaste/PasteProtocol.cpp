@@ -35,6 +35,9 @@ bool isKnownReason(uint32_t reason)
   case PasteRefusal::Used:
   case PasteRefusal::Changed:
   case PasteRefusal::SourceOff:
+  case PasteRefusal::Busy:
+  case PasteRefusal::TooLarge:
+  case PasteRefusal::Unreadable:
     return true;
   }
   return false;

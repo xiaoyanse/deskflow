@@ -203,6 +203,7 @@ private Q_SLOTS:
 
   // the messages of the client proxy
   void refusal_isSentOnlyToA12ConnectionWithTheSwitchOn();
+  void refusal_sourceBusyTooLargeUnreadable_isWrittenAsItsDigit();
   void request_isHandedOverWhileOn();
   void request_withBadValues_isDroppedAndTheNextMessageParses();
   void request_whileOff_isConsumedAndNotHandedOver();
@@ -334,6 +335,22 @@ void ClipboardPasteServerTests::refusal_isSentOnlyToA12ConnectionWithTheSwitchOn
   Harness old(events, kServer, 11);
   QVERIFY(!wireCarriesPaste(static_cast<ClientProxy1_0 *>(old.proxy)->peerMinorVersion()));
   QVERIFY(wireCarriesPaste(static_cast<ClientProxy1_0 *>(on.proxy)->peerMinorVersion()));
+}
+
+void ClipboardPasteServerTests::refusal_sourceBusyTooLargeUnreadable_isWrittenAsItsDigit()
+{
+  const struct
+  {
+    PasteRefusal reason;
+    uint32_t digit;
+  } cases[] = {{PasteRefusal::Busy, 5}, {PasteRefusal::TooLarge, 6}, {PasteRefusal::Unreadable, 7}};
+  setEnabled(true);
+  for (const auto &c : cases) {
+    FakeEventQueue events;
+    Harness h(events, kServer, 12);
+    static_cast<ClientProxy1_12 *>(h.proxy)->sendPasteInvalid(PasteInvalidMsg{77, c.reason});
+    QCOMPARE(h.take(), std::string("FPIV", 4) + wire("%4i%1i", 77u, c.digit));
+  }
 }
 
 void ClipboardPasteServerTests::request_isHandedOverWhileOn()

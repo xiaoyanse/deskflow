@@ -95,6 +95,26 @@ public:
   mutable int grabs = 0;
 };
 
+//! Whether \p bytes holds the code of a paste message anywhere.
+bool holdsPasteMessage(const std::string &bytes)
+{
+  return bytes.find(kMsgFPasteRequest, 0, 4) != std::string::npos ||
+         bytes.find(kMsgFPasteInvalid, 0, 4) != std::string::npos;
+}
+
+//! \p bytes for a failure message: the length, then each byte as two hex digits.
+std::string shown(const std::string &bytes)
+{
+  std::string out = std::to_string(bytes.size()) + " bytes:";
+  const char *digits = "0123456789abcdef";
+  for (const char c : bytes) {
+    out += ' ';
+    out += digits[(c >> 4) & 0xf];
+    out += digits[c & 0xf];
+  }
+  return out;
+}
+
 } // namespace
 
 //! Reached by the private send and setup paths of Client.
@@ -229,6 +249,8 @@ private Q_SLOTS:
   void pasteRequest_isSentOnlyWhileOn_andCarriesItsFields();
   void refusal_isHandedOverWhileOn();
   void refusal_withBadValues_isDroppedAndTheNextMessageParses();
+  void refusal_withSourceBusyTooLargeUnreadable_isHandedOverWithItsReason();
+  void refusal_withReason8_isDroppedAndTheNextMessageParses();
   void refusal_whileOff_isConsumedAndNotHandedOver();
 
 private:
@@ -413,6 +435,57 @@ void ClipboardPasteGateTests::refusal_withBadValues_isDroppedAndTheNextMessagePa
   // each bad refusal is read to its end: the grab behind each one still arrives
   QCOMPARE(h.feedWithGrab(deskflow::test::toolMessage(kMsgFPasteInvalid, 0u, 2u)), 1);
   QCOMPARE(h.feedWithGrab(deskflow::test::toolMessage(kMsgFPasteInvalid, 7u, 9u)), 1);
+  QVERIFY(refusals.got.empty());
+  QVERIFY(h.client.isConnected());
+}
+
+void ClipboardPasteGateTests::refusal_withSourceBusyTooLargeUnreadable_isHandedOverWithItsReason()
+{
+  Harness h(12);
+  auto *proxy = dynamic_cast<ServerProxy1_12 *>(h.client.m_server);
+  QVERIFY(proxy != nullptr);
+  Refusals refusals;
+  proxy->setPasteMessages(&refusals);
+
+  // what a source writes for busy, too large and unreadable: the digit on the wire
+  const struct
+  {
+    uint32_t digit;
+    PasteRefusal reason;
+  } cases[] = {{5, PasteRefusal::Busy}, {6, PasteRefusal::TooLarge}, {7, PasteRefusal::Unreadable}};
+  setEnabled(true);
+  for (const auto &c : cases) {
+    // the refusal alone: read to its end, and no paste message is answered. What
+    // else the client writes on an arrival is the business of the older protocol
+    // and is not judged here; a failure shows the bytes.
+    h.feed(deskflow::test::toolMessage(kMsgFPasteInvalid, 91u, c.digit));
+    const std::string answered = paste::bytes(h.stream->takeWritten());
+    QVERIFY2(!holdsPasteMessage(answered), shown(answered).c_str());
+    QCOMPARE(refusals.got.size(), static_cast<size_t>(1));
+    QCOMPARE(refusals.got[0], (PasteInvalidMsg{91, c.reason}));
+    // the grab behind it shows the proxy found where the next message starts
+    QCOMPARE(h.feedWithGrab(std::string()), 1);
+    refusals.got.clear();
+  }
+  QVERIFY(h.client.isConnected());
+}
+
+void ClipboardPasteGateTests::refusal_withReason8_isDroppedAndTheNextMessageParses()
+{
+  Harness h(12);
+  auto *proxy = dynamic_cast<ServerProxy1_12 *>(h.client.m_server);
+  QVERIFY(proxy != nullptr);
+  Refusals refusals;
+  proxy->setPasteMessages(&refusals);
+
+  setEnabled(true);
+  // the refusal alone is read to its end without a paste message in answer; the
+  // grab behind it shows the proxy found where the next message starts
+  h.feed(deskflow::test::toolMessage(kMsgFPasteInvalid, 91u, 8u));
+  const std::string answered = paste::bytes(h.stream->takeWritten());
+  QVERIFY2(!holdsPasteMessage(answered), shown(answered).c_str());
+  QVERIFY(refusals.got.empty());
+  QCOMPARE(h.feedWithGrab(std::string()), 1);
   QVERIFY(refusals.got.empty());
   QVERIFY(h.client.isConnected());
 }

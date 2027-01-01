@@ -44,7 +44,10 @@ enum class PasteRefusal : uint8_t
   Expired = 1,   //!< the reference is older than its lifetime
   Used = 2,      //!< the token was already consumed by an earlier request
   Changed = 3,   //!< the file is not what it was when copied
-  SourceOff = 4  //!< the feature is off at the source
+  SourceOff = 4, //!< the feature is off at the source
+  Busy = 5,      //!< the source is busy with a transfer in the same direction
+  TooLarge = 6,  //!< the file is over what one transfer may carry
+  Unreadable = 7 //!< the file cannot be read at the source
 };
 
 /** FPIV answers the request of \c transferId; no transfer is started. */

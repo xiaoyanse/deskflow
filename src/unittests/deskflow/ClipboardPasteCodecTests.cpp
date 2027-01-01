@@ -100,6 +100,7 @@ private Q_SLOTS:
   void ref_badCountOrZeroToken_decodesToEmpty();
   void ref_noDecodedNameHoldsAPath();
   void messages_roundTrip();
+  void message_sourceBusyTooLargeUnreadable_roundTripOnTheWire();
   void message_withBadValues_isRefusedAndLeftEmpty();
   void message_thatIsShort_isRefusedAndLeftEmpty();
 
@@ -280,6 +281,34 @@ void ClipboardPasteCodecTests::messages_roundTrip()
   }
 }
 
+void ClipboardPasteCodecTests::message_sourceBusyTooLargeUnreadable_roundTripOnTheWire()
+{
+  // every reason a source may write, 1 to 7, as the digit on the wire
+  for (const int digit : {1, 2, 3, 4, 5, 6, 7}) {
+    const std::string wire = std::string("FPIV", 4) + be(77) + std::string(1, static_cast<char>(digit));
+    deskflow::test::MemoryStream stream;
+    stream.push(wire.substr(4));
+    PasteInvalidMsg read;
+    bool decoded = true;
+    try {
+      decode(stream, read);
+    } catch (const deskflow::filetransfer::BadFileMessageException &) {
+      decoded = false;
+    }
+    QVERIFY2(decoded, std::to_string(digit).c_str());
+    QCOMPARE(read.transferId, 77u);
+    QCOMPARE(static_cast<int>(read.reason), digit);
+    // and back: what this side writes is what the source wrote
+    WireStream out;
+    encode(out, read);
+    QCOMPARE(out.takeWritten(), wire);
+  }
+  // the next ones are nobody's: 0, 8 and 9 are refused once read to their end
+  for (const int digit : {0, 8, 9}) {
+    QVERIFY2(isRefused(be(77) + std::string(1, static_cast<char>(digit)), false), std::to_string(digit).c_str());
+  }
+}
+
 void ClipboardPasteCodecTests::message_withBadValues_isRefusedAndLeftEmpty()
 {
   const std::string token(16, '\x01');
@@ -288,10 +317,10 @@ void ClipboardPasteCodecTests::message_withBadValues_isRefusedAndLeftEmpty()
   QVERIFY(isRefused(be(7) + be(1) + std::string(16, '\0'), true));
   QVERIFY(isRefused(be(0) + be(0) + std::string(16, '\0'), true));
   QVERIFY(!isRefused(be(7) + be(1) + token, true));
-  // a refusal: id 0; reason 0; reason 5; both id and reason bad
+  // a refusal: id 0; reason 0; reason 8; both id and reason bad
   QVERIFY(isRefused(be(0) + "\x02", false));
   QVERIFY(isRefused(be(7) + std::string(1, '\0'), false));
-  QVERIFY(isRefused(be(7) + "\x05", false));
+  QVERIFY(isRefused(be(7) + "\x08", false));
   QVERIFY(isRefused(be(0) + "\xff", false));
   QVERIFY(!isRefused(be(7) + "\x04", false));
 }

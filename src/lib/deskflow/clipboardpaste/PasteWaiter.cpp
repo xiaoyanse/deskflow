@@ -20,6 +20,9 @@ bool endsBatch(PasteOutcome outcome)
   case PasteOutcome::Expired:
   case PasteOutcome::Used:
   case PasteOutcome::SourceOff:
+  case PasteOutcome::Busy:
+  case PasteOutcome::TooLarge:
+  case PasteOutcome::Unreadable:
     return true;
   case PasteOutcome::Completed:
   case PasteOutcome::TransferFailed:
@@ -113,6 +116,15 @@ bool PasteWaiter::onInvalid(const std::string &connection, const PasteInvalidMsg
     return true;
   case PasteRefusal::SourceOff:
     finishItem(PasteOutcome::SourceOff);
+    return true;
+  case PasteRefusal::Busy:
+    finishItem(PasteOutcome::Busy);
+    return true;
+  case PasteRefusal::TooLarge:
+    finishItem(PasteOutcome::TooLarge);
+    return true;
+  case PasteRefusal::Unreadable:
+    finishItem(PasteOutcome::Unreadable);
     return true;
   }
   // a reason the decoder lets through but this side does not know: keep waiting

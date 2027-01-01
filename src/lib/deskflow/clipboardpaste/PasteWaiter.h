@@ -38,6 +38,9 @@ enum class PasteOutcome : uint8_t
   Changed,           //!< the source says the file is not what it was
   SourceOff,         //!< the source says the feature is off there
   PolicyRejected,    //!< the ask policy of the source refused this pull
+  Busy,              //!< the source is busy with a transfer in the same direction
+  TooLarge,          //!< the source says the file is over what one transfer may carry
+  Unreadable,        //!< the source cannot read the file
   Aborted            //!< the paste fell back; this item and the queue are void
 };
 
@@ -84,8 +87,9 @@ struct PasteItemResult
  * kReplyTimeoutMs of silence, which tick() finds. An accepted entry is over
  * when the engine reports the end of that transfer. Every entry that ends
  * starts the next one, until the batch is reported whole, with one exception:
- * an outcome that holds for the whole reference (NoAnswer, Expired, Used and
- * SourceOff) ends the batch at once, and every entry still queued is
+ * an outcome that holds for the whole reference (NoAnswer, Expired, Used,
+ * SourceOff, Busy, TooLarge and Unreadable) ends the batch at once, and every
+ * entry still queued is
  * reported with that same outcome, without a request going out for it.
  *
  * The reports are synchronous calls into the owner. While one runs, the
