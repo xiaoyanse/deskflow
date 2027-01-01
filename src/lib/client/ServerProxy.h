@@ -13,6 +13,8 @@
 #include "deskflow/ClipboardTypes.h"
 #include "deskflow/KeyTypes.h"
 
+#include <functional>
+
 class Client;
 class ClientInfo;
 class EventQueueTimer;
@@ -52,6 +54,9 @@ public:
   void onInfoChanged();
   bool onGrabClipboard(ClipboardID);
   void onClipboardChanged(ClipboardID, const IClipboard *);
+  //! setHandshakeCompleteHandler sets what is told once the handshake with the
+  //! server is over; a null handler tells nothing.
+  void setHandshakeCompleteHandler(std::function<void()> handler);
 
   //@}
 
@@ -147,6 +152,7 @@ private:
   EventQueueTimer *m_keepAliveAlarmTimer = nullptr;
 
   MessageParser m_parser = &ServerProxy::parseHandshakeMessage;
+  std::function<void()> m_handshakeCompleteHandler;
   IEventQueue *m_events = nullptr;
   std::string m_clipboardDataCached;
   ClipboardChunkAssemblyState m_clipboardChunkState;

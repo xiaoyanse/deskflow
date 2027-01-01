@@ -178,11 +178,19 @@ public:
    */
   template <typename Proxy> void bind(Proxy &proxy)
   {
+    // The proxy tells the handshake complete; the query for the places waits
+    // for it, as the server would read a file message before then as a broken
+    // answer to its hello.
+    std::function<void()> forgetHandshake;
+    if constexpr (std::is_base_of_v<ServerProxy, Proxy>) {
+      proxy.setHandshakeCompleteHandler([this] { handshakeComplete(); });
+      forgetHandshake = [&proxy] { proxy.setHandshakeCompleteHandler(nullptr); };
+    }
     bindConnection(
         std::make_unique<filetransfer::ProxyFileMessageSink<Proxy>>(proxy),
         [&proxy](ServerProxyFileMessages *messages) { proxy.setFileMessages(messages); },
         [&proxy](bool enabled) { proxy.setFileTransferEnabled(enabled); },
-        [&proxy](uint16_t seconds) { proxy.sendSwitchPause(SwitchPauseMsg{seconds}); }
+        [&proxy](uint16_t seconds) { proxy.sendSwitchPause(SwitchPauseMsg{seconds}); }, std::move(forgetHandshake)
     );
     // only the proxy of 1.12 carries the paste messages; another one is left out
     m_pasteWire = std::make_unique<ProxyPasteWire<Proxy>>(proxy);
@@ -275,6 +283,10 @@ public:
   /// places known so far, and asks a server of 1.11 where the computers are;
   /// its answer tells the GUI the targets again, with those places.
   void requestFileTargets();
+  /// handshakeComplete tells that the handshake with the server is over. The
+  /// query for the places is held back until then: written sooner, the server
+  /// reads it in place of the answer to its hello and refuses the connection.
+  void handshakeComplete();
 
   /// @name Actions of the GUI
   //@{
@@ -322,7 +334,8 @@ public:
 private:
   void bindConnection(
       std::unique_ptr<FileMessageSink> out, FileTransferConnection::SetMessages setMessages,
-      FileTransferConnection::SetEnabled setEnabled, FileTransferConnection::SendPause sendPause
+      FileTransferConnection::SetEnabled setEnabled, FileTransferConnection::SendPause sendPause,
+      std::function<void()> forgetHandshake
   );
   /// applyToConnection opens the gate and the endpoints as the settings say.
   void applyToConnection();
@@ -410,6 +423,12 @@ private:
   /// m_peerKnowsAsk tells whether the server's answers tell a held offer
   /// apart from a refusal; it is so from 1.11 on.
   bool m_peerKnowsAsk = false;
+  /// m_handshakeDone is set once the handshake of the bound connection is
+  /// over; no file message is written on the wire before it.
+  bool m_handshakeDone = false;
+  /// m_forgetHandshake takes the handler of the handshake complete off the
+  /// proxy when the binding goes; empty for a proxy without one.
+  std::function<void()> m_forgetHandshake;
   /// m_pasteProxy is the proxy of the bound connection when it is one of 1.12,
   /// which is the only one that writes a paste request; null otherwise. It is
   /// not owned and lives as long as the binding.

@@ -31,6 +31,15 @@ namespace client = ::deskflow::client;
 namespace payload = ::deskflow::ipc;
 using client::FileTransferCoreBinding;
 
+//! completeHandshake is what Wire::handshake does, and gives what the proxy
+//! wrote while the handshake completed; Wire::handshake takes that itself.
+std::string completeHandshake(Wire &wire)
+{
+  wire.stream.push(std::string(kMsgDSetOptions, 4) + toolMessage("%4i", 0));
+  wire.events.dispatchEvent(Event(EventTypes::StreamInputReady, wire.stream.getEventTarget()));
+  return wire.drain();
+}
+
 //! testAppUtil is the app util the input module reads through; one per program.
 TestAppUtil &testAppUtil()
 {
@@ -56,6 +65,9 @@ private Q_SLOTS:
 
   void guiRequest_asksAServerOf111Once();
   void guiRequest_asksNothingOfAServerOf110();
+  void settingsBeforeHandshake_queryWaitsForTheHandshake();
+  void reconnect_eachHandshakeIsFollowedByOneQuery();
+  void settingsBeforeHandshake_asksNothingOfAServerOf110();
 
 private:
   // The settings of the run live in a scratch folder, so the client never reads
@@ -139,6 +151,104 @@ void FileTargetQueryTests::guiRequest_asksNothingOfAServerOf110()
   QCOMPARE(wire.drain(), std::string());
   QVERIFY(wire.targetPlaces.back().isEmpty());
   QCOMPARE(wire.targetLists.back(), (QStringList{QStringLiteral("host")}));
+}
+
+void FileTargetQueryTests::settingsBeforeHandshake_queryWaitsForTheHandshake()
+{
+  Wire wire;
+  QVERIFY(wire.open());
+  QTRY_VERIFY_WITH_TIMEOUT(wire.gui.isConnected(), kTimeoutMs);
+
+  // The settings arrive before the proxy is bound, as they do on a secondary
+  // that is started before its server can be reached: the GUI is told the
+  // targets all the same, and nothing goes on the wire with nothing bound.
+  QVERIFY(wire.enable());
+  for (int round = 0; round < 3; round++) {
+    QTest::qWait(kRoundMs);
+    wire.pump();
+  }
+  QCOMPARE(wire.drain(), std::string());
+
+  // The proxy is bound where the client binds it, before it says hello back.
+  // A file message here is read by the server for its hello back, which it is
+  // not: the connection is refused. Nothing may be written.
+  auto modern = std::make_unique<ServerProxy1_11>(&wire.client, &wire.stream, &wire.events);
+  wire.binding->proxyBound(modern.get());
+  for (int round = 0; round < 3; round++) {
+    QTest::qWait(kRoundMs);
+    wire.pump();
+  }
+  QCOMPARE(wire.drain(), std::string());
+
+  // The handshake complete is when the query for the places goes out, with
+  // the message that completes the handshake, and once.
+  QCOMPARE(completeHandshake(wire), std::string(kMsgFFileQuery, 4));
+  for (int round = 0; round < 3; round++) {
+    QTest::qWait(kRoundMs);
+    wire.pump();
+  }
+  QCOMPARE(wire.drain(), std::string());
+  QCOMPARE(wire.targetLists.back(), QStringList{QStringLiteral("host")});
+}
+
+void FileTargetQueryTests::reconnect_eachHandshakeIsFollowedByOneQuery()
+{
+  Wire wire;
+  QVERIFY(wire.open());
+  QTRY_VERIFY_WITH_TIMEOUT(wire.gui.isConnected(), kTimeoutMs);
+
+  // A first connection: the settings are on, and the handshake brings one query.
+  auto first = std::make_unique<ServerProxy1_11>(&wire.client, &wire.stream, &wire.events);
+  wire.binding->proxyBound(first.get());
+  QVERIFY(wire.enable());
+  QCOMPARE(completeHandshake(wire), std::string(kMsgFFileQuery, 4));
+  for (int round = 0; round < 3; round++) {
+    QTest::qWait(kRoundMs);
+    wire.pump();
+  }
+  QCOMPARE(wire.drain(), std::string());
+
+  // The connection goes and comes back with the settings still on: the proxy
+  // of the new connection writes nothing until its handshake is complete,
+  // then the one query.
+  wire.binding->proxyBound(nullptr);
+  auto second = std::make_unique<ServerProxy1_11>(&wire.client, &wire.stream, &wire.events);
+  wire.binding->proxyBound(second.get());
+  for (int round = 0; round < 3; round++) {
+    QTest::qWait(kRoundMs);
+    wire.pump();
+  }
+  QCOMPARE(wire.drain(), std::string());
+
+  QCOMPARE(completeHandshake(wire), std::string(kMsgFFileQuery, 4));
+  for (int round = 0; round < 3; round++) {
+    QTest::qWait(kRoundMs);
+    wire.pump();
+  }
+  QCOMPARE(wire.drain(), std::string());
+
+  // The proxy that went is told nothing more: a handshake message left in its
+  // stream after it was unbound writes no query.
+  wire.binding->proxyBound(nullptr);
+  QCOMPARE(completeHandshake(wire), std::string());
+}
+
+void FileTargetQueryTests::settingsBeforeHandshake_asksNothingOfAServerOf110()
+{
+  Wire wire;
+  QVERIFY(wire.open());
+  QTRY_VERIFY_WITH_TIMEOUT(wire.gui.isConnected(), kTimeoutMs);
+
+  // A server of 1.10 is not asked, whatever order the settings and the
+  // handshake come in; the GUI is told the targets all the same.
+  QVERIFY(wire.enable());
+  wire.ready();
+  QVERIFY(wire.until([&] { return wire.targetLists.back() == QStringList{QStringLiteral("host")}; }));
+  for (int round = 0; round < 3; round++) {
+    QTest::qWait(kRoundMs);
+    wire.pump();
+  }
+  QCOMPARE(wire.drain(), std::string());
 }
 
 QTEST_GUILESS_MAIN(FileTargetQueryTests)
