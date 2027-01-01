@@ -38,6 +38,22 @@ create_test(
 )
 
 create_test(
+  NAME ClipboardPasteCodecTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE ClipboardPasteCodecTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
+  NAME ClipboardPasteFeatureTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE ClipboardPasteFeatureTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
   NAME FileMessagesTests
   DEPENDS app
   LIBS arch base io ${extra_libs}
@@ -78,6 +94,14 @@ create_test(
   DEPENDS app
   LIBS arch base io ${extra_libs}
   SOURCE FileSenderTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
+  NAME SendThrottleTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE SendThrottleTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
 )
 
@@ -278,3 +302,10 @@ if(BUILD_X11_SUPPORT)
   )
 endif()
 
+create_test(
+  NAME SwitchNoticeIpcTests
+  DEPENDS app
+  LIBS base server Qt::Network
+  SOURCE SwitchNoticeIpcTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)

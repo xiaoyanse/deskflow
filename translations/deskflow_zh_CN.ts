@@ -487,6 +487,10 @@ Do you want to connect to the server?
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Transfer Center</source>
+        <translation>传输中心</translation>
+    </message>
+    <message>
         <source>This computer&apos;s name:</source>
         <translation>此计算机名称：</translation>
     </message>
@@ -762,6 +766,10 @@ Additionally, check you are able to %1 the server config file: %2</source>
 </context>
 <context>
     <name>QObject</name>
+    <message>
+        <source>Forget every transfer in the list?</source>
+        <translation>要忘记列表中的所有传输吗？</translation>
+    </message>
     <message>
         <source>fatal error</source>
         <translation>致命错误</translation>
@@ -1110,6 +1118,26 @@ Enabling this setting will disable the server config GUI.</source>
 <context>
     <name>SettingsDialog</name>
     <message>
+        <source>Unlimited</source>
+        <translation>不限</translation>
+    </message>
+    <message>
+        <source>Transfer rate</source>
+        <translation>发送速度</translation>
+    </message>
+    <message>
+        <source>Total sending speed for files sent from this computer, in KiB per second</source>
+        <translation>这台电脑发送文件的总速度，单位 KiB/s</translation>
+    </message>
+    <message>
+        <source>Send files as fast as the connection allows</source>
+        <translation>按连接允许的速度尽快发送文件</translation>
+    </message>
+    <message>
+        <source> KiB/s</source>
+        <translation> KiB/s</translation>
+    </message>
+    <message>
         <source>Preferences</source>
         <translation>首选项</translation>
     </message>
@@ -1377,6 +1405,30 @@ Enabling this setting will disable the server config GUI.</source>
         <source> s</source>
         <translation>秒</translation>
     </message>
+    <message>
+        <source>Switch notice</source>
+        <translation>切换提示</translation>
+    </message>
+    <message>
+        <source>Show for a moment which computer the cursor moved to</source>
+        <translation>短暂显示鼠标已切换到哪台电脑</translation>
+    </message>
+    <message>
+        <source>Show the computer name</source>
+        <translation>显示电脑名称</translation>
+    </message>
+    <message>
+        <source>Play a sound</source>
+        <translation>播放提示音</translation>
+    </message>
+    <message>
+        <source>Show for</source>
+        <translation>显示时长</translation>
+    </message>
+    <message>
+        <source>Seconds before the switch notice fades</source>
+        <translation>切换提示多少秒后淡出</translation>
+    </message>
 </context>
 <context>
     <name>SettingsDialogButtonBox</name>
@@ -1631,6 +1683,202 @@ Enabling this setting will disable the server config GUI.</source>
     </message>
 </context>
 <context>
+    <name>DiagnosticsExporter</name>
+    <message>
+        <source>%1 diagnostics</source>
+        <translation>%1 诊断信息</translation>
+    </message>
+    <message>
+        <source>Version: %1 (%2), Qt %3</source>
+        <translation>版本：%1（%2），Qt %3</translation>
+    </message>
+    <message>
+        <source>OS: %1, kernel %2, %3</source>
+        <translation>系统：%1，内核 %2，%3</translation>
+    </message>
+    <message>
+        <source>Mode: %1</source>
+        <translation>运行模式：%1</translation>
+    </message>
+    <message>
+        <source>Status: %1</source>
+        <translation>状态：%1</translation>
+    </message>
+    <message>
+        <source>Peer address: %1</source>
+        <translation>对端地址：%1</translation>
+    </message>
+    <message>
+        <source>Peer fingerprint: %1</source>
+        <translation>对端指纹：%1</translation>
+    </message>
+    <message>
+        <source>Encryption: %1</source>
+        <translation>加密：%1</translation>
+    </message>
+    <message>
+        <source>enabled (%1)</source>
+        <translation>已启用（%1）</translation>
+    </message>
+    <message>
+        <source>off</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>Connected clients: %1</source>
+        <translation>已连接的客户端：%1</translation>
+    </message>
+    <message>
+        <source>Retry in: %1 s</source>
+        <translation>距离重试：%1 秒</translation>
+    </message>
+    <message>
+        <source>Last failure: %1</source>
+        <translation>上次失败原因：%1</translation>
+    </message>
+    <message>
+        <source>Local addresses: %1</source>
+        <translation>本机地址：%1</translation>
+    </message>
+    <message>
+        <source>Settings:</source>
+        <translation>设置摘要：</translation>
+    </message>
+    <message>
+        <source>Recent log (last %1 lines):</source>
+        <translation>最近日志（最后 %1 行）：</translation>
+    </message>
+</context>
+<context>
+    <name>deskflow::gui::ConnectionPanel</name>
+    <message>
+        <source>No mode selected</source>
+        <translation>未选择模式</translation>
+    </message>
+    <message>
+        <source>Server</source>
+        <translation>服务端</translation>
+    </message>
+    <message>
+        <source>Client</source>
+        <translation>客户端</translation>
+    </message>
+    <message>
+        <source>Retry now</source>
+        <translation>立即重试</translation>
+    </message>
+    <message>
+        <source>Export diagnostics</source>
+        <translation>导出诊断信息</translation>
+    </message>
+    <message>
+        <source>Stops and starts the core process to retry the connection right away</source>
+        <translation>重启核心进程，立即重试连接</translation>
+    </message>
+    <message>
+        <source>Encryption: enabled (%1)</source>
+        <translation>加密：已启用（%1）</translation>
+    </message>
+    <message>
+        <source>Encryption: off</source>
+        <translation>加密：关闭</translation>
+    </message>
+    <message>
+        <source>Listening for clients</source>
+        <translation>正在等待客户端连接</translation>
+    </message>
+    <message>
+        <source>Connecting to %1</source>
+        <translation>正在连接 %1</translation>
+    </message>
+    <message>
+        <source>Connecting</source>
+        <translation>正在连接</translation>
+    </message>
+    <message>
+        <source>Connected to %1</source>
+        <translation>已连接到 %1</translation>
+    </message>
+    <message>
+        <source>Connected to clients</source>
+        <translation>已连接客户端</translation>
+    </message>
+    <message>
+        <source>Disconnected</source>
+        <translation>已断开</translation>
+    </message>
+    <message>
+        <source>Status: %1 (%2)</source>
+        <translation>状态：%1（%2）</translation>
+    </message>
+    <message>
+        <source>Peer: %1</source>
+        <translation>对端：%1</translation>
+    </message>
+    <message>
+        <source>Peer fingerprint: %1</source>
+        <translation>对端指纹：%1</translation>
+    </message>
+    <message>
+        <source>Connected clients: %1</source>
+        <translation>已连接的客户端：%1</translation>
+    </message>
+    <message>
+        <source>Retrying in %1 s</source>
+        <translation>距离重试：%1 秒</translation>
+    </message>
+    <message>
+        <source>Last failure: %1</source>
+        <translation>上次失败原因：%1</translation>
+    </message>
+    <message>
+        <source>Local addresses: %1</source>
+        <translation>本机地址：%1</translation>
+    </message>
+    <message>
+        <source>Starting</source>
+        <translation>正在启动</translation>
+    </message>
+    <message>
+        <source>Not running</source>
+        <translation>未运行</translation>
+    </message>
+</context>
+<context>
+    <name>deskflow::gui::ConnectionPanelController</name>
+    <message>
+        <source>Connection lost</source>
+        <translation>连接已断开</translation>
+    </message>
+    <message>
+        <source>Export diagnostics</source>
+        <translation>导出诊断信息</translation>
+    </message>
+    <message>
+        <source>Refused by the peer (%1)</source>
+        <translation>被对端拒绝（%1）</translation>
+    </message>
+    <message>
+        <source>Text files (*.txt)</source>
+        <translation>文本文件 (*.txt)</translation>
+    </message>
+    <message>
+        <source>The diagnostics file could not be written.</source>
+        <translation>诊断文件写入失败。</translation>
+    </message>
+</context>
+<context>
+    <name>deskflow::gui::SwitchNoticeController</name>
+    <message>
+        <source>Switched to %1</source>
+        <translation>已切换到 %1</translation>
+    </message>
+    <message>
+        <source>Switched computer</source>
+        <translation>已切换电脑</translation>
+    </message>
+</context>
+<context>
     <name>i18n</name>
     <message>
         <source>LocalizedName</source>
@@ -1672,4 +1920,83 @@ Enabling this setting will disable the server config GUI.</source>
         <translation>一台同名的计算机已经存在</translation>
     </message>
 </context>
+    <context>
+        <name>deskflow::gui::TransferCenterWindow</name>
+    <message>
+        <source>No transfers yet. Drop a file on the edge to send one.</source>
+        <translation>还没有传输过文件。把文件拖到屏幕边缘即可发送。</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>文件</translation>
+    </message>
+    <message>
+        <source>Computer</source>
+        <translation>电脑</translation>
+    </message>
+    <message>
+        <source>Direction</source>
+        <translation>方向</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>大小</translation>
+    </message>
+    <message>
+        <source>Time</source>
+        <translation>时间</translation>
+    </message>
+    <message>
+        <source>Result</source>
+        <translation>结果</translation>
+    </message>
+    <message>
+        <source>Sent to</source>
+        <translation>发送到</translation>
+    </message>
+    <message>
+        <source>Received from</source>
+        <translation>来自</translation>
+    </message>
+    <message>
+        <source>In progress</source>
+        <translation>进行中</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>已完成</translation>
+    </message>
+    <message>
+        <source>Interrupted</source>
+        <translation>已中断</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>已取消</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>失败</translation>
+    </message>
+    <message>
+        <source>sent again</source>
+        <translation>已重发</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>重试</translation>
+    </message>
+    <message>
+        <source>The file is no longer on this computer</source>
+        <translation>该文件已不在这台电脑上</translation>
+    </message>
+    <message>
+        <source>Open Folder</source>
+        <translation>打开所在文件夹</translation>
+    </message>
+    <message>
+        <source>Clear History</source>
+        <translation>清空历史</translation>
+    </message>
+    </context>
 </TS>

@@ -83,6 +83,30 @@ create_test(
 target_sources(DropWindowMapTests PRIVATE DropWindowMapTestSupport.cpp)
 
 create_test(
+  NAME DropWindowClaimTests
+  DEPENDS gui
+  SOURCE DropWindowClaimTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+target_sources(DropWindowClaimTests PRIVATE DropWindowMapTestSupport.cpp)
+
+create_test(
+  NAME TransferHistoryTests
+  DEPENDS gui
+  SOURCE TransferHistoryTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+target_sources(TransferHistoryTests PRIVATE DropWindowMapTestSupport.cpp)
+
+create_test(
+  NAME TransferCenterWindowTests
+  DEPENDS gui
+  SOURCE TransferCenterWindowTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+target_sources(TransferCenterWindowTests PRIVATE DropWindowMapTestSupport.cpp)
+
+create_test(
   NAME DropWindowPlacementTests
   DEPENDS gui
   SOURCE DropWindowPlacementTests.cpp
@@ -100,5 +124,26 @@ create_test(
   NAME DropWindowPauseTests
   DEPENDS gui
   SOURCE DropWindowPauseTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+
+create_test(
+  NAME SwitchNoticeControllerTests
+  DEPENDS gui
+  SOURCE SwitchNoticeControllerTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+
+create_test(
+  NAME SettingsDialogSwitchNoticeTests
+  DEPENDS gui
+  SOURCE SettingsDialogSwitchNoticeTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+
+create_test(
+  NAME ConnectionPanelTests
+  DEPENDS gui
+  SOURCE ConnectionPanelTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
 )

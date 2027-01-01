@@ -97,6 +97,7 @@ private Q_SLOTS:
   void payload_unknownField_isIgnored();
   void payload_missingOrWrongField_isRejected();
   void fileTransferState_name_isOptional();
+  void fileTransferState_peerPathRole_areOptional();
   void fileTransferState_statesAreSharedWords();
   void fileTransferState_reasonsAreSharedWords();
   void fileReceiveResolved_reasonsAreSharedWords();
@@ -270,6 +271,53 @@ void IpcPayloadTests::fileTransferState_name_isOptional()
 
   auto wrongType = toJson(state);
   wrongType.insert(QStringLiteral("name"), 7);
+  QVERIFY(!decodePayload<FileTransferState>(encodedObject(wrongType)).has_value());
+}
+
+void IpcPayloadTests::fileTransferState_peerPathRole_areOptional()
+{
+  // A core of a version before the three sends none of the keys, and empty
+  // values add none: the payload reads as it always did.
+  auto bare = toJson(FileTransferState{5, TransferStates::Receiving, 1, 9, QString(), QString()});
+  QVERIFY(!bare.contains(QStringLiteral("peer")));
+  QVERIFY(!bare.contains(QStringLiteral("path")));
+  QVERIFY(!bare.contains(QStringLiteral("role")));
+  auto decoded = decodePayload<FileTransferState>(encodedObject(bare));
+  QVERIFY(decoded.has_value());
+  QVERIFY(decoded->peer.isEmpty());
+  QVERIFY(decoded->path.isEmpty());
+  QVERIFY(decoded->role.isEmpty());
+
+  // All three travel and come back, with a peer and a path of Chinese text.
+  FileTransferState state;
+  state.id = 5;
+  state.state = TransferStates::Receiving;
+  state.transferred = 9;
+  state.size = 9;
+  state.name = QStringLiteral("报告 (2).txt");
+  state.peer = QStringLiteral("笔记本电脑");
+  state.path = QStringLiteral("D:/下载/报告 (2).txt");
+  state.role = TransferStates::Receiving;
+  QVERIFY(roundTrips(state));
+  decoded = decodePayload<FileTransferState>(encodePayload(state));
+  QVERIFY(decoded.has_value());
+  QCOMPARE(decoded->peer, QStringLiteral("笔记本电脑"));
+  QCOMPARE(decoded->path, QStringLiteral("D:/下载/报告 (2).txt"));
+  QCOMPARE(decoded->role, TransferStates::Receiving);
+
+  // A payload with some of the three keeps them; each key stands alone.
+  auto onlyPeer = toJson(state);
+  onlyPeer.remove(QStringLiteral("path"));
+  onlyPeer.remove(QStringLiteral("role"));
+  decoded = decodePayload<FileTransferState>(encodedObject(onlyPeer));
+  QVERIFY(decoded.has_value());
+  QCOMPARE(decoded->peer, QStringLiteral("笔记本电脑"));
+  QVERIFY(decoded->path.isEmpty());
+  QVERIFY(decoded->role.isEmpty());
+
+  // A key that is not a text is rejected, as the other optional keys are.
+  auto wrongType = toJson(state);
+  wrongType.insert(QStringLiteral("role"), 7);
   QVERIFY(!decodePayload<FileTransferState>(encodedObject(wrongType)).has_value());
 }
 

@@ -8,6 +8,7 @@
 
 #include "base/Log.h"
 #include "common/IpcPayload.h"
+#include "common/SwitchNoticePayload.h"
 #include "common/VersionInfo.h"
 
 #include <QLocalServer>
@@ -241,7 +242,8 @@ void IpcServer::broadcastCommand(const QString &command, const QString &args)
     // one to the next client would show state that no longer holds.
     const bool transient =
         command == payload::Commands::FileTransferState || command == payload::Commands::FileTargets ||
-        command == payload::Commands::FileReceiveRequest || command == payload::Commands::SwitchPauseState;
+        command == payload::Commands::FileReceiveRequest || command == payload::Commands::SwitchPauseState ||
+        command == payload::SwitchNoticeCommand;
     if (transient) {
       LOG_VERBOSE(
           "%s ipc server has no clients, transient message dropped: %s", m_typeName.constData(),

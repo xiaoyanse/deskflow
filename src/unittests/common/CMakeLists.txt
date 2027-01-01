@@ -56,3 +56,10 @@ create_test(
   SOURCE FileTargetPlacesTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/common"
 )
+
+create_test(
+  NAME SwitchNoticePayloadTests
+  DEPENDS common
+  SOURCE SwitchNoticePayloadTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/common"
+)

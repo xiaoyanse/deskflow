@@ -254,7 +254,10 @@ void FileTransferController::onTransferState(const QString &args)
     return;
   }
   storeTransferState(*state);
-  Q_EMIT transferStatusUpdated(state->id, state->state, state->transferred, state->size, state->error, state->name);
+  Q_EMIT transferStatusUpdated(
+      state->id, state->state, state->transferred, state->size, state->error, state->name, state->peer, state->path,
+      state->role
+  );
 }
 
 /**

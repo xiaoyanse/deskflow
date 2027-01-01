@@ -16,6 +16,7 @@
 #include "deskflow/filetransfer/FileSettings.h"
 #include "gui/TlsUtility.h"
 #include "gui/core/NetworkMonitor.h"
+#include "gui/dialogs/SwitchNoticeSettings.h"
 #include "gui/widgets/SettingsDialogButtonBox.h"
 
 #include <QComboBox>
@@ -34,6 +35,7 @@ SettingsDialog::SettingsDialog(QWidget *parent, const ServerConfig &serverConfig
 
   ui->setupUi(this);
   layout()->addWidget(m_buttonBox);
+  deskflow::gui::initSwitchNoticeSettings(*ui);
   ui->tabWidget->setCurrentIndex(0);
 
   // these are enabled by the control next to them
@@ -45,6 +47,11 @@ SettingsDialog::SettingsDialog(QWidget *parent, const ServerConfig &serverConfig
   ui->sbWindowAutoHideSeconds->setRange(
       deskflow::filetransfer::kWindowAutoHideSecondsMin, deskflow::filetransfer::kWindowAutoHideSecondsMax
   );
+  // the page asks for KiB per second and the key stores the same, so nothing
+  // between the bounds is lost; the checkbox stands for no cap at all
+  ui->sbSendRateKb->setRange(deskflow::filetransfer::kSendRateKbMin, deskflow::filetransfer::kSendRateKbMax);
+  ui->sbSendRateKb->setSingleStep(static_cast<int>(deskflow::filetransfer::kSendRateKbStep));
+  connect(ui->cbSendRateUnlimited, &QCheckBox::toggled, ui->sbSendRateKb, &QSpinBox::setDisabled);
 
   // set up the language combo
   I18N::reDetectLanguages();
@@ -156,6 +163,8 @@ void SettingsDialog::initConnections() const
   connect(ui->cbNotifyOnReceive, &QCheckBox::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->sbMaxSizeMb, &QSpinBox::valueChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->sbWindowAutoHideSeconds, &QSpinBox::valueChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
+  connect(ui->sbSendRateKb, &QSpinBox::valueChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
+  connect(ui->cbSendRateUnlimited, &QCheckBox::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->lineReceiveDir, &QLineEdit::textChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(Settings::instance(), &Settings::settingsWritableChanged, this, &SettingsDialog::updateControls);
 }
@@ -275,6 +284,11 @@ void SettingsDialog::accept()
   Settings::setValue(Settings::FileTransfer::NotifyOnReceive, ui->cbNotifyOnReceive->isChecked());
   Settings::setValue(Settings::FileTransfer::MaxSizeMb, ui->sbMaxSizeMb->value());
   Settings::setValue(Settings::FileTransfer::WindowAutoHideSeconds, ui->sbWindowAutoHideSeconds->value());
+  Settings::setValue(
+      Settings::FileTransfer::SendRateKb,
+      ui->cbSendRateUnlimited->isChecked() ? qint64(0) : static_cast<qint64>(ui->sbSendRateKb->value())
+  );
+  deskflow::gui::saveSwitchNoticeSettings(*ui);
 
   Settings::ProcessMode mode;
   if (ui->groupService->isChecked())
@@ -310,6 +324,12 @@ void SettingsDialog::loadFromConfig()
   ui->cbNotifyOnReceive->setChecked(Settings::value(Settings::FileTransfer::NotifyOnReceive).toBool());
   ui->sbMaxSizeMb->setValue(Settings::value(Settings::FileTransfer::MaxSizeMb).toInt());
   ui->sbWindowAutoHideSeconds->setValue(Settings::value(Settings::FileTransfer::WindowAutoHideSeconds).toInt());
+  // the key holds KiB per second and the page asks for the same; the checkbox
+  // carries the no-cap setting, which the key stores as zero
+  const qint64 sendRateKb = Settings::value(Settings::FileTransfer::SendRateKb).toLongLong();
+  ui->cbSendRateUnlimited->setChecked(sendRateKb == 0);
+  ui->sbSendRateKb->setValue(sendRateKb == 0 ? deskflow::filetransfer::kSendRateKbMin : sendRateKb);
+  deskflow::gui::loadSwitchNoticeSettings(*ui);
 
   const auto processMode = Settings::value(Settings::Core::ProcessMode).value<Settings::ProcessMode>();
   ui->groupService->setChecked(processMode == Settings::ProcessMode::Service);
@@ -438,6 +458,9 @@ void SettingsDialog::updateControls()
   ui->cbNotifyOnReceive->setEnabled(writable);
   ui->sbMaxSizeMb->setEnabled(writable);
   ui->sbWindowAutoHideSeconds->setEnabled(writable);
+  ui->cbSendRateUnlimited->setEnabled(writable);
+  ui->sbSendRateKb->setEnabled(writable && !ui->cbSendRateUnlimited->isChecked());
+  ui->groupSwitchNotice->setEnabled(writable);
 
   // Portable mode only ever applies to Windows.
   // Daemon options should only be available on Windows when *not* in portable mode.
@@ -500,10 +523,13 @@ bool SettingsDialog::isModified() const
       (ui->sbMaxSizeMb->value() != Settings::value(Settings::FileTransfer::MaxSizeMb).toInt()) ||
       (ui->sbWindowAutoHideSeconds->value() !=
        Settings::value(Settings::FileTransfer::WindowAutoHideSeconds).toInt()) ||
+      ((ui->cbSendRateUnlimited->isChecked() ? qint64(0) : static_cast<qint64>(ui->sbSendRateKb->value())) !=
+       Settings::value(Settings::FileTransfer::SendRateKb).toLongLong()) ||
       (I18N::nativeTo639Name(ui->comboLanguage->currentText()) != Settings::value(Settings::Core::Language).toString());
 
   if (!ignoreInterface)
     modified = modified || ui->comboInterface->currentText() != Settings::value(Settings::Core::Interface).toString();
+  modified = modified || deskflow::gui::switchNoticeSettingsModified(*ui);
   return modified;
 }
 
@@ -547,7 +573,9 @@ bool SettingsDialog::isDefault() const
       (ui->sbMaxSizeMb->value() == Settings::defaultValue(Settings::FileTransfer::MaxSizeMb).toInt()) &&
       (ui->sbWindowAutoHideSeconds->value() ==
        Settings::defaultValue(Settings::FileTransfer::WindowAutoHideSeconds).toInt()) &&
-      (ui->comboLanguage->currentText() == "English")
+      ((ui->cbSendRateUnlimited->isChecked() ? qint64(0) : static_cast<qint64>(ui->sbSendRateKb->value())) ==
+       Settings::defaultValue(Settings::FileTransfer::SendRateKb).toLongLong()) &&
+      deskflow::gui::switchNoticeSettingsDefault(*ui) && (ui->comboLanguage->currentText() == "English")
   );
 }
 
@@ -592,6 +620,7 @@ void SettingsDialog::resetToDefault()
   ui->lblDebugWarning->setVisible(false);
 
   ui->comboInterface->setCurrentIndex(0);
+  deskflow::gui::resetSwitchNoticeSettings(*ui);
 
   qDebug() << "reset to default values";
   updateControls();

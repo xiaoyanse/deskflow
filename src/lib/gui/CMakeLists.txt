@@ -42,14 +42,26 @@ add_library(${target} STATIC
   config/ServerConfig.h
   core/CoreProcess.cpp
   core/CoreProcess.h
+  core/AddressChangeReconnect.cpp
+  core/AddressChangeReconnect.h
+  core/ConnectionPanelController.cpp
+  core/ConnectionPanelController.h
+  core/DiagnosticsExporter.cpp
+  core/DiagnosticsExporter.h
   core/FileTransferController.cpp
   core/FileTransferController.h
   core/FileTransferNotifier.cpp
   core/FileTransferNotifier.h
   core/FileTransferSettingsBridge.cpp
   core/FileTransferSettingsBridge.h
+  core/FileReveal.h
+  core/RetryGate.h
+  core/TransferHistory.cpp
+  core/TransferHistory.h
   core/NetworkMonitor.cpp
   core/NetworkMonitor.h
+  core/SwitchNoticeController.cpp
+  core/SwitchNoticeController.h
   dialogs/AboutDialog.cpp
   dialogs/AboutDialog.h
   dialogs/AboutDialog.ui
@@ -74,6 +86,8 @@ add_library(${target} STATIC
   dialogs/ServerConfigDialog.cpp
   dialogs/ServerConfigDialog.h
   dialogs/ServerConfigDialog.ui
+  dialogs/SwitchNoticeSettings.cpp
+  dialogs/SwitchNoticeSettings.h
   dialogs/SettingsDialog.cpp
   dialogs/SettingsDialog.h
   dialogs/SettingsDialog.ui
@@ -105,10 +119,14 @@ add_library(${target} STATIC
   validators/IpAddressValidator.h
   widgets/ComputerSetupView.cpp
   widgets/ComputerSetupView.h
+  widgets/ConnectionPanel.cpp
+  widgets/ConnectionPanel.h
   widgets/DropTargetArea.cpp
   widgets/DropTargetArea.h
   widgets/DropTargetLayout.cpp
   widgets/DropTargetLayout.h
+  widgets/TransferCenterWindow.cpp
+  widgets/TransferCenterWindow.h
   widgets/DropTargetMap.cpp
   widgets/DropTargetMap.h
   widgets/DropWindow.cpp
@@ -131,6 +149,8 @@ add_library(${target} STATIC
   widgets/SearchWidget.cpp
   widgets/StatusBar.cpp
   widgets/StatusBar.h
+  widgets/SwitchNoticeWidget.cpp
+  widgets/SwitchNoticeWidget.h
   widgets/SettingsDialogButtonBox.cpp
   widgets/SettingsDialogButtonBox.h
 )

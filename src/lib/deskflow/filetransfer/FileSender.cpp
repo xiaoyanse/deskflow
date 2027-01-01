@@ -76,9 +76,10 @@ private:
 
 } // namespace
 
-FileSender::FileSender(ReadCallback source, OutputCallback output)
+FileSender::FileSender(ReadCallback source, OutputCallback output, std::shared_ptr<SendThrottle> throttle)
     : m_source(std::move(source)),
-      m_output(std::move(output))
+      m_output(std::move(output)),
+      m_throttle(std::move(throttle))
 {
 }
 
@@ -271,6 +272,11 @@ void FileSender::fillWindow()
 
     const uint64_t windowEnd = static_cast<uint64_t>(m_ackedChunks) + m_credit;
     if (m_sentChunks >= windowEnd) {
+      return;
+    }
+    // the shared bucket caps how fast chunks leave; a denial waits for the
+    // wall clock, and the next window update or worker tick pumps again
+    if (m_throttle && !m_throttle->acquire(static_cast<uint32_t>(m_prefetched.size()))) {
       return;
     }
 

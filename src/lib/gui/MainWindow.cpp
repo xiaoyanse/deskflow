@@ -28,11 +28,16 @@
 #include "gui/TlsUtility.h"
 #include "gui/core/CoreProcess.h"
 #include "gui/core/FileTransferController.h"
+#include "gui/core/ConnectionPanelController.h"
 #include "gui/core/FileTransferNotifier.h"
+#include "gui/core/SwitchNoticeController.h"
+#include "gui/core/TransferHistory.h"
 #include "gui/dialogs/FileReceivePromptDialog.h"
 #include "gui/ipc/DaemonIpcClient.h"
+#include "gui/widgets/ConnectionPanel.h"
 #include "gui/widgets/DropWindow.h"
 #include "gui/widgets/LogDock.h"
+#include "gui/widgets/TransferCenterWindow.h"
 #include "net/FingerprintDatabase.h"
 #include "widgets/StatusBar.h"
 
@@ -248,6 +253,29 @@ void MainWindow::setupControls()
     ui->btnSaveServerConfig->setIconSize(QSize(22, 22));
   }
   setStatusBar(m_statusBar);
+
+  m_connectionPanel = new ConnectionPanel(this);
+  ui->_2->addWidget(m_connectionPanel);
+  m_connectionPanelController =
+      new ConnectionPanelController(m_coreProcess, *m_networkMonitor, *m_connectionPanel, this);
+
+  // the entry of the transfer center; the window itself opens on demand
+  m_transferCenterButton = new QPushButton(tr("Transfer Center"), this);
+  ui->_2->addWidget(m_transferCenterButton);
+  connect(m_transferCenterButton, &QPushButton::clicked, this, [this] {
+    // a fresh core session means a fresh controller: the window follows it
+    if (!m_transferCenter || m_transferCenter->controller() != m_fileTransferController) {
+      // the window of the earlier session is let go of, so it stops listening
+      // to the history and is not left behind unseen
+      if (m_transferCenter) {
+        m_transferCenter->deleteLater();
+      }
+      m_transferCenter = new TransferCenterWindow(m_transferHistory, m_fileTransferController, this);
+    }
+    m_transferCenter->show();
+    m_transferCenter->raise();
+    m_transferCenter->activateWindow();
+  });
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -568,11 +596,7 @@ void MainWindow::updateModeControls()
   if (ui->lblIpAddresses->isVisible())
     updateNetworkInfo();
 
-  if (isServer) {
-    m_networkMonitor->startMonitoring();
-  } else {
-    m_networkMonitor->stopMonitoring();
-  }
+  m_connectionPanelController->syncMonitoring();
 
   if (isServer || isClient)
     updateModeControlLabels();
@@ -759,6 +783,17 @@ void MainWindow::createFileTransferController()
     m_fileReceivePrompt->deleteLater();
   }
   m_fileTransferController = new FileTransferController(m_coreProcess.coreIpcClient(), this);
+  deskflow::gui::SwitchNoticeController::attach(m_coreProcess.coreIpcClient(), this);
+
+  // the transfer center: the history is created once and survives the restarts
+  // of the core; what the last session left running counts as interrupted
+  if (!m_transferHistory) {
+    m_transferHistory = new deskflow::gui::TransferHistory(
+        Settings::settingsPath() + QStringLiteral("/transfer-history.json"), {}, this
+    );
+    m_transferHistory->markUnfinishedInterrupted();
+  }
+  m_transferHistory->attachToController(m_fileTransferController);
 
   m_fileTransferNotifier = new FileTransferNotifier(m_fileTransferController, this);
   m_fileTransferNotifier->setShowMessage([this](const QString &title, const QString &body) {
@@ -1150,12 +1185,15 @@ void MainWindow::hide()
 void MainWindow::changeEvent(QEvent *e)
 {
   QMainWindow::changeEvent(e);
-  if (e->type() == QEvent::PaletteChange) {
+  if (e->type() == QEvent::Show || e->type() == QEvent::Hide) {
+    m_connectionPanelController->setWindowVisible(isVisible());
+  } else if (e->type() == QEvent::PaletteChange) {
     updateIconTheme();
     setWindowIcon(QIcon::fromTheme(kRevFqdnName));
     setTrayIcon();
   } else if (e->type() == QEvent::LanguageChange) {
     ui->retranslateUi(this);
+    m_connectionPanelController->retranslate();
     updateModeControlLabels();
     updateNetworkInfo();
     updateStatus();

@@ -44,6 +44,9 @@ const QString kPaused = QStringLiteral("paused");
 const QString kSecondsLeft = QStringLiteral("secondsLeft");
 const QString kReason = QStringLiteral("reason");
 const QString kSource = QStringLiteral("source");
+const QString kSendRate = QStringLiteral("sendRateKb");
+const QString kPeer = QStringLiteral("peer");
+const QString kRole = QStringLiteral("role");
 
 bool isInteger(double value)
 {
@@ -193,12 +196,16 @@ bool readId(const QJsonObject &object, quint32 &value)
 
 QJsonObject toJson(const FileSettings &value)
 {
-  return makeObject(
+  QJsonObject object = makeObject(
       {{kEnabled, value.enabled},
        {kReceiveDir, value.receiveDir},
        {kAskBeforeReceive, value.askBeforeReceive},
        {kMaxSizeMb, static_cast<double>(value.maxSizeMb)}}
   );
+  if (value.sendRateKb != 0) {
+    object.insert(kSendRate, static_cast<double>(value.sendRateKb));
+  }
+  return object;
 }
 
 QJsonObject toJson(const FileSend &value)
@@ -262,6 +269,15 @@ QJsonObject toJson(const FileTransferState &value)
   if (!value.name.isEmpty()) {
     object.insert(kName, value.name);
   }
+  if (!value.peer.isEmpty()) {
+    object.insert(kPeer, value.peer);
+  }
+  if (!value.path.isEmpty()) {
+    object.insert(kPath, value.path);
+  }
+  if (!value.role.isEmpty()) {
+    object.insert(kRole, value.role);
+  }
   return object;
 }
 
@@ -278,6 +294,16 @@ template <> std::optional<FileSettings> fromJson<FileSettings>(const QJsonObject
       !readValue(object, kMaxSizeMb, value.maxSizeMb)) {
     return std::nullopt;
   }
+  // the send cap is optional: a GUI of a version before it sends none, which
+  // reads as no cap
+  const auto sendRate = object.value(kSendRate);
+  if (sendRate.isUndefined()) {
+    return value;
+  }
+  if (!sendRate.isDouble()) {
+    return std::nullopt;
+  }
+  value.sendRateKb = static_cast<qint64>(sendRate.toDouble());
   return value;
 }
 
@@ -385,6 +411,23 @@ template <> std::optional<FileTransferState> fromJson<FileTransferState>(const Q
     return std::nullopt;
   }
   value.name = name.toString();
+  // peer, path and role are optional: what is missing reads as empty, which
+  // is what a payload of a core before them carries
+  const auto peer = object.value(kPeer);
+  if (!peer.isString() && !peer.isUndefined()) {
+    return std::nullopt;
+  }
+  value.peer = peer.toString();
+  const auto path = object.value(kPath);
+  if (!path.isString() && !path.isUndefined()) {
+    return std::nullopt;
+  }
+  value.path = path.toString();
+  const auto role = object.value(kRole);
+  if (!role.isString() && !role.isUndefined()) {
+    return std::nullopt;
+  }
+  value.role = role.toString();
   return value;
 }
 

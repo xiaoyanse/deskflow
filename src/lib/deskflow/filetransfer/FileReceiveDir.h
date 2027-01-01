@@ -24,4 +24,13 @@ namespace deskflow::filetransfer {
  */
 std::optional<QString> resolveReceiveDir(const QString &configured);
 
+/**
+ * @brief landingPath is the path a received file is expected to take: the
+ * resolved receive folder joined with @p name. The receiver may still land it
+ * under a name of its own, so this is the best knowledge of a transfer that
+ * has not ended yet, not a promise.
+ * @return empty when the folder cannot be resolved or @p name is empty.
+ */
+QString landingPath(const QString &configured, const QString &name);
+
 } // namespace deskflow::filetransfer

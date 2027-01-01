@@ -46,6 +46,7 @@ private Q_SLOTS:
   void send_unreadableFile_failsBeforeTheOffer();
   void send_withoutAConnection_isFailedAtOnce();
   void send_withoutResultInTime_isFailedOnTick();
+  void send_statesCarryThePeerTheSourceAndTheRole();
   void receivedFile_andSentFile_doNotShareAnId();
   void refusalReason_mapsTheNewAnswers();
   void transferStartAndEnd_areLoggedWithPeerAndReason();
@@ -325,6 +326,61 @@ void FileTransferSendTests::transferStartAndEnd_areLoggedWithPeerAndReason()
   QVERIFY(capture.lines().at(2).contains(QStringLiteral("sending")));
   QVERIFY(capture.lines().at(3).contains(QStringLiteral("finished")));
   QVERIFY(capture.lines().at(3).contains(QStringLiteral("notes (1).txt")));
+}
+
+void FileTransferSendTests::send_statesCarryThePeerTheSourceAndTheRole()
+{
+  // A send without a connection: it fails at once, but it says the peer it
+  // was meant for and the file it was.
+  ManagerRig unbound;
+  unbound.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+  QCOMPARE(unbound.states.back().state, TransferStates::Failed);
+  QCOMPARE(unbound.states.back().peer, QStringLiteral("server"));
+  QCOMPARE(unbound.states.back().path, QStringLiteral("C:/tmp/notes.txt"));
+  QCOMPARE(unbound.states.back().role, TransferStates::Sending);
+
+  ManagerRig rig;
+  rig.connect();
+
+  // A file that cannot be read fails before the offer, with the same fields.
+  rig.manager.sendFile(QStringLiteral("C:/tmp/missing.txt"));
+  QCOMPARE(rig.states.back().state, TransferStates::Failed);
+  QCOMPARE(rig.states.back().peer, QStringLiteral("server"));
+  QCOMPARE(rig.states.back().path, QStringLiteral("C:/tmp/missing.txt"));
+  QCOMPARE(rig.states.back().role, TransferStates::Sending);
+
+  // A send that runs carries the peer, the source file and the direction in
+  // every report; a refusal by the peer keeps them.
+  rig.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+  rig.proxy.arrive(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
+  rig.proxy.arrive(FileAckMsg{1, 0});
+  QCOMPARE(rig.states.back().peer, QStringLiteral("server"));
+  QCOMPARE(rig.states.back().path, QStringLiteral("C:/tmp/notes.txt"));
+  QCOMPARE(rig.states.back().role, TransferStates::Sending);
+  rig.proxy.arrive(FileResultMsg{1, TransferResultOk, "notes (1).txt"});
+  QCOMPARE(rig.states.back().state, TransferStates::Finished);
+  QCOMPARE(rig.states.back().peer, QStringLiteral("server"));
+  QCOMPARE(rig.states.back().path, QStringLiteral("C:/tmp/notes.txt"));
+  QCOMPARE(rig.states.back().role, TransferStates::Sending);
+
+  rig.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+  rig.proxy.arrive(FileAcceptMsg{2, AnswerDenied, 0});
+  QCOMPARE(rig.states.back().state, TransferStates::Failed);
+  QCOMPARE(rig.states.back().peer, QStringLiteral("server"));
+  QCOMPARE(rig.states.back().path, QStringLiteral("C:/tmp/notes.txt"));
+  QCOMPARE(rig.states.back().role, TransferStates::Sending);
+
+  // A second send while one runs cannot start; it still says its file. The
+  // transfer that runs first took one chunk of credit, so it is on the wire;
+  // after a refusal alone nothing runs and a next send would only start.
+  rig.manager.sendFile(QStringLiteral("C:/tmp/long.bin"));
+  rig.proxy.arrive(FileAcceptMsg{3, AnswerAccept, 1});
+  rig.manager.sendFile(QStringLiteral("C:/tmp/notes.txt"));
+  QCOMPARE(rig.states.back().state, TransferStates::Failed);
+  QCOMPARE(rig.states.back().error, TransferReasons::Busy);
+  QCOMPARE(rig.states.back().peer, QStringLiteral("server"));
+  QCOMPARE(rig.states.back().path, QStringLiteral("C:/tmp/notes.txt"));
+  QCOMPARE(rig.states.back().role, TransferStates::Sending);
 }
 
 } // namespace deskflow::test

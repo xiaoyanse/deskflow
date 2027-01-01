@@ -8,7 +8,9 @@
 #include "server/PrimaryClient.h"
 
 #include "base/Log.h"
+#include "deskflow/Clipboard.h"
 #include "deskflow/Computer.h"
+#include "deskflow/clipboardpaste/PasteFeature.h"
 //
 // PrimaryClient
 //
@@ -120,8 +122,9 @@ void PrimaryClient::setClipboard(ClipboardID id, const IClipboard *clipboard)
     // this clipboard is now clean
     m_clipboardDirty[id] = false;
 
-    // set clipboard
-    m_computer->setClipboard(id, clipboard);
+    // set clipboard; a file reference reaches the primary itself only while the feature is on
+    Clipboard withoutReference;
+    m_computer->setClipboard(id, deskflow::clipboardpaste::forPrimaryClipboard(clipboard, withoutReference));
   }
 }
 

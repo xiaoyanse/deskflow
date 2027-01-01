@@ -90,7 +90,10 @@ private:
   void renewSwitchPause();
   void pauseSwitch();
   void releaseSwitchPause();
-  void onTransferStatusUpdated(quint32 id, const QString &state, qint64 transferred, qint64 size, const QString &error);
+  void onTransferStatusUpdated(
+      quint32 id, const QString &state, qint64 transferred, qint64 size, const QString &error, const QString &name,
+      const QString &peer, const QString &path, const QString &role
+  );
   void updateProgress(const QString &text, qint64 transferred, qint64 size);
   void startAutoHideTimer();
 
@@ -103,6 +106,10 @@ private:
   QTimer *m_autoHideTimer = nullptr;
   QTimer *m_renewTimer = nullptr;
   QString m_filePath;
+  /// m_target is the computer the file in hand was sent to; with the peer and
+  /// the role of a report it identifies the transfer of this window, where a
+  /// report of a file arriving at the same time would be mistaken for it.
+  QString m_target;
   quint32 m_transferId = 0;
   bool m_awaitingTransferId = false;
   bool m_pauseActive = false;

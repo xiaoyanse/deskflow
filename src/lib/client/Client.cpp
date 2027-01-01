@@ -14,6 +14,7 @@
 #include "client/ServerProxy.h"
 #include "client/ServerProxy1_10.h"
 #include "client/ServerProxy1_11.h"
+#include "client/ServerProxy1_12.h"
 #include "client/ServerProxy1_7.h"
 #include "client/ServerProxy1_8.h"
 #include "client/ServerProxy1_9.h"
@@ -22,6 +23,7 @@
 #include "deskflow/Clipboard.h"
 #include "deskflow/Computer.h"
 #include "deskflow/DeskflowException.h"
+#include "deskflow/clipboardpaste/PasteFeature.h"
 #include "deskflow/IPlatformComputer.h"
 #include "deskflow/PacketStreamFilter.h"
 #include "deskflow/ProtocolTypes.h"
@@ -422,6 +424,9 @@ void Client::sendClipboard(ClipboardID id)
   }
   m_computer->getClipboard(id, &clipboard);
 
+  // a file reference leaves on this connection only if it negotiated 1.12
+  deskflow::clipboardpaste::applySendGate(clipboard, m_negotiatedMinor);
+
   // check time
   if (m_timeClipboard[id] == 0 || clipboard.getTime() != m_timeClipboard[id]) {
     // marshall the data
@@ -508,6 +513,7 @@ bool Client::setupComputer(int16_t protocolMinor)
   // and takes its handlers over, so the connection follows the new target.
   m_stream = new ReplayStream(m_events, m_stream);
   setupConnection();
+  m_negotiatedMinor = protocolMinor;
 
   // only 1.6 and later have a proxy: the clipboard, mouse wheel and key message formats
   // differ below that, and nothing older (synergy 1.4 and earlier) still needs supporting.
@@ -530,6 +536,9 @@ bool Client::setupComputer(int16_t protocolMinor)
     break;
   case 11:
     m_server = new ServerProxy1_11(this, m_stream, m_events);
+    break;
+  case 12:
+    m_server = new ServerProxy1_12(this, m_stream, m_events);
     break;
   default:
     break;
@@ -751,8 +760,9 @@ void Client::handleHello()
     return;
   }
 
-  int16_t helloBackMinor = kProtocolMinorVersion;
-  if (serverMinor < kProtocolMinorVersion) {
+  // 1.12 is offered only while paste-to-send-files is on here
+  int16_t helloBackMinor = deskflow::clipboardpaste::advertisedMinor();
+  if (serverMinor < helloBackMinor) {
     helloBackMinor = serverMinor;
     LOG_INFO(
         "downgrading client protocol version from %d.%d to %d.%d", //

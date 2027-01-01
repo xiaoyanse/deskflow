@@ -30,6 +30,7 @@
 
 class QAction;
 class QMenu;
+class QPushButton;
 class QLocalServer;
 
 class DeskflowApplication;
@@ -41,10 +42,14 @@ class MainWindow;
 }
 
 namespace deskflow::gui {
+class ConnectionPanel;
+class ConnectionPanelController;
 class DropWindow;
 class FileReceivePromptDialog;
 class FileTransferController;
 class FileTransferNotifier;
+class TransferCenterWindow;
+class TransferHistory;
 } // namespace deskflow::gui
 
 namespace deskflow::gui::ipc {
@@ -206,6 +211,10 @@ private:
   deskflow::gui::FileTransferController *m_fileTransferController = nullptr;
   deskflow::gui::FileTransferNotifier *m_fileTransferNotifier = nullptr;
   deskflow::gui::DropWindow *m_dropWindow = nullptr;
+  // the transfer center: the history lives here, the window opens on demand
+  deskflow::gui::TransferHistory *m_transferHistory = nullptr;
+  deskflow::gui::TransferCenterWindow *m_transferCenter = nullptr;
+  QPushButton *m_transferCenterButton = nullptr;
   QPointer<deskflow::gui::FileReceivePromptDialog> m_fileReceivePrompt;
   QPointer<deskflow::gui::ipc::CoreIpcClient> m_dropWindowClient;
 
@@ -232,6 +241,8 @@ private:
   QAction *m_actionTraySendFile = nullptr;
   QAction *m_actionShowHelp = nullptr;
 
+  deskflow::gui::ConnectionPanel *m_connectionPanel = nullptr;
+  deskflow::gui::ConnectionPanelController *m_connectionPanelController = nullptr;
   // Network monitoring
   NetworkMonitor *m_networkMonitor = nullptr;
   QString m_currentIpAddress;

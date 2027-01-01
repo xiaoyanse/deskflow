@@ -46,8 +46,16 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   filetransfer/FileSender.h
   filetransfer/FileSettings.cpp
   filetransfer/FileSettings.h
+  filetransfer/SendThrottle.cpp
+  filetransfer/SendThrottle.h
   filetransfer/FileReceiver.cpp
   filetransfer/FileReceiver.h
+  clipboardpaste/PasteFeature.cpp
+  clipboardpaste/PasteFeature.h
+  clipboardpaste/PasteFileRef.cpp
+  clipboardpaste/PasteFileRef.h
+  clipboardpaste/PasteProtocol.cpp
+  clipboardpaste/PasteProtocol.h
   filetransfer/FileTransferWorker.cpp
   filetransfer/FileTransferWorker.h
   filetransfer/FileAskGate.cpp
@@ -122,6 +130,8 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   ipc/CoreIpc.h
   ipc/CoreIpcServer.cpp
   ipc/CoreIpcServer.h
+  ipc/SwitchNoticeIpc.cpp
+  ipc/SwitchNoticeIpc.h
   ../server/ServerFilePeer.cpp
   ../server/ServerFilePeer.h
   ../server/ServerFileRelay.cpp

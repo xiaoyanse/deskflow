@@ -8,6 +8,7 @@
 
 #include "base/Log.h"
 #include "deskflow/ClipboardChunk.h"
+#include "deskflow/clipboardpaste/PasteFeature.h"
 #include "deskflow/ProtocolUtil.h"
 #include "deskflow/StreamChunker.h"
 #include "io/IStream.h"
@@ -39,6 +40,9 @@ void ClientProxy1_6::setClipboard(ClipboardID id, const IClipboard *clipboard)
     m_clipboard[id].m_dirty = false;
     Clipboard::copy(&m_clipboard[id].m_clipboard, clipboard);
 
+    // decided per secondary each time: a reference goes only over a 1.12 connection
+    deskflow::clipboardpaste::applySendGate(m_clipboard[id].m_clipboard, peerMinorVersion());
+
     std::string data = m_clipboard[id].m_clipboard.marshall();
 
     size_t size = data.size();
@@ -68,6 +72,8 @@ bool ClientProxy1_6::recvClipboard()
     );
     // save clipboard
     m_clipboard[id].m_clipboard.unmarshall(m_clipboardDataCached, 0);
+    // below 1.12 the format is unknown here, as it was before the format existed
+    deskflow::clipboardpaste::applySendGate(m_clipboard[id].m_clipboard, peerMinorVersion());
     m_clipboard[id].m_sequenceNumber = seq;
     m_clipboardDataCached.clear();
     m_clipboardDataCached.shrink_to_fit();

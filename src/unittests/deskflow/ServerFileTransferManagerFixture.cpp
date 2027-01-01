@@ -41,6 +41,7 @@ server::ServerFileEnvironment ManagerWorld::environment()
     return places;
   };
   env.gui.transfer = [this](const payload::FileTransferState &state) {
+    guiStates.push_back(state);
     // "id state transferred size error name", without the parts that are empty
     const std::vector<std::string> parts{std::to_string(state.id),          state.state.toStdString(),
                                          std::to_string(state.transferred), std::to_string(state.size),

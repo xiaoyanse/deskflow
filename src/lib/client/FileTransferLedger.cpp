@@ -38,11 +38,13 @@ std::optional<TransferSlot> TransferLedger::find(quint32 guiId) const
   return *found;
 }
 
-quint32 TransferLedger::reserve(const QString &name, uint64_t size)
+quint32 TransferLedger::reserve(const QString &name, uint64_t size, const QString &peer, const QString &path)
 {
   m_reservedGuiId = m_nextGuiId++;
   m_reservedName = name;
   m_reservedSize = size;
+  m_reservedPeer = peer;
+  m_reservedPath = path;
   return *m_reservedGuiId;
 }
 
@@ -62,8 +64,10 @@ std::optional<quint32> TransferLedger::takeReserved()
   return guiId;
 }
 
-TransferSlot
-TransferLedger::file(quint32 guiId, TransferWay way, uint32_t endpointId, const QString &name, uint64_t size)
+TransferSlot TransferLedger::file(
+    quint32 guiId, TransferWay way, uint32_t endpointId, const QString &name, uint64_t size, const QString &peer,
+    const QString &path
+)
 {
   TransferSlot slot;
   slot.guiId = guiId;
@@ -71,6 +75,8 @@ TransferLedger::file(quint32 guiId, TransferWay way, uint32_t endpointId, const 
   slot.endpointId = endpointId;
   slot.name = name;
   slot.size = size;
+  slot.peer = peer;
+  slot.localPath = path;
   m_slots.push_back(slot);
   return slot;
 }
@@ -96,7 +102,7 @@ std::optional<TransferSlot> TransferLedger::fileSent(uint32_t endpointId)
   if (!guiId.has_value()) {
     return std::nullopt;
   }
-  return file(*guiId, TransferWay::Sending, endpointId, m_reservedName, m_reservedSize);
+  return file(*guiId, TransferWay::Sending, endpointId, m_reservedName, m_reservedSize, m_reservedPeer, m_reservedPath);
 }
 
 void TransferLedger::fileUnstarted(const QString &error)
@@ -106,11 +112,15 @@ void TransferLedger::fileUnstarted(const QString &error)
     TransferSlot slot;
     slot.guiId = *guiId;
     slot.name = m_reservedName;
+    slot.peer = m_reservedPeer;
+    slot.localPath = m_reservedPath;
     end(slot, payload::TransferStates::Failed, error);
   }
 }
 
-std::optional<TransferSlot> TransferLedger::fileReceived(uint32_t endpointId, const QString &name, uint64_t size)
+std::optional<TransferSlot> TransferLedger::fileReceived(
+    uint32_t endpointId, const QString &name, uint64_t size, const QString &peer, const QString &path
+)
 {
   if (auto known = find(TransferWay::Receiving, endpointId)) {
     if (!name.isEmpty()) {
@@ -119,23 +129,28 @@ std::optional<TransferSlot> TransferLedger::fileReceived(uint32_t endpointId, co
     if (size != 0) {
       known->size = size;
     }
+    if (!path.isEmpty()) {
+      known->localPath = path;
+    }
     store(*known);
     return known;
   }
-  return file(m_nextGuiId++, TransferWay::Receiving, endpointId, name, size);
+  return file(m_nextGuiId++, TransferWay::Receiving, endpointId, name, size, peer, path);
 }
 
-TransferSlot TransferLedger::fileRefused(uint32_t endpointId, const QString &name)
+TransferSlot TransferLedger::fileRefused(uint32_t endpointId, const QString &name, const QString &peer)
 {
   // An offer is refused before a transfer runs, so its id was never filed.
-  return file(m_nextGuiId++, TransferWay::Receiving, endpointId, name, 0);
+  return file(m_nextGuiId++, TransferWay::Receiving, endpointId, name, 0, peer, QString());
 }
 
-void TransferLedger::fileFresh(const QString &name, const QString &error)
+void TransferLedger::fileFresh(const QString &name, const QString &error, const QString &peer, const QString &path)
 {
   TransferSlot slot;
   slot.guiId = m_nextGuiId++;
   slot.name = name;
+  slot.peer = peer;
+  slot.localPath = path;
   end(slot, payload::TransferStates::Failed, error);
 }
 
@@ -178,6 +193,10 @@ void TransferLedger::publish(
     report.size = static_cast<qint64>(slot.size);
     report.error = error;
     report.name = slot.name;
+    report.peer = slot.peer;
+    report.path = slot.localPath;
+    report.role =
+        slot.way == TransferWay::Sending ? payload::TransferStates::Sending : payload::TransferStates::Receiving;
     m_reports.transfer(report);
   }
   if (ended) {
@@ -197,6 +216,8 @@ void TransferLedger::clear()
 {
   m_slots.clear();
   m_reservedGuiId.reset();
+  m_reservedPeer.clear();
+  m_reservedPath.clear();
 }
 
 } // namespace deskflow::client

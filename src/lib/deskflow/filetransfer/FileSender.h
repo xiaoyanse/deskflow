@@ -10,6 +10,8 @@
 
 #include <QCryptographicHash>
 
+#include "deskflow/filetransfer/SendThrottle.h"
+
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -107,7 +109,7 @@ using OutputCallback = std::function<void(const std::string &bytes)>;
 class FileSender
 {
 public:
-  FileSender(ReadCallback source, OutputCallback output);
+  FileSender(ReadCallback source, OutputCallback output, std::shared_ptr<SendThrottle> throttle = nullptr);
   FileSender(const FileSender &) = delete;
   FileSender &operator=(const FileSender &) = delete;
 
@@ -174,6 +176,9 @@ private:
   uint32_t m_sentChunks = 0;
   uint32_t m_ackedChunks = 0;
   uint16_t m_credit = 0;
+  /// m_throttle is the shared bucket that caps how fast chunks leave; null,
+  /// which is what tests get by default, sends without a cap.
+  std::shared_ptr<SendThrottle> m_throttle;
   double m_lastActivity = 0.0;
   uint8_t m_resultStatus = NoResult;
   SenderState m_state = SenderState::Idle;

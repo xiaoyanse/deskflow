@@ -25,6 +25,25 @@
 
 namespace deskflow::server {
 
+namespace {
+
+//! roleOf is the word for the direction of a transfer, the same word a
+//! running state carries.
+QString roleOf(bool sending)
+{
+  return sending ? payload::TransferStates::Sending : payload::TransferStates::Receiving;
+}
+
+//! nameOf is the name of the peer of \p key; when the peer is already gone,
+//! which is how the reports of its own abort run, the name kept for that
+//! departure alone is used.
+QString nameOf(const ServerFilePeer *peer, const QString &departed)
+{
+  return peer != nullptr ? peer->name() : departed;
+}
+
+} // namespace
+
 void ServerFileTransferManager::reportProgress(
     const void *key, bool sending, uint32_t wireId, uint64_t done, uint64_t total
 )
@@ -32,8 +51,13 @@ void ServerFileTransferManager::reportProgress(
   if (m_closing) {
     return;
   }
+  const auto slot = std::make_pair(key, sending);
+  const QString path = m_paths.count(slot) != 0 ? m_paths.at(slot) : QString();
   const auto id = track(key, sending, wireId, false, total);
-  tell(id, sending ? fileWords::sending() : fileWords::receiving(), done, total, QString(), QString());
+  tell(
+      id, sending ? fileWords::sending() : fileWords::receiving(), done, total, QString(), QString(),
+      nameOf(peer(key), m_departedName), path, roleOf(sending)
+  );
 }
 
 void ServerFileTransferManager::reportFinished(const void *key, bool sending, uint32_t wireId, const QString &finalName)
@@ -42,15 +66,19 @@ void ServerFileTransferManager::reportFinished(const void *key, bool sending, ui
     return;
   }
   uint64_t total = 0;
+  const auto slot = std::make_pair(key, sending);
+  const QString path = m_paths.count(slot) != 0 ? m_paths.at(slot) : QString();
   const auto id = track(key, sending, wireId, true, 0, &total);
   // the name of a landed file is one this computer chose; the name the peer
   // reports for a file sent to it is the peer's own text, shown as such
   const QString shown = sending ? fileWords::displayName(finalName) : finalName;
-  tell(id, sending ? fileWords::finished() : fileWords::received(), total, total, QString(), shown);
-  const auto *found = peer(key);
+  tell(
+      id, sending ? fileWords::finished() : fileWords::received(), total, total, QString(), shown,
+      nameOf(peer(key), m_departedName), path, roleOf(sending)
+  );
   LOG_INFO(
       "file transfer with \"%s\" finished: \"%s\" (%llu/%llu bytes)",
-      (found != nullptr ? found->name() : QString()).toStdString().c_str(), shown.toStdString().c_str(),
+      nameOf(peer(key), m_departedName).toStdString().c_str(), shown.toStdString().c_str(),
       static_cast<unsigned long long>(total), static_cast<unsigned long long>(total)
   );
 }
@@ -61,13 +89,16 @@ void ServerFileTransferManager::reportCancelled(const void *key, bool sending, u
     return;
   }
   uint64_t total = 0;
+  const auto slot = std::make_pair(key, sending);
+  const QString path = m_paths.count(slot) != 0 ? m_paths.at(slot) : QString();
   const auto id = track(key, sending, wireId, true, 0, &total);
-  tell(id, fileWords::cancelled(), 0, total, QString(), QString());
-  const auto *found = peer(key);
+  tell(
+      id, fileWords::cancelled(), 0, total, QString(), QString(), nameOf(peer(key), m_departedName), path,
+      roleOf(sending)
+  );
   LOG_INFO(
-      "file transfer with \"%s\" cancelled: (%llu/%llu bytes)",
-      (found != nullptr ? found->name() : QString()).toStdString().c_str(), 0ULL,
-      static_cast<unsigned long long>(total)
+      "file transfer with \"%s\" cancelled: (%llu/%llu bytes)", nameOf(peer(key), m_departedName).toStdString().c_str(),
+      0ULL, static_cast<unsigned long long>(total)
   );
 }
 
@@ -79,12 +110,15 @@ void ServerFileTransferManager::reportFailed(
     return;
   }
   uint64_t total = 0;
+  const auto slot = std::make_pair(key, sending);
+  const QString path = m_paths.count(slot) != 0 ? m_paths.at(slot) : QString();
   const auto id = track(key, sending, wireId, true, 0, &total);
-  tell(id, fileWords::failed(), 0, total, fileWords::reason(failure, detail), QString());
-  const auto *found = peer(key);
+  tell(
+      id, fileWords::failed(), 0, total, fileWords::reason(failure, detail), QString(),
+      nameOf(peer(key), m_departedName), path, roleOf(sending)
+  );
   LOG_INFO(
-      "file transfer with \"%s\" failed %s: (%llu/%llu bytes)",
-      (found != nullptr ? found->name() : QString()).toStdString().c_str(),
+      "file transfer with \"%s\" failed %s: (%llu/%llu bytes)", nameOf(peer(key), m_departedName).toStdString().c_str(),
       fileWords::reason(failure, detail).toStdString().c_str(), 0ULL, static_cast<unsigned long long>(total)
   );
 }
@@ -113,9 +147,13 @@ void ServerFileTransferManager::reportRefused(
     }
     LOG_INFO("offers of a peer refused by policy since the last report: %u", found->takePolicyRefusals());
   }
-  // an offer that was refused is whole in one report: it gets its own number
+  // an offer that was refused is whole in one report: it gets its own number.
+  // No file of it ever landed here, so the report carries no path
   const auto id = m_nextId++;
-  tell(id, fileWords::failed(), 0, 0, fileWords::refusalReason(answer, asked), shown);
+  tell(
+      id, fileWords::failed(), 0, 0, fileWords::refusalReason(answer, asked), shown, nameOf(peer(key), m_departedName),
+      QString(), roleOf(false)
+  );
 }
 
 void ServerFileTransferManager::reportAsked(const void *key, uint32_t wireId)
@@ -126,20 +164,26 @@ void ServerFileTransferManager::reportAsked(const void *key, uint32_t wireId)
   // the transfer goes on: the word in the error tells the GUI what the
   // peer is doing meanwhile
   uint64_t total = 0;
+  const auto slot = std::make_pair(key, true);
+  const QString path = m_paths.count(slot) != 0 ? m_paths.at(slot) : QString();
   const auto id = track(key, true, wireId, false, 0, &total);
-  tell(id, fileWords::sending(), 0, total, payload::TransferReasons::Asked, QString());
+  tell(
+      id, fileWords::sending(), 0, total, payload::TransferReasons::Asked, QString(), nameOf(peer(key), m_departedName),
+      path, roleOf(true)
+  );
 }
 
-void ServerFileTransferManager::failAtOnce(const QString &reason)
+void ServerFileTransferManager::failAtOnce(const QString &reason, const QString &peer, const QString &path)
 {
   if (m_closing) {
     return;
   }
-  tell(m_nextId++, fileWords::failed(), 0, 0, reason, QString());
+  tell(m_nextId++, fileWords::failed(), 0, 0, reason, QString(), peer, path, roleOf(true));
 }
 
 void ServerFileTransferManager::tell(
-    quint32 id, const QString &state, uint64_t done, uint64_t total, const QString &error, const QString &name
+    quint32 id, const QString &state, uint64_t done, uint64_t total, const QString &error, const QString &name,
+    const QString &peer, const QString &path, const QString &role
 ) const
 {
   if (!m_env.gui.transfer) {
@@ -152,6 +196,9 @@ void ServerFileTransferManager::tell(
   report.size = static_cast<qint64>(total);
   report.error = error;
   report.name = name;
+  report.peer = peer;
+  report.path = path;
+  report.role = role;
   m_env.gui.transfer(report);
 }
 
@@ -169,6 +216,7 @@ quint32 ServerFileTransferManager::track(
     if (terminal) {
       m_current.erase(it);
       m_transfers.erase(id);
+      m_paths.erase(slot);
     }
     return id;
   }
@@ -178,6 +226,8 @@ quint32 ServerFileTransferManager::track(
   if (!terminal) {
     m_current[slot] = std::make_tuple(id, wireId, total);
     m_transfers[id] = std::make_tuple(key, sending, wireId);
+  } else {
+    m_paths.erase(slot);
   }
   return id;
 }

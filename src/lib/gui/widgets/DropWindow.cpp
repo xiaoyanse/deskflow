@@ -238,6 +238,7 @@ void DropWindow::keyPressEvent(QKeyEvent *event)
 void DropWindow::acceptFile(const QString &path)
 {
   m_filePath = path;
+  m_target.clear();
   m_transferId = 0;
   m_awaitingTransferId = false;
 
@@ -266,6 +267,7 @@ void DropWindow::sendTo(const QString &target)
   // the pause is released before the send so the cursor is free at once
   releaseSwitchPause();
 
+  m_target = target;
   m_controller->sendFile(target, m_filePath);
   m_awaitingTransferId = true;
 
@@ -296,13 +298,23 @@ void DropWindow::cancelTransfer()
 }
 
 void DropWindow::onTransferStatusUpdated(
-    quint32 id, const QString &state, qint64 transferred, qint64 size, const QString &error
+    quint32 id, const QString &state, qint64 transferred, qint64 size, const QString &error, const QString &name,
+    const QString &peer, const QString &path, const QString &role
 )
 {
-  // the first report after a send identifies the transfer this window started
+  // A report that says the computer, the file and the direction identifies its
+  // transfer: this window claims only a sending of its own file to its own
+  // target, not a file arriving at the same time. A report without the three
+  // is of a core before them, and the first one after a send is taken, as
+  // it always was.
   if (m_awaitingTransferId) {
-    m_transferId = id;
-    m_awaitingTransferId = false;
+    const bool identified = !peer.isEmpty() && !path.isEmpty() && !role.isEmpty();
+    const bool own = identified && role == deskflow::ipc::TransferStates::Sending && path == m_filePath &&
+                     peer.compare(m_target, Qt::CaseInsensitive) == 0;
+    if (own || !identified) {
+      m_transferId = id;
+      m_awaitingTransferId = false;
+    }
   }
 
   if (id != m_transferId) {
