@@ -250,6 +250,15 @@ create_test(
 target_sources(ClipboardPasteServerTests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
 
 create_test(
+  NAME ServerPasteWiringTests
+  DEPENDS app
+  LIBS arch base io Qt6::Core ${extra_libs}
+  SOURCE ServerPasteWiringTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(ServerPasteWiringTests PRIVATE ../deskflow/ServerFileTransferManagerFixture.cpp)
+
+create_test(
   NAME ServerPauseTests
   DEPENDS server
   LIBS app arch base io mt net platform ${extra_libs}

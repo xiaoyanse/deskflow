@@ -23,6 +23,8 @@ namespace deskflow::server {
 
 namespace {
 
+namespace paste = ::deskflow::clipboardpaste;
+
 /**
  * @brief PeerRouter is the receiver of the parsed messages of one connection.
  * The messages of the transfers go to the endpoints; the three the template
@@ -121,7 +123,7 @@ public:
 /**
  * @brief The router of one peer: a PeerRouter bound to this connection.
  */
-class ServerFilePeer::Router : public PeerRouter
+class ServerFilePeer::Router : public PeerRouter, public paste::ClientProxyPasteMessages
 {
 public:
   explicit Router(ServerFilePeer &peer)
@@ -131,7 +133,19 @@ public:
     onPause = [&peer](uint16_t leaseSeconds) { peer.takePause(leaseSeconds); };
     onRelay = [&peer](const RelayMessage &msg) { return peer.relayMessage(msg); };
     onCancel = [&peer](uint32_t wireId) { return peer.takeCancel(wireId); };
+    m_owner = &peer.manager();
+    m_key = peer.key();
   }
+
+  // a paste request names its connection by where it arrived
+  void pasteRequest(const paste::PasteRequestMsg &msg) override
+  {
+    m_owner->onPasteRequest(m_key, msg);
+  }
+
+private:
+  ServerFileTransferManager *m_owner = nullptr;
+  const void *m_key = nullptr;
 };
 
 ServerFilePeer::ServerFilePeer(

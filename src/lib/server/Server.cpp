@@ -13,6 +13,11 @@
 #include "base/Log.h"
 #include "common/Settings.h"
 #include "deskflow/AppUtil.h"
+#include "deskflow/clipboardpaste/CopiedFileList.h"
+#include "deskflow/clipboardpaste/PasteFeature.h"
+#include "deskflow/clipboardpaste/PasteFileRef.h"
+#include "deskflow/clipboardpaste/PasteRefTable.h"
+#include "deskflow/clipboardpaste/PasteSource.h"
 #include "deskflow/Computer.h"
 #include "deskflow/DeskflowException.h"
 #include "deskflow/IPlatformComputer.h"
@@ -32,6 +37,7 @@
 #ifdef _WIN32
 #include <algorithm>
 #include <array>
+#include <memory>
 #endif
 #include <cmath>
 #include <cstdlib>
@@ -206,6 +212,63 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
     m_shownLockWarning = false;
   }
 }
+
+namespace {
+
+namespace paste = deskflow::clipboardpaste;
+
+//! The bytes of the file reference \p clipboard holds; empty if it has none
+std::string referenceOf(const Clipboard &clipboard)
+{
+  if (!clipboard.open(0)) {
+    return std::string();
+  }
+  std::string bytes;
+  if (clipboard.has(IClipboard::Format::FileRef)) {
+    bytes = clipboard.get(IClipboard::Format::FileRef);
+  }
+  clipboard.close();
+  return bytes;
+}
+
+//! Whether \p left and \p right name the same files in the same order
+bool sameFiles(const std::vector<paste::PasteSourceFile> &left, const std::vector<paste::PasteSourceFile> &right)
+{
+  if (left.size() != right.size()) {
+    return false;
+  }
+  for (size_t i = 0; i < left.size(); ++i) {
+    if (left[i].path != right[i].path || left[i].name != right[i].name) {
+      return false;
+    }
+  }
+  return true;
+}
+
+//! Whether \p clipboard holds a file reference
+bool hasReference(const Clipboard &clipboard)
+{
+  return !referenceOf(clipboard).empty();
+}
+
+} // namespace
+
+/**
+ * @brief ServerPasteState is what the server keeps for a paste of a file: the
+ * reader of the system clipboard, the table of the copies of this computer
+ * with its source, and which cached clipboard holds a reference.
+ */
+struct ServerPasteState
+{
+  std::unique_ptr<paste::CopiedFileList> copied;
+  std::unique_ptr<paste::PasteRefTable> table = std::make_unique<paste::PasteRefTable>();
+  std::unique_ptr<paste::PasteSource> source;
+  paste::PasteCache cache;
+  //! the copy read last and the reference it got
+  std::vector<paste::PasteSourceFile> lastCopy;
+  std::string lastReference;
+  std::function<void(KeyID, KeyModifierMask, bool)> keyObserver;
+};
 
 Server::~Server()
 {
@@ -584,7 +647,8 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
         if (m_clipboards[id].m_clipboard.marshall().size() > (m_maximumClipboardSize * 1024)) {
           continue;
         }
-        m_active->setClipboard(id, &m_clipboards[id].m_clipboard);
+        Clipboard spare;
+        m_active->setClipboard(id, clipboardForSecondary(id, spare));
       }
     }
 
@@ -1310,6 +1374,9 @@ void Server::handleClipboardGrabbed(const Event &event, BaseClientProxy *grabber
     clipboard.m_clipboard.close();
   }
   clipboard.m_clipboardData = clipboard.m_clipboard.marshall();
+  if (m_paste) {
+    m_paste->cache.contentCached(info->m_id, false);
+  }
 
   // tell all other computers to take ownership of clipboard.  tell the
   // grabber that it's clipboard isn't dirty.
@@ -1344,6 +1411,10 @@ void Server::handleKeyDownEvent(const Event &event)
     return;
   }
   const auto *info = static_cast<IPlatformComputer::KeyInfo *>(event.getData());
+  // told first, and the key goes on whatever it is told
+  if (m_paste && m_paste->keyObserver) {
+    m_paste->keyObserver(info->m_key, info->m_mask, true);
+  }
   auto lang = AppUtil::instance().getCurrentLanguageCode();
   onKeyDown(info->m_key, info->m_mask, info->m_button, lang, info->m_computers.c_str());
 }
@@ -1354,6 +1425,9 @@ void Server::handleKeyUpEvent(const Event &event)
     return;
   }
   auto *info = static_cast<IPlatformComputer::KeyInfo *>(event.getData());
+  if (m_paste && m_paste->keyObserver) {
+    m_paste->keyObserver(info->m_key, info->m_mask, false);
+  }
   onKeyUp(info->m_key, info->m_mask, info->m_button, info->m_computers.c_str());
 }
 
@@ -1613,6 +1687,10 @@ void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, u
 
   // get data
   sender->getClipboard(id, &clipboard.m_clipboard);
+  // a copy of the files of this computer is what a secondary may pull on paste
+  if (sender == m_primaryClient) {
+    noteOwnCopy(id, clipboard.m_clipboard);
+  }
 
   std::string data = clipboard.m_clipboard.marshall();
   if (data.size() > m_maximumClipboardSize * 1024) {
@@ -1629,6 +1707,13 @@ void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, u
   // got new data
   LOG_INFO("computer \"%s\" updated clipboard %d", clipboard.m_clipboardOwner.c_str(), id);
   clipboard.m_clipboardData = data;
+  // which secondaries have yet to be told of a reference
+  const bool carriesReference = m_paste != nullptr && paste::isEnabled() && hasReference(clipboard.m_clipboard);
+  if (m_paste != nullptr) {
+    for (ClientList::const_iterator index = m_clients.begin(); index != m_clients.end(); ++index) {
+      m_paste->cache.setPending(index->first, id, carriesReference && index->second != sender);
+    }
+  }
 
   // tell all clients except the sender that the clipboard is dirty
   for (ClientList::const_iterator index = m_clients.begin(); index != m_clients.end(); ++index) {
@@ -1637,7 +1722,46 @@ void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, u
   }
 
   // send the new clipboard to the active computer
-  m_active->setClipboard(id, &clipboard.m_clipboard);
+  Clipboard spare;
+  const auto *sent = clipboardForSecondary(id, spare);
+  m_active->setClipboard(id, sent);
+}
+
+const IClipboard *Server::clipboardForSecondary(ClipboardID id, Clipboard &spare) const
+{
+  // a reference of another secondary is never passed on: the secondaries would
+  // pull from a computer that did not copy for them
+  const Clipboard &cached = m_clipboards[id].m_clipboard;
+  const bool own = m_active == m_primaryClient || isClipboardOwnedByPrimary(id);
+  if (!m_paste || own || !hasReference(cached)) {
+    return &cached;
+  }
+  Clipboard::copy(&spare, &m_clipboards[id].m_clipboard);
+  paste::stripFileRef(spare);
+  return &spare;
+}
+
+void Server::noteOwnCopy(ClipboardID id, Clipboard &clipboard)
+{
+  // nothing is read while the feature is off or the platform has no reader
+  if (!paste::isEnabled() || !m_paste->copied || !m_paste->copied->isSupported()) {
+    return;
+  }
+  // what the system clipboard holds of the format is not a copy of this
+  // computer: only what its file list names is
+  paste::stripFileRef(clipboard);
+  // #10: a copy that is read again, as it is when the primary is asked for
+  // its clipboard once more, keeps its token; only another copy makes another
+  const auto files = m_paste->copied->read();
+  if (files.empty() || !sameFiles(files, m_paste->lastCopy) || m_paste->lastReference.empty()) {
+    m_paste->lastReference = pasteSource().onCopy(files).reference;
+    m_paste->lastCopy = files;
+  }
+  if (!m_paste->lastReference.empty() && clipboard.open(0)) {
+    clipboard.add(IClipboard::Format::FileRef, m_paste->lastReference);
+    clipboard.close();
+  }
+  m_paste->cache.contentCached(id, !m_paste->lastReference.empty());
 }
 
 void Server::onScreensaver(bool activated)
@@ -2892,3 +3016,90 @@ bool Server::onPrimaryEdgeWhileAway(int32_t x, int32_t y)
   return false;
 }
 
+
+void Server::setCopiedFileList(std::unique_ptr<paste::CopiedFileList> list)
+{
+  if (!m_paste) {
+    m_paste = std::make_unique<ServerPasteState>();
+  }
+  m_paste->copied = std::move(list);
+}
+
+paste::PasteRefTable &Server::pasteRefTable()
+{
+  if (!m_paste) {
+    m_paste = std::make_unique<ServerPasteState>();
+  }
+  return *m_paste->table;
+}
+
+paste::PasteSource &Server::pasteSource()
+{
+  if (!m_paste) {
+    m_paste = std::make_unique<ServerPasteState>();
+  }
+  if (!m_paste->copied) {
+    m_paste->copied = paste::makeCopiedFileList();
+  }
+  if (!m_paste->source) {
+    m_paste->source = std::make_unique<paste::PasteSource>(*m_paste->table);
+  }
+  return *m_paste->source;
+}
+
+void Server::invalidatePasteSource()
+{
+  if (!m_paste) {
+    return;
+  }
+  if (m_paste->source) {
+    m_paste->source->invalidate();
+  }
+  // a copy that is read again is another copy from now on
+  m_paste->lastCopy.clear();
+  m_paste->lastReference.clear();
+}
+
+void Server::clearFileReferences()
+{
+  if (!m_paste) {
+    return;
+  }
+  for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
+    ClipboardInfo &clipboard = m_clipboards[id];
+    if (clipboard.m_clipboard.open(0)) {
+      paste::stripFileRef(clipboard.m_clipboard);
+      clipboard.m_clipboard.close();
+    }
+    clipboard.m_clipboardData = clipboard.m_clipboard.marshall();
+  }
+  m_paste->cache.clear();
+  if (m_paste->source) {
+    m_paste->source->invalidate();
+  }
+  m_paste->lastCopy.clear();
+  m_paste->lastReference.clear();
+}
+
+std::string Server::clipboardFileReference(ClipboardID id) const
+{
+  return referenceOf(m_clipboards[id].m_clipboard);
+}
+
+const std::string &Server::clipboardOwnerName(ClipboardID id) const
+{
+  return m_clipboards[id].m_clipboardOwner;
+}
+
+bool Server::isClipboardOwnedByPrimary(ClipboardID id) const
+{
+  return m_primaryClient != nullptr && m_clipboards[id].m_clipboardOwner == m_primaryClient->getName();
+}
+
+void Server::setPasteKeyObserver(std::function<void(KeyID, KeyModifierMask, bool)> observer)
+{
+  if (!m_paste) {
+    m_paste = std::make_unique<ServerPasteState>();
+  }
+  m_paste->keyObserver = std::move(observer);
+}

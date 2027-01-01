@@ -106,6 +106,10 @@ private:
   void peerRemoved(BaseClientProxy *client) override;
   //@}
 
+  /// Binds the paste of the server to the manager: the keys of the local user
+  /// and the reader of its cached clipboards.
+  void bindPaste(Server &server);
+
   IEventQueue &m_events;
   Server *m_server = nullptr;
   //! shared with the callbacks of the environment, which are bound once

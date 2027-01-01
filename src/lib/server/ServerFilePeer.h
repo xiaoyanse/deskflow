@@ -58,6 +58,11 @@ public:
   {
     return m_key;
   }
+  /// The manager of this peer; it takes what the router hands over.
+  ServerFileTransferManager &manager() const
+  {
+    return m_owner;
+  }
   const QString &name() const
   {
     return m_name;
