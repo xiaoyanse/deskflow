@@ -70,6 +70,22 @@ create_test(
 )
 
 create_test(
+  NAME ClipboardPasteSourceTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE ClipboardPasteSourceTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
+  NAME ClipboardPasteFileOpenTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE ClipboardPasteFileOpenTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/deskflow"
+)
+
+create_test(
   NAME ClipboardPasteWaiterTests
   DEPENDS app
   LIBS arch base io ${extra_libs}
