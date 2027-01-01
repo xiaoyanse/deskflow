@@ -6,11 +6,13 @@
 
 #include "deskflow/clipboardpaste/PasteFileOpen.h"
 
+#include "deskflow/clipboardpaste/PasteFetchSupport.h"
+
 #include <cerrno>
 #include <cstring>
 #include <utility>
 
-#if defined(_WIN32)
+#if !DESKFLOW_PASTE_FILE_OPENER
 
 // Windows has no reader of the file list, so nothing is ever registered
 // there; until one is added, a paste file is refused rather than opened
@@ -48,7 +50,7 @@ std::string pasteOpenFaultText(PasteOpenFault fault)
   return "unknown";
 }
 
-#if defined(_WIN32)
+#if !DESKFLOW_PASTE_FILE_OPENER
 
 OpenedFile::~OpenedFile() = default;
 OpenedFile::OpenedFile(OpenedFile &&) noexcept = default;
