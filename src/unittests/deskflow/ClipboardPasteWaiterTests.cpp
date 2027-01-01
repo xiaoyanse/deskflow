@@ -81,7 +81,7 @@ class RecordingHarness
 public:
   RecordingHarness()
       : waiter(
-            [this] {
+            [this](const std::string &) {
               return m_nextId++;
             },
             [this](const std::string &connection, const PasteRequestMsg &msg) {
@@ -419,7 +419,7 @@ void ClipboardPasteWaiterTests::callbacks_beginOrAbortFromInside_areIgnored()
   std::vector<std::vector<PasteItemResult>> batches;
   uint32_t next = kFirstId;
   PasteWaiter waiter(
-      [&] { return next++; }, [](const std::string &, const PasteRequestMsg &) {}
+      [&](const std::string &) { return next++; }, [](const std::string &, const PasteRequestMsg &) {}
   );
   waiter.setItemDoneReport([&](const PasteItemResult &item) {
     items.push_back(item);
@@ -458,7 +458,7 @@ void ClipboardPasteWaiterTests::offer_answeredInsideTheSendCallback_isAutoAccept
   OfferVerdict inTheSend = OfferVerdict::Ask;
   const auto connection = std::string("pc-b");
   PasteWaiter waiter(
-      [] { return kFirstId; },
+      [](const std::string &) { return kFirstId; },
       [&](const std::string &to, const PasteRequestMsg &msg) {
         sent.push_back(msg);
         inTheSend = waiter.onOffer(to, msg.transferId, "a.txt", 5);

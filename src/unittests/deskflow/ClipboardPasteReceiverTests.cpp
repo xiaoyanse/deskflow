@@ -55,7 +55,7 @@ class RecordingHarness
 public:
   RecordingHarness()
       : waiter(
-            [this] {
+            [this](const std::string &) {
               return m_nextId++;
             },
             [this](const std::string &connection, const PasteRequestMsg &msg) {
@@ -281,7 +281,8 @@ void ClipboardPasteReceiverTests::paste_switchOff_orEmptyConnection_startsNothin
   // no reader, no connection and no source were injected at all
   {
     SwitchOn on;
-    PasteWaiter waiter([] { return kFirstId; }, [](const std::string &, const PasteRequestMsg &) {});
+    PasteWaiter waiter([](const std::string &) { return kFirstId; }, [](const std::string &, const PasteRequestMsg &) {
+    });
     PasteReceiver bare(waiter, nullptr, nullptr, nullptr);
     QVERIFY(!bare.noteKeyDown(kKeyV, KeyModifierControl));
     QVERIFY(!waiter.isWaiting());

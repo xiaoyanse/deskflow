@@ -133,6 +133,11 @@ public:
   /// isAnswered tells whether an offer with \p offerId counts as answered,
   /// so another with it is ignored: its own, or one of a later number.
   bool isAnswered(uint32_t offerId) const;
+  /// lastOfferId is the number of the last offer answered here, 0 if none was.
+  uint32_t lastOfferId() const
+  {
+    return m_lastOfferId.value_or(0);
+  }
   //@}
 
 private:

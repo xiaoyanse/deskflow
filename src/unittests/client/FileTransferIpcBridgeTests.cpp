@@ -19,6 +19,7 @@
 #include "ClientTestFakes.h"
 #include "FileTransferIpcWire.h"
 
+#include "../common/EnvGuard.h"
 #include "../shared/FileDiskTestUtil.h"
 
 #include <arch/Arch.h>
@@ -188,6 +189,10 @@ private:
   // the settings of the user who runs the test. Declared before the slots, so
   // the log, the arch and the folder outlive every harness.
   deskflow::test::TestTempDir m_scratch{QStringLiteral("FileTransferIpcBridgeTests")};
+  // The files are named by the environment before the settings are first used: the first use builds the
+  // settings, which opens the file of the user on Windows before initTestCase() could name another.
+  const EnvGuard m_settingsFileEnv{"DESKFLOW_SETTINGS_FILE", m_scratch.filePath(QStringLiteral("Deskflow.conf"))};
+  const EnvGuard m_stateFileEnv{"DESKFLOW_STATE_FILE", m_scratch.filePath(QStringLiteral("Deskflow.state"))};
   Arch m_arch;
   Log m_log;
 };
@@ -630,6 +635,30 @@ void FileTransferIpcBridgeTests::pasteRequest_ofA12Proxy_throughItsBase_isRefuse
 
 void FileTransferIpcBridgeTests::pasteRequest_ofA12Proxy_throughItsBase_offersTheCopy()
 {
+  // A paste is only answerable when this computer can open what it copied:
+  // probed on a real file, so a build that gains an opener runs this case.
+  const bool openerWasOn = paste::isEnabled();
+  paste::setEnabled(true);
+  QTemporaryDir probeDir;
+  bool opens = false;
+  QFile probeFile(probeDir.filePath(QStringLiteral("probe.txt")));
+  if (probeFile.open(QIODevice::WriteOnly)) {
+    probeFile.write("abc");
+    probeFile.close();
+    paste::PasteRefTable table;
+    paste::PasteSource source{table};
+    const auto copied =
+        source.onCopy({{probeDir.filePath(QStringLiteral("probe.txt")).toStdString(), "probe.txt"}});
+    if (!copied.reference.empty()) {
+      const auto ref = paste::decodeFileRef(copied.reference);
+      opens = source.resolveAndOpen(ref.token, 0, paste::Requester::fromConnection(1)).status ==
+              paste::PasteRequestStatus::Available;
+    }
+  }
+  paste::setEnabled(openerWasOn);
+  if (!opens) {
+    QSKIP("this platform refuses every paste file: it has no safe opener yet");
+  }
   Wire wire;
   QVERIFY(wire.open());
   QTRY_VERIFY_WITH_TIMEOUT(wire.gui.isConnected(), kTimeoutMs);

@@ -7,6 +7,7 @@
 #pragma once
 
 #include "deskflow/filetransfer/FileMessageRouter.h"
+#include "deskflow/filetransfer/FileWireIds.h"
 #include "server/ServerFileRelay.h"
 #include "server/ServerFileTransferManager.h"
 
@@ -18,13 +19,8 @@
 
 namespace deskflow::server {
 
-/**
- * @brief kPrimaryFirstWireId is the number of the first offer the primary
- * makes on a connection, direct or relayed. The offers of the peer count from
- * 1, so the two never share a number on a connection: a cancel names a number
- * only, and would else end the transfer of the other side.
- */
-inline constexpr uint32_t kPrimaryFirstWireId = 0x8000'0000u;
+// the band of the primary lives with the wire ids of the file transfer
+using filetransfer::kPrimaryFirstWireId;
 
 /**
  * @brief ServerFilePeer is the file transfer state of one connection of the
@@ -102,6 +98,16 @@ public:
   {
     m_askRefused = wireId;
   }
+  /// lastPasteRequestId is the number the last paste request to this peer
+  /// went out with, 0 if none did.
+  uint32_t lastPasteRequestId() const
+  {
+    return m_lastPasteRequestId;
+  }
+  void notePasteRequestId(uint32_t id)
+  {
+    m_lastPasteRequestId = id;
+  }
 
   /// @name offers refused because the feature is off
   /// A peer that keeps offering while the feature is off gets every offer
@@ -160,6 +166,7 @@ private:
   std::unique_ptr<proto::FileReceiveEndpoint> m_receive;
   std::unique_ptr<proto::FileSendEndpoint> m_send;
   uint32_t m_askRefused = 0;
+  uint32_t m_lastPasteRequestId = 0;
   uint32_t m_policyRefusals = 0;
   double m_policyRefusalAt = 0.0;
   bool m_policyReported = false;

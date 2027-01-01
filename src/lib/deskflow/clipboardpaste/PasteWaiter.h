@@ -114,8 +114,9 @@ struct PasteItemResult
 class PasteWaiter
 {
 public:
-  //! Makes up the wire transfer id of the next request; must not return 0
-  using IdAllocator = std::function<uint32_t()>;
+  //! Makes up the wire transfer id of the next request on \p connection; 0
+  //! when no number can be had, which ends the entry as unanswered
+  using IdAllocator = std::function<uint32_t(const std::string &connection)>;
 
   //! Sends one paste request to \p connection, as the wire carries it
   using RequestSink = std::function<void(const std::string &connection, const PasteRequestMsg &request)>;

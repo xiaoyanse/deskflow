@@ -11,6 +11,7 @@
 #include "deskflow/clipboardpaste/PasteFeature.h"
 #include "deskflow/filetransfer/FileNames.h"
 #include "deskflow/filetransfer/FileReceiveDir.h"
+#include "deskflow/filetransfer/FileWireIds.h"
 #include "deskflow/filetransfer/FileReceiveSink.h"
 
 
@@ -39,7 +40,7 @@ uint64_t steadyPasteClockMs()
   );
 }
 
-//! Requests of this computer are numbered below this: from here on are the server's
+//! The most draws nextPasteId may make for one request before it gives up
 constexpr uint32_t kPasteIdLimit = 0x80000000u;
 //! The one connection of a client, as the table is told who asks
 constexpr uint64_t kConnectionHandle = 1;
@@ -142,7 +143,7 @@ FileTransferManager::FileTransferManager(ManagerDeps deps, ManagerReports report
       m_ledger(std::move(reports)),
       m_ask(m_deps.clock, static_cast<double>(payload::ReceiveAskTimeoutSeconds)),
       m_pasteWaiter(
-          [this] { return nextPasteId(); },
+          [this](const std::string &) { return nextPasteId(); },
           [this](const std::string &connection, const clipboardpaste::PasteRequestMsg &msg) {
             sendPasteRequest(connection, msg);
           }
@@ -585,14 +586,20 @@ void FileTransferManager::sendPasteRequest(const std::string &, const clipboardp
 
 uint32_t FileTransferManager::nextPasteId()
 {
-  // from 1 on, under the numbers of the server, and never one a transfer of this
-  // connection or a request still out is known by
+  // the request of this computer numbers above everything answered here and
+  // above the offers of the server, whose band starts at kPrimaryFirstWireId:
+  // an offer of a smaller number counts as answered already. the numbers run
+  // out at the end of the wire, and a request without a number is not sent.
   for (uint32_t count = 0; count < kPasteIdLimit; ++count) {
-    m_pasteNextId = m_pasteNextId + 1 >= kPasteIdLimit ? 1 : m_pasteNextId + 1;
-    const uint32_t id = m_pasteNextId;
-    if (!m_pasteNames.count(id) && !m_ledger.find(TransferWay::Sending, id) &&
-        !m_ledger.find(TransferWay::Receiving, id)) {
-      return id;
+    const uint32_t answered = m_connection ? m_connection->receive().lastOfferId() : 0;
+    const uint32_t next = (std::max)({answered, m_pasteNextId, filetransfer::kPrimaryFirstWireId}) + 1;
+    if (next == 0) {
+      return 0;
+    }
+    m_pasteNextId = next;
+    if (!m_pasteNames.count(next) && !m_ledger.find(TransferWay::Sending, next) &&
+        !m_ledger.find(TransferWay::Receiving, next)) {
+      return next;
     }
   }
   return 0;

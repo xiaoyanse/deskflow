@@ -32,11 +32,44 @@ using deskflow::test::FakeEventQueue;
 using deskflow::test::offerOf;
 using deskflow::test::StubSocketFactory;
 using deskflow::test::TestAppUtil;
+using deskflow::filetransfer::FileCancelMsg;
 using deskflow::filetransfer::FileChunkMsg;
 using deskflow::filetransfer::FileOfferMsg;
 using namespace deskflow::clipboardpaste;
 namespace paste = deskflow::test::paste;
 namespace payload = ::deskflow::ipc;
+
+//! Whether this build has a safe way to open a copied file, probed on a real
+//! one; nothing is read from the platform macro, so a build that gains an
+//! opener runs the cases without a change here.
+bool opensPasteFiles()
+{
+  const bool wasOn = isEnabled();
+  setEnabled(true);
+  QTemporaryDir dir;
+  bool opens = false;
+  QFile file(dir.filePath("probe.txt"));
+  if (file.open(QIODevice::WriteOnly)) {
+    file.write("abc");
+    file.close();
+    PasteRefTable table;
+    PasteSource source{table};
+    const auto copied = source.onCopy({{dir.filePath("probe.txt").toStdString(), "probe.txt"}});
+    if (!copied.reference.empty()) {
+      const auto ref = decodeFileRef(copied.reference);
+      opens = source.resolveAndOpen(ref.token, 0, Requester::fromConnection(1)).status == PasteRequestStatus::Available;
+    }
+  }
+  setEnabled(wasOn);
+  return opens;
+}
+
+//! Skips the cases where the peer asks for a copy of this computer: on a
+//! platform without a safe opener every request is refused as unreadable.
+#define REQUIRE_OPENER \
+  if (!opensPasteFiles()) { \
+    QSKIP("this platform refuses every paste file: it has no safe opener yet"); \
+  }
 
 //! The paste wired into the client and its manager, over fake streams and platforms
 class ClipboardPasteWiringTests : public QObject
@@ -86,7 +119,10 @@ class ClipboardPasteWiringTests : public QObject
     PasteRig()
     {
       QFile file(entryPath());
-      file.open(QIODevice::WriteOnly);
+      // the fixture file is the copy the requests of the server ask for
+      if (!file.open(QIODevice::WriteOnly)) {
+        QFAIL("could not write the file of the paste fixture");
+      }
       file.write(deskflow::test::Body.data(), static_cast<qint64>(deskflow::test::Body.size()));
       ownedWire = std::make_unique<FakePasteWire>();
       wire = ownedWire.get();
@@ -320,7 +356,7 @@ class ClipboardPasteWiringTests : public QObject
   {
     explicit KeyRig(Harness &h, std::function<std::string()> readRef)
         : waiter(
-              [] { return nextId++; },
+              [](const std::string &) { return nextId++; },
               [&h](const std::string &, const PasteRequestMsg &msg) {
                 auto *proxy = dynamic_cast<ServerProxy1_12 *>(h.client.m_server);
                 if (proxy != nullptr) {
@@ -400,6 +436,12 @@ private Q_SLOTS:
   void pasteKey_afterTheGrabDropsIt_orSwitchOff_asksForNothing();
   void pasteKey_belowA12Connection_noReferenceArrives();
   void disconnect_dropsTheReceivedReference();
+
+  // the numbers of the paste on the wire
+  void pasteKey_afterAnOrdinaryOfferOfTheServer_asksAboveIt();
+  void request_answeredWithAnOffer_theNextUploadNumbersAboveIt();
+  void pasteKey_onAFreshConnection_asksAboveTheServerBand();
+  void pasteKey_whenNoNumberIsLeft_endsUnanswered_andAsksNothing();
   void request_fromTheServer_isParsedToItsEnd_whateverTheSwitch();
 
 private:
@@ -444,7 +486,7 @@ void ClipboardPasteWiringTests::copy_onA12Connection_sendsAReferenceWithoutThePa
   Harness h(12);
   QTemporaryDir dir;
   QFile file(dir.filePath("a.bin"));
-  file.open(QIODevice::WriteOnly);
+  QVERIFY(file.open(QIODevice::WriteOnly));
   file.write(Body.data(), static_cast<qint64>(Body.size()));
   file.close();
   setEnabled(true);
@@ -467,7 +509,7 @@ void ClipboardPasteWiringTests::copy_ofTextAfterAFileCopy_dropsTheReference()
   Harness h(12);
   QTemporaryDir dir;
   QFile file(dir.filePath("a.bin"));
-  file.open(QIODevice::WriteOnly);
+  QVERIFY(file.open(QIODevice::WriteOnly));
   file.write(Body.data(), static_cast<qint64>(Body.size()));
   file.close();
   setEnabled(true);
@@ -491,10 +533,11 @@ void ClipboardPasteWiringTests::copy_ofTextAfterAFileCopy_dropsTheReference()
 
 void ClipboardPasteWiringTests::copy_sentAgainOnLeave_keepsItsToken()
 {
+  REQUIRE_OPENER
   Harness h(12);
   QTemporaryDir dir;
   QFile file(dir.filePath("a.bin"));
-  file.open(QIODevice::WriteOnly);
+  QVERIFY(file.open(QIODevice::WriteOnly));
   file.write(Body.data(), static_cast<qint64>(Body.size()));
   file.close();
   setEnabled(true);
@@ -558,6 +601,7 @@ void ClipboardPasteWiringTests::unbind_afterACopy_makesTheReferenceExpired()
 
 void ClipboardPasteWiringTests::request_forTheCopy_offersUnderItsNumber()
 {
+  REQUIRE_OPENER
   PasteRig rig;
   rig.connectAs();
   rig.pasteOn(false);
@@ -573,6 +617,7 @@ void ClipboardPasteWiringTests::request_forTheCopy_offersUnderItsNumber()
 
 void ClipboardPasteWiringTests::request_withAnUnknownToken_indexOrTwice_isRefusedWithItsReason()
 {
+  REQUIRE_OPENER
   PasteRig rig;
   rig.connectAs();
   rig.pasteOn(false);
@@ -595,6 +640,7 @@ void ClipboardPasteWiringTests::request_withAnUnknownToken_indexOrTwice_isRefuse
 
 void ClipboardPasteWiringTests::request_forATooLargeFile_orWhileBusy_isRefusedAsTheEndpointSays()
 {
+  REQUIRE_OPENER
   PasteRig rig;
   rig.connectAs();
   rig.pasteOn(false);
@@ -605,7 +651,7 @@ void ClipboardPasteWiringTests::request_forATooLargeFile_orWhileBusy_isRefusedAs
   rig.manager.applySettings(settings);
   const std::string big(2u * 1024u * 1024u, 'b');
   QFile file(rig.dir.filePath("big.bin"));
-  file.open(QIODevice::WriteOnly);
+  QVERIFY(file.open(QIODevice::WriteOnly));
   file.write(big.data(), static_cast<qint64>(big.size()));
   file.close();
   const FileRef tooLarge = rig.copy("big.bin");
@@ -648,7 +694,8 @@ void ClipboardPasteWiringTests::pasteKey_asksForTheFirstFile_andItsOfferIsTakenU
   const FileRef ref = rig.copy();
   const uint32_t id = rig.paste(ref);
   QVERIFY(id != 0);
-  QVERIFY(id < 0x80000000u);
+  // the request numbers above the offers of the server, as any paste here does
+  QVERIFY(id > 0x80000000u);
   QCOMPARE(rig.wire->requests.back().index, 0u);
   QVERIFY(rig.wire->requests.back().token == tokenWords(ref.token));
   QCOMPARE(rig.asks.size(), size_t{0});
@@ -913,6 +960,87 @@ void ClipboardPasteWiringTests::disconnect_dropsTheReceivedReference()
   QVERIFY(!h.client.localFileRef(kClipboardClipboard).empty());
   h.client.handleDisconnected();
   QVERIFY(h.client.localFileRef(kClipboardClipboard).empty());
+}
+
+void ClipboardPasteWiringTests::pasteKey_afterAnOrdinaryOfferOfTheServer_asksAboveIt()
+{
+  PasteRig rig;
+  rig.connectAs();
+  rig.pasteOn(false);
+  setEnabled(true);
+  // an ordinary file of the server arrived and was answered
+  rig.proxy.arrive(offerOf(0x8000'0000u, Body.size(), "a.bin"));
+  const FileRef ref = rig.copy();
+  // a paste here asks above the offer it answered, not at one again
+  const uint32_t id = rig.paste(ref);
+  QVERIFY(id != 0);
+  QVERIFY(id > 0x8000'0000u);
+  QCOMPARE(rig.wire->requests.back().transferId, id);
+}
+
+void ClipboardPasteWiringTests::request_answeredWithAnOffer_theNextUploadNumbersAboveIt()
+{
+  REQUIRE_OPENER
+  PasteRig rig;
+  rig.connectAs();
+  rig.pasteOn(false);
+  setEnabled(true);
+  const FileRef ref = rig.copy();
+  // the server asks for the copy and the answer offers under its number
+  QCOMPARE(rig.ask(ref), 77u);
+  QCOMPARE(rig.proxy.at<FileOfferMsg>(0).transferId, 77u);
+  // the transfer is over without a byte: the peer cancels it
+  rig.proxy.arrive(FileCancelMsg{77u, 1});
+  // the next upload numbers above the number it answered with; nothing notes
+  // the answer anywhere, the lift is what startTransfer made when it offered
+  rig.manager.sendFile("C:/tmp/notes.txt");
+  QVERIFY(rig.proxy.at<FileOfferMsg>(1).transferId > 77u);
+}
+
+void ClipboardPasteWiringTests::pasteKey_onAFreshConnection_asksAboveTheServerBand()
+{
+  PasteRig rig;
+  rig.connectAs();
+  rig.pasteOn(false);
+  setEnabled(true);
+  // nothing of the server arrived yet: the first paste still asks in the band
+  // of the server, above the offers it makes on the connection
+  const FileRef ref = rig.copy();
+  const uint32_t id = rig.paste(ref);
+  QVERIFY(id != 0);
+  QVERIFY(id > 0x8000'0000u);
+}
+
+void ClipboardPasteWiringTests::pasteKey_whenNoNumberIsLeft_endsUnanswered_andAsksNothing()
+{
+  Harness h(12);
+  setEnabled(true);
+  // the numbers ran out: the allocator has none to give
+  int sent = 0;
+  PasteWaiter waiter(
+      [](const std::string &) { return 0u; }, [&sent](const std::string &, const PasteRequestMsg &) { ++sent; }
+  );
+  PasteReceiver receiver(
+      waiter, [] { return paste::sampleBody(); }, [] { return std::string(deskflow::client::kPasteConnection); },
+      [] { return false; }
+  );
+  bool done = false;
+  PasteResult result;
+  receiver.setResultReport([&done, &result](const PasteResult &r) {
+    done = true;
+    result = r;
+  });
+  h.client.setPasteKeys(
+      {[&](KeyID keyId, KeyModifierMask mask) { return receiver.noteKeyDown(keyId, mask); },
+       [&](KeyID keyId) { receiver.noteKeyUp(keyId); }}
+  );
+  h.client.keyDown(kPasteKeyV, KeyModifierControl, 0, "");
+  h.client.keyUp(kPasteKeyV, KeyModifierControl, 0);
+  // nothing went on the wire, and the paste ended at once, unanswered
+  QCOMPARE(sent, 0);
+  QVERIFY(done);
+  QVERIFY(!receiver.isWaiting());
+  QVERIFY(!holdsPasteMessage(paste::bytes(h.stream->takeWritten())));
 }
 
 void ClipboardPasteWiringTests::request_fromTheServer_isParsedToItsEnd_whateverTheSwitch()

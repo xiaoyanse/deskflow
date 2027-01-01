@@ -381,9 +381,11 @@ private:
   std::string pasteConnection() const;
   /// sendPasteRequest writes one paste request to the connection \p connection
   void sendPasteRequest(const std::string &connection, const paste::PasteRequestMsg &request);
-  /// nextPasteId makes up the number of the next paste request: above the
-  /// numbers the offers of a peer use, and never one of this computer's offers
-  uint32_t nextPasteId();
+  /// nextPasteId makes up the number of the next paste request on \p connection:
+  /// above everything answered there and the last request of it, and under the
+  /// numbers of this computer's offers; 0 when no number is left, so that no
+  /// request goes out
+  uint32_t nextPasteId(const std::string &connection);
   //@}
 
   /// @name transfers relayed through this computer
@@ -464,7 +466,6 @@ private:
   paste::PasteSource *m_pasteSource = nullptr;
   /// the connection the last paste request went to, for the report of its end
   std::string m_pasteConnection;
-  uint32_t m_pasteIdState = 0x6d2b79f5u;
   /// the last time the waiter was told, in milliseconds; it never goes back
   uint64_t m_pasteNowMs = 0;
   /// m_departedName is the name of the one peer whose transfers removePeer is

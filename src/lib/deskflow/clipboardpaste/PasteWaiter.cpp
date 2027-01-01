@@ -200,7 +200,13 @@ void PasteWaiter::startNext()
   }
   m_current = m_queue.front();
   m_queue.erase(m_queue.begin());
-  m_current.transferId = m_allocateId ? m_allocateId() : 0;
+  m_current.transferId = m_allocateId ? m_allocateId(m_connection) : 0;
+  if (m_current.transferId == 0) {
+    // no number the wire accepts: the entry ends as unanswered, without a
+    // request going out, and what is queued after it ends with it
+    finishItem(PasteOutcome::NoAnswer);
+    return;
+  }
   // waiting from here on, so an answer that comes back within the send itself
   // is judged like any other
   m_phase = Phase::WaitingReply;
