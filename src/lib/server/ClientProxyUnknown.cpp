@@ -11,6 +11,7 @@
 #include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "deskflow/DeskflowException.h"
+#include "deskflow/clipboardpaste/PasteFeature.h"
 #include "deskflow/ProtocolTypes.h"
 #include "deskflow/ProtocolUtil.h"
 #include "io/IStream.h"
@@ -19,6 +20,7 @@
 #include "server/ClientProxy1_1.h"
 #include "server/ClientProxy1_10.h"
 #include "server/ClientProxy1_11.h"
+#include "server/ClientProxy1_12.h"
 #include "server/ClientProxy1_2.h"
 #include "server/ClientProxy1_3.h"
 #include "server/ClientProxy1_4.h"
@@ -38,7 +40,7 @@ missing here gets no replay filter.
 */
 bool hasProxyFor(int major, int minor)
 {
-  return major == 1 && minor >= 0 && minor <= 11;
+  return major == 1 && minor >= 0 && minor <= 12;
 }
 
 } // namespace
@@ -61,8 +63,10 @@ ClientProxyUnknown::ClientProxyUnknown(deskflow::IStream *stream, double timeout
   const auto protocol = m_server->protocolString();
   const auto helloMessage = protocol + kMsgHelloArgs;
 
-  LOG_INFO("saying hello as %s, protocol v%d.%d", protocol.c_str(), kProtocolMajorVersion, kProtocolMinorVersion);
-  ProtocolUtil::writef(m_stream, helloMessage.c_str(), kProtocolMajorVersion, kProtocolMinorVersion);
+  // the hello offers 1.12 only while paste-to-send-files is on here
+  const int16_t advertisedMinor = deskflow::clipboardpaste::advertisedMinor();
+  LOG_INFO("saying hello as %s, protocol v%d.%d", protocol.c_str(), kProtocolMajorVersion, advertisedMinor);
+  ProtocolUtil::writef(m_stream, helloMessage.c_str(), kProtocolMajorVersion, advertisedMinor);
 }
 
 ClientProxyUnknown::~ClientProxyUnknown()
@@ -207,6 +211,10 @@ void ClientProxyUnknown::initProxy(const std::string &name, int major, int minor
       m_proxy = new ClientProxy1_11(name, m_stream, m_server, m_events);
       break;
 
+    case 12:
+      m_proxy = new ClientProxy1_12(name, m_stream, m_server, m_events);
+      break;
+
     default:
       break;
     }
@@ -258,6 +266,9 @@ void ClientProxyUnknown::handleData()
     // a version that gets no proxy: that failure is reported through the
     // stream the listener knows, as before.
     if (hasProxyFor(major, minor)) {
+      // a peer may answer above the version this hello offered: it then gets the
+      // proxy of the lower one, as any peer that answered that version would
+      minor = minor > deskflow::clipboardpaste::advertisedMinor() ? deskflow::clipboardpaste::advertisedMinor() : minor;
       m_stream = new ReplayStream(m_events, m_stream);
     }
     initProxy(name, major, minor);
