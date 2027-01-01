@@ -119,6 +119,9 @@ void SettingsTests::checkFileTransferDefault()
 
   QCOMPARE(Settings::defaultValue(Settings::FileTransfer::WindowAutoHideSeconds).toInt(), 10);
   QCOMPARE(Settings::value(Settings::FileTransfer::WindowAutoHideSeconds).toInt(), 10);
+
+  QCOMPARE(Settings::defaultValue(Settings::FileTransfer::PasteEnabled).toBool(), false);
+  QCOMPARE(Settings::value(Settings::FileTransfer::PasteEnabled).toBool(), false);
 }
 
 void SettingsTests::checkFileTransfer()
@@ -128,24 +131,28 @@ void SettingsTests::checkFileTransfer()
   Settings::setValue(Settings::FileTransfer::AskBeforeReceive, true);
   Settings::setValue(Settings::FileTransfer::MaxSizeMb, 100);
   Settings::setValue(Settings::FileTransfer::WindowAutoHideSeconds, 30);
+  Settings::setValue(Settings::FileTransfer::PasteEnabled, true);
 
   QCOMPARE(Settings::value(Settings::FileTransfer::Enabled).toBool(), true);
   QCOMPARE(Settings::value(Settings::FileTransfer::ReceiveDir).toString(), QStringLiteral("C:/temp/received"));
   QCOMPARE(Settings::value(Settings::FileTransfer::AskBeforeReceive).toBool(), true);
   QCOMPARE(Settings::value(Settings::FileTransfer::MaxSizeMb).toInt(), 100);
   QCOMPARE(Settings::value(Settings::FileTransfer::WindowAutoHideSeconds).toInt(), 30);
+  QCOMPARE(Settings::value(Settings::FileTransfer::PasteEnabled).toBool(), true);
 
   Settings::setValue(Settings::FileTransfer::Enabled);
   Settings::setValue(Settings::FileTransfer::ReceiveDir);
   Settings::setValue(Settings::FileTransfer::AskBeforeReceive);
   Settings::setValue(Settings::FileTransfer::MaxSizeMb);
   Settings::setValue(Settings::FileTransfer::WindowAutoHideSeconds);
+  Settings::setValue(Settings::FileTransfer::PasteEnabled);
 
   QCOMPARE(Settings::value(Settings::FileTransfer::Enabled).toBool(), false);
   QCOMPARE(Settings::value(Settings::FileTransfer::ReceiveDir).toString(), QString());
   QCOMPARE(Settings::value(Settings::FileTransfer::AskBeforeReceive).toBool(), false);
   QCOMPARE(Settings::value(Settings::FileTransfer::MaxSizeMb).toInt(), 2048);
   QCOMPARE(Settings::value(Settings::FileTransfer::WindowAutoHideSeconds).toInt(), 10);
+  QCOMPARE(Settings::value(Settings::FileTransfer::PasteEnabled).toBool(), false);
 }
 
 void SettingsTests::checkCleanComputerName()

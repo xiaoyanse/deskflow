@@ -21,6 +21,11 @@ namespace deskflow::clipboardpaste {
 void setEnabled(bool enabled);
 bool isEnabled();
 
+//! The startup seed: reads the paste switch from this computer's settings and
+//! applies it, so the hello carries the right version before any GUI pushes
+//! settings. A missing switch reads as off.
+void applySettingsSeed();
+
 /**
  * @brief advertisedMinor is the minor version this computer offers in its
  * hello: kMinorVersion while the feature is on, kProtocolMinorVersion while

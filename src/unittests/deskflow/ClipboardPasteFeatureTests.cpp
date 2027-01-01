@@ -9,9 +9,16 @@
 #include "arch/Arch.h"
 #include "base/Log.h"
 
+#include "../common/EnvGuard.h"
+
+#include "arch/Arch.h"
+#include "base/Log.h"
+
+#include "common/Settings.h"
 #include "deskflow/clipboardpaste/PasteFeature.h"
 #include "deskflow/clipboardpaste/PasteProtocol.h"
 
+#include <QFile>
 #include <QTest>
 
 #include <array>
@@ -25,12 +32,17 @@ class ClipboardPasteFeatureTests : public QObject
 
 private Q_SLOTS:
   void init();
+  void initTestCase();
+  void cleanupTestCase();
 
 // switch, gates on a clipboard, G6, and the bytes of what existed before
   // switch and negotiation
   void switch_offByDefault_andAdvertisesThePreviousVersion();
   void negotiation_isTheSmallerOfRemoteAndAdvertised();
   void gate_readsTheSwitchEachTime();
+
+  // the startup seed reads the paste switch from the settings
+  void seed_readsThePasteSwitchFromTheSettings();
 
   // gates on a clipboard
   void strip_keepsTheOtherFormatsAndTheirBytes();
@@ -48,12 +60,48 @@ private:
   // One of each per test program: the protocol tools log through the arch layer.
   Arch m_arch;
   Log m_log;
+  IsolationEnvGuard *m_isolationEnv = nullptr;
+
+  static const QString &settingsFile()
+  {
+    static const QString file = QStringLiteral("tmp/ClipboardPasteFeatureTests.conf");
+    return file;
+  }
 };
 
 void ClipboardPasteFeatureTests::init()
 {
   m_arch.init();
   setEnabled(false);
+}
+
+void ClipboardPasteFeatureTests::initTestCase()
+{
+  m_isolationEnv = new IsolationEnvGuard;
+  QFile::remove(settingsFile());
+  Settings::setSettingsFile(settingsFile());
+}
+
+void ClipboardPasteFeatureTests::cleanupTestCase()
+{
+  QFile::remove(settingsFile());
+  delete m_isolationEnv;
+  m_isolationEnv = nullptr;
+}
+
+void ClipboardPasteFeatureTests::seed_readsThePasteSwitchFromTheSettings()
+{
+  // a settings file without the switch seeds off, without an error
+  applySettingsSeed();
+  QVERIFY(!isEnabled());
+
+  Settings::setValue(Settings::FileTransfer::PasteEnabled, true);
+  applySettingsSeed();
+  QVERIFY(isEnabled());
+
+  Settings::setValue(Settings::FileTransfer::PasteEnabled, false);
+  applySettingsSeed();
+  QVERIFY(!isEnabled());
 }
 
 void ClipboardPasteFeatureTests::switch_offByDefault_andAdvertisesThePreviousVersion()
