@@ -545,13 +545,15 @@ void ServerFileTransferManagerTests::states_carryThePeerThePathAndTheRole()
   QCOMPARE(sending.role, ipc::TransferStates::Sending);
   QCOMPARE(sending.state, ipc::TransferStates::Sending);
 
-  messages.fileAccept(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
-  messages.fileAck(FileAckMsg{1, 0});
+  // the number is the one the offer went out with, read from the wire
+  const auto id = world.portA->sink.at<FileOfferMsg>(0).transferId;
+  messages.fileAccept(FileAcceptMsg{id, AnswerAccept, DefaultCredit});
+  messages.fileAck(FileAckMsg{id, 0});
   QCOMPARE(world.guiStates.back().peer, QStringLiteral("alpha"));
   QCOMPARE(world.guiStates.back().path, Path);
   QCOMPARE(world.guiStates.back().role, ipc::TransferStates::Sending);
 
-  messages.fileResult(FileResultMsg{1, TransferResultOk, "demo (1).txt"});
+  messages.fileResult(FileResultMsg{id, TransferResultOk, "demo (1).txt"});
   QCOMPARE(world.guiStates.back().state, ipc::TransferStates::Finished);
   QCOMPARE(world.guiStates.back().role, ipc::TransferStates::Sending);
   QCOMPARE(world.guiStates.back().path, Path);
@@ -597,7 +599,7 @@ void ServerFileTransferManagerTests::states_ofFailuresTellWhatTheyCan()
   world.files[Path] = std::string(2 * MaxChunkBytes + 5, 'x');
   world.connect(&world.c, QString("gamma"), 11);
   QVERIFY(world.manager->sendFile(QString("gamma"), Path));
-  world.manager->peerMessages(&world.c)->fileAccept(FileAcceptMsg{1, AnswerAccept, 1});
+  world.manager->peerMessages(&world.c)->fileAccept(FileAcceptMsg{kPrimaryFirstWireId, AnswerAccept, 1});
   world.manager->removePeer(&world.c);
   QCOMPARE(world.guiStates.back().state, ipc::TransferStates::Failed);
   QCOMPARE(world.guiStates.back().error, QStringLiteral("peer-gone"));
@@ -621,7 +623,7 @@ void ServerFileTransferManagerTests::states_ofFailuresTellWhatTheyCan()
   asked.files[Path] = Body;
   asked.connect(&asked.a, QString("alpha"), 11);
   QVERIFY(asked.manager->sendFile(QString("alpha"), Path));
-  asked.manager->peerMessages(&asked.a)->fileAccept(FileAcceptMsg{1, AnswerAsked, 0});
+  asked.manager->peerMessages(&asked.a)->fileAccept(FileAcceptMsg{kPrimaryFirstWireId, AnswerAsked, 0});
   QCOMPARE(asked.guiStates.back().state, ipc::TransferStates::Sending);
   QCOMPARE(asked.guiStates.back().error, ipc::TransferReasons::Asked);
   QCOMPARE(asked.guiStates.back().peer, QStringLiteral("alpha"));
@@ -641,7 +643,9 @@ void ServerFileTransferManagerTests::departedName_isKeptForItsOwnReportsOnly()
 
   // alpha vanishes mid-send: the report of its end still says alpha
   QVERIFY(world.manager->sendFile(QString("alpha"), other));
-  world.manager->peerMessages(&world.a)->fileAccept(FileAcceptMsg{1, AnswerAccept, 1});
+  // the number is the one the offer went out with, read from the wire
+  const auto id = world.portA->sink.at<FileOfferMsg>(0).transferId;
+  world.manager->peerMessages(&world.a)->fileAccept(FileAcceptMsg{id, AnswerAccept, 1});
   world.manager->removePeer(&world.a);
   QCOMPARE(world.guiStates.back().error, QStringLiteral("peer-gone"));
   QCOMPARE(world.guiStates.back().peer, QStringLiteral("alpha"));
@@ -654,9 +658,11 @@ void ServerFileTransferManagerTests::departedName_isKeptForItsOwnReportsOnly()
   const size_t start = world.guiStates.size() - 1;
   QCOMPARE(world.guiStates.back().peer, QStringLiteral("beta"));
   QCOMPARE(world.guiStates.back().path, Path);
-  world.manager->peerMessages(&world.b)->fileAccept(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
-  world.manager->peerMessages(&world.b)->fileAck(FileAckMsg{1, 0});
-  world.manager->peerMessages(&world.b)->fileResult(FileResultMsg{1, TransferResultOk, "demo.txt"});
+  // the number is the one the offer went out with, read from the wire
+  const auto betaId = world.portB->sink.at<FileOfferMsg>(0).transferId;
+  world.manager->peerMessages(&world.b)->fileAccept(FileAcceptMsg{betaId, AnswerAccept, DefaultCredit});
+  world.manager->peerMessages(&world.b)->fileAck(FileAckMsg{betaId, 0});
+  world.manager->peerMessages(&world.b)->fileResult(FileResultMsg{betaId, TransferResultOk, "demo.txt"});
   for (size_t i = start; i < world.guiStates.size(); ++i) {
     QVERIFY2(world.guiStates.at(i).peer != QStringLiteral("alpha"), world.guiStates.at(i).peer.toStdString().c_str());
   }
