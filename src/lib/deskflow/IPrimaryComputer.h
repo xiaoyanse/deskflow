@@ -131,6 +131,15 @@ public:
   */
   virtual void unregisterHotKey(uint32_t id) = 0;
 
+  //! Watch the paste keys of the local user without taking them
+  /*!
+  On, the primary computer is told of the paste keys (V with Control, Insert
+  with Shift) wherever the user presses them, and the keys go on to the window
+  that had the focus as if nothing watched them. Off undoes it. A platform
+  that sees every key anyway, or cannot do it, does nothing.
+  */
+  virtual void setPasteKeyGrab(bool enable) { (void)enable; }
+
   //! Prepare to synthesize input on primary computer
   /*!
   Prepares the primary computer to receive synthesized input.  We do not

@@ -202,6 +202,7 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
   m_primaryClient->enable();
   m_inputFilter->setPrimaryClient(m_primaryClient);
 #endif
+  updatePasteKeyGrab();
   // Determine if scroll lock is already set. If so, lock the cursor to the
   // primary computer (unless the user has disabled lock to computer in config)
   if (!m_disableLockToComputer &&
@@ -318,6 +319,7 @@ Server::~Server()
   }
 
   // See at Server::Server for why we do this in this order.
+  m_computer->getPlatformComputer()->setPasteKeyGrab(false);
 #if WINAPI_LIBPORTAL
   // disable and disconnect primary client
   m_primaryClient->disable();
@@ -602,6 +604,7 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
   // mouse.
   if (m_active != dst) {
     // leave active computer
+    m_computer->getPlatformComputer()->setPasteKeyGrab(false);
     if (!m_active->leave()) {
       // cannot leave computer
       LOG_WARN("can't leave computer");
@@ -639,6 +642,7 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
 
     // enter new computer
     m_active->enter(x, y, m_seqNum, m_primaryClient->getToggleMask(), forScreensaver);
+    updatePasteKeyGrab();
 
     if (m_enableClipboard) {
       // send the clipboard data to new active computer
@@ -1771,6 +1775,7 @@ void Server::onScreensaver(bool activated)
   if (activated) {
     // save current computer and position
     m_activeSaver = m_active;
+    updatePasteKeyGrab();
     m_xSaver = m_x;
     m_ySaver = m_y;
 
@@ -1817,6 +1822,7 @@ void Server::onScreensaver(bool activated)
 
     // reset state
     m_activeSaver = nullptr;
+    updatePasteKeyGrab();
     settleAfterRow();
   }
 
@@ -2380,6 +2386,7 @@ void Server::forceLeaveClient(const BaseClientProxy *client)
     // screen saver)
     if (m_activeSaver == nullptr) {
       m_primaryClient->enter(m_x, m_y, m_seqNum, m_primaryClient->getToggleMask(), false);
+      updatePasteKeyGrab();
     }
     settleAfterRow();
   }
@@ -2598,6 +2605,7 @@ void Server::startControlFromEdge(
   if (source == m_primaryClient) {
     // switchComputer() only leaves the computer the cursor is on, so the
     // server runs its own leave to get into relay
+    m_computer->getPlatformComputer()->setPasteKeyGrab(false);
     if (m_computer->isOnComputer() && !m_primaryClient->leave()) {
       LOG_WARN("can't leave the server computer for an edge hit");
       settlePrimary();
@@ -2709,6 +2717,7 @@ void Server::settlePrimary()
   switch (target) {
   case Relay:
     // through its leave path: hides the cursor and stops local watching
+    m_computer->getPlatformComputer()->setPasteKeyGrab(false);
     if (m_computer->isOnComputer() && !m_primaryClient->leave()) {
       return;
     }
@@ -2721,6 +2730,7 @@ void Server::settlePrimary()
       m_primaryClient->getCursorPos(x, y);
       m_primaryClient->enter(x, y, m_seqNum, m_primaryClient->getToggleMask(), false);
     }
+    updatePasteKeyGrab();
     break;
   case Suppress:
     break;
@@ -3102,4 +3112,12 @@ void Server::setPasteKeyObserver(std::function<void(KeyID, KeyModifierMask, bool
     m_paste = std::make_unique<ServerPasteState>();
   }
   m_paste->keyObserver = std::move(observer);
+  updatePasteKeyGrab();
+}
+
+void Server::updatePasteKeyGrab()
+{
+  const bool on = m_paste != nullptr && m_paste->keyObserver && paste::isEnabled() &&
+                  m_active == m_primaryClient && m_activeSaver == nullptr && m_computer->isOnComputer();
+  m_computer->getPlatformComputer()->setPasteKeyGrab(on);
 }

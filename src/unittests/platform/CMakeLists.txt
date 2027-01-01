@@ -46,5 +46,13 @@ elseif(UNIX)
       SOURCE XWindowsClipboardTests.cpp
       WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
     )
+
+    create_test(
+      NAME XWindowsPasteGrabTests
+      DEPENDS platform
+      LIBS base arch app X11 Xext Xtst
+      SOURCE XWindowsPasteGrabTests.cpp
+      WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+    )
   endif()
 endif()
