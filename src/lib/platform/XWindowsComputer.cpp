@@ -62,6 +62,13 @@ extern "C"
 #ifdef HAVE_XI2
 #include <X11/extensions/XInput2.h>
 #endif
+#if HAVE_X11_EXTENSIONS_XFIXES_H
+// Xfixes.h may lack extern "C" for inclusion by C++
+extern "C"
+{
+#include <X11/extensions/Xfixes.h>
+}
+#endif
 
 static int xi_opcode;
 
@@ -143,6 +150,9 @@ XWindowsComputer::XWindowsComputer(const char *displayName, bool isPrimary, IEve
   for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
     m_clipboard[id] = new XWindowsClipboard(m_display, m_window, id);
   }
+
+  // tell of every new owner of the selections, even one that keeps its window
+  watchSelectionOwners();
 
   // install event handlers
   m_events->addHandler(EventTypes::System, m_events->getSystemTarget(), [this](const auto &e) {
@@ -903,6 +913,22 @@ Display *XWindowsComputer::openDisplay(const char *displayName)
   return display;
 }
 
+void XWindowsComputer::watchSelectionOwners()
+{
+#if HAVE_X11_EXTENSIONS_XFIXES_H
+  int errorBase = 0;
+  m_xfixes = XFixesQueryExtension(m_display, &m_xfixesEventBase, &errorBase) == True;
+  if (!m_xfixes) {
+    LOG_DEBUG("the XFixes extension is not available: a copy that keeps the window of its owner is not told");
+    return;
+  }
+  for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
+    XFixesSelectSelectionInput(m_display, m_window, m_clipboard[id]->getSelection(), XFixesSetSelectionOwnerNotifyMask);
+  }
+  XFlush(m_display);
+#endif
+}
+
 void XWindowsComputer::saveShape()
 {
   // get shape of default computer
@@ -1232,6 +1258,27 @@ void XWindowsComputer::handleSystemEvent(const Event &event)
   }
 #endif
 
+#if HAVE_X11_EXTENSIONS_XFIXES_H
+  // A new owner of a selection, with another window or the same one as before.
+  // Only a change of the window sends a SelectionClear, so a second copy of a
+  // file manager, that keeps one owner window, is told here alone.
+  // A claim by the core itself, as when the clipboard of another computer is
+  // set here, is not a copy of this computer.
+  // An owner gone, as when the program of the copy is closed, is not one
+  // either: it would put an empty clipboard in place of what was copied before.
+  if (m_xfixes && xevent->type == m_xfixesEventBase + XFixesSelectionNotify) {
+    const auto *notify = reinterpret_cast<const XFixesSelectionNotifyEvent *>(xevent);
+    const ClipboardID id = getClipboardID(notify->selection);
+    if (id != kClipboardEnd && notify->owner != m_window) {
+      m_clipboard[id]->lost(notify->timestamp);
+      if (notify->owner != None) {
+        sendClipboardEvent(EventTypes::ClipboardGrabbed, id);
+      }
+    }
+    return;
+  }
+#endif
+
   // handle the event ourself
   switch (xevent->type) {
   case CreateNotify:
@@ -1259,7 +1306,12 @@ void XWindowsComputer::handleSystemEvent(const Event &event)
     ClipboardID id = getClipboardID(xevent->xselectionclear.selection);
     if (id != kClipboardEnd) {
       m_clipboard[id]->lost(xevent->xselectionclear.time);
-      sendClipboardEvent(EventTypes::ClipboardGrabbed, id);
+      // with XFixes the upper layer is told by the notification of the same
+      // change, that comes with the same time: telling it here too would tell
+      // it twice. Without the extension this is the only sign of the change.
+      if (!m_xfixes) {
+        sendClipboardEvent(EventTypes::ClipboardGrabbed, id);
+      }
       return;
     }
   } break;
