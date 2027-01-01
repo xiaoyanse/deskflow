@@ -9,7 +9,16 @@
 #include "EnvGuard.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QSignalSpy>
+
+namespace {
+//! The path written the way the settings write theirs, so a comparison does not depend on how a path was built.
+QString asAbsoluteFilePath(const QString &path)
+{
+  return QFileInfo(path).absoluteFilePath();
+}
+} // namespace
 
 void SettingsTests::initTestCase()
 {
@@ -54,12 +63,12 @@ void SettingsTests::tlsDir()
 
 void SettingsTests::tlsTrustedServersDb()
 {
-  QVERIFY(Settings::tlsTrustedServersDb().endsWith(m_expectedTlsServerDB));
+  QVERIFY(Settings::tlsTrustedServersDb().endsWith(asAbsoluteFilePath(m_expectedTlsServerDB)));
 }
 
 void SettingsTests::tlsTrustedClientsDb()
 {
-  QVERIFY(Settings::tlsTrustedClientsDb().endsWith(m_expectedTlsClientDB));
+  QVERIFY(Settings::tlsTrustedClientsDb().endsWith(asAbsoluteFilePath(m_expectedTlsClientDB)));
 }
 
 void SettingsTests::checkValidSettings()

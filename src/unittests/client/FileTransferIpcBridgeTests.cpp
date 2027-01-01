@@ -19,6 +19,7 @@
 #include "ClientTestFakes.h"
 #include "FileTransferIpcWire.h"
 
+#include "../common/EnvGuard.h"
 #include "../shared/FileDiskTestUtil.h"
 
 #include <arch/Arch.h>
@@ -188,6 +189,10 @@ private:
   // the settings of the user who runs the test. Declared before the slots, so
   // the log, the arch and the folder outlive every harness.
   deskflow::test::TestTempDir m_scratch{QStringLiteral("FileTransferIpcBridgeTests")};
+  // The files are named by the environment before the settings are first used: the first use builds the
+  // settings, which opens the file of the user on Windows before initTestCase() could name another.
+  const EnvGuard m_settingsFileEnv{"DESKFLOW_SETTINGS_FILE", m_scratch.filePath(QStringLiteral("Deskflow.conf"))};
+  const EnvGuard m_stateFileEnv{"DESKFLOW_STATE_FILE", m_scratch.filePath(QStringLiteral("Deskflow.state"))};
   Arch m_arch;
   Log m_log;
 };
