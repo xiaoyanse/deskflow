@@ -48,6 +48,7 @@ public:
   void warpCursor(int32_t x, int32_t y) override;
   uint32_t registerHotKey(KeyID key, KeyModifierMask mask) override;
   void unregisterHotKey(uint32_t id) override;
+  void setPasteKeyGrab(bool enable) override;
   void fakeInputBegin() override;
   void fakeInputEnd() override;
   int32_t getJumpZoneSize() const override;
@@ -122,6 +123,9 @@ private:
   void openIM();
 
   bool grabMouseAndKeyboard();
+  void grabPasteKeys();
+  void ungrabPasteKeys();
+  bool isPasteGrabKey(const XKeyEvent &) const;
   void onKeyPress(XKeyEvent &);
   void onKeyRelease(XKeyEvent &, bool isRepeat);
   bool onHotKey(const XKeyEvent &, bool isRepeat);
@@ -194,6 +198,11 @@ private:
   HotKeyMap m_hotKeys;
   HotKeyIDList m_oldHotKeyIDs;
   HotKeyToIDMap m_hotKeyToIDMap;
+
+  // the passive grabs of the paste keys: key code and X modifiers
+  HotKeyList m_pasteGrabs;
+  std::set<KeyButton> m_pasteToldUp; // keys told up with their press
+  bool m_pasteGrabWanted = false;
 
   // input focus stuff
   Window m_lastFocus = None;

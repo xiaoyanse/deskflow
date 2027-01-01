@@ -265,6 +265,13 @@ public:
   void setPasteKeyObserver(std::function<void(KeyID, KeyModifierMask, bool)> observer);
   //@}
 
+private:
+  /// updatePasteKeyGrab has the platform watch the paste keys while, and only
+  /// while, the paste is on and the primary computer has its own keyboard
+  void updatePasteKeyGrab();
+
+public:
+
   //! @name upstream input
   //@{
 

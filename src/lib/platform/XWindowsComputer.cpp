@@ -215,6 +215,9 @@ void XWindowsComputer::disable()
   // keyboard if they're grabbed.
   XUnmapWindow(m_display, m_window);
 
+  // the passive grabs of the paste keys outlive the window
+  ungrabPasteKeys();
+
   // restore auto-repeat state
   if (!m_isPrimary && m_autoRepeat) {
     // XAutoRepeatOn(m_display);
@@ -273,6 +276,10 @@ void XWindowsComputer::enter()
 
   // now on computer
   m_isOnComputer = true;
+
+  if (m_isPrimary && m_pasteGrabWanted && m_pasteGrabs.empty()) {
+    grabPasteKeys();
+  }
 }
 
 bool XWindowsComputer::canLeave()
@@ -302,6 +309,11 @@ void XWindowsComputer::leave()
 
   // raise and show the window
   XMapRaised(m_display, m_window);
+
+  // the keyboard is taken as a whole from here: no key is watched one by one
+  if (m_isPrimary) {
+    ungrabPasteKeys();
+  }
 
   // grab the mouse and keyboard, if primary and possible
   if (m_isPrimary && !grabMouseAndKeyboard()) {
@@ -1097,8 +1109,12 @@ void XWindowsComputer::handleSystemEvent(const Event &event)
 
   // update key state
   bool isRepeat = false;
+  // a grabbed paste key is given back as it came, event by event: no press is
+  // taken out of the stream as a repeat
+  const bool pasteKey =
+      m_isPrimary && (xevent->type == KeyPress || xevent->type == KeyRelease) && isPasteGrabKey(xevent->xkey);
   if (m_isPrimary) {
-    if (xevent->type == KeyRelease) {
+    if (xevent->type == KeyRelease && !pasteKey) {
       // check if this is a key repeat by getting the next
       // KeyPress event that has the same key and time as
       // this release event, if any.  first prepare the
@@ -1113,6 +1129,28 @@ void XWindowsComputer::handleSystemEvent(const Event &event)
     }
 
     if (xevent->type == KeyPress || xevent->type == KeyRelease) {
+      if (pasteKey) {
+        // given back at once, before anything is told: the keyboard is frozen
+        // since the grab, and is until here
+        XAllowEvents(m_display, ReplayKeyboard, xevent->xkey.time);
+        const auto keycode = static_cast<KeyButton>(xevent->xkey.keycode);
+        KeyModifierMask state = m_keyState->mapModifiersFromX(xevent->xkey.state);
+        if (xevent->type == KeyPress) {
+          // told down and up together: the release only comes this way while a
+          // modifier of the chord is still held, and nobody may wait for it
+          m_keyState->onKey(keycode, true, state);
+          onKeyPress(xevent->xkey);
+          m_keyState->onKey(keycode, false, state);
+          onKeyRelease(xevent->xkey, false);
+          m_pasteToldUp.insert(keycode);
+        } else if (m_pasteToldUp.erase(keycode) == 0) {
+          // a release whose press was told before: told up, once
+          m_keyState->onKey(keycode, false, state);
+          onKeyRelease(xevent->xkey, false);
+        }
+        return;
+      }
+
       if (xevent->xkey.window == m_root) {
         // this is a hot key
         onHotKey(xevent->xkey, isRepeat);
@@ -1894,6 +1932,123 @@ bool XWindowsComputer::grabMouseAndKeyboard()
 
   LOG_VERBOSE("grabbed pointer and keyboard");
   return true;
+}
+
+void XWindowsComputer::setPasteKeyGrab(bool enable)
+{
+  if (!m_isPrimary || m_display == nullptr) {
+    return;
+  }
+  m_pasteGrabWanted = enable;
+  if (!enable) {
+    ungrabPasteKeys();
+  } else if (m_isOnComputer && m_pasteGrabs.empty()) {
+    grabPasteKeys();
+  }
+}
+
+void XWindowsComputer::grabPasteKeys()
+{
+  // the chords of the paste key of the product: V with Control, Insert with Shift
+  static const std::pair<KeyID, KeyModifierMask> s_pasteKeys[] = {
+      {0x0076, KeyModifierControl}, {kKeyInsert, KeyModifierShift}
+  };
+
+  // as for a hotkey: insensitive to CapsLock, NumLock and ScrollLock
+  unsigned int toggleModifiers[3];
+  size_t numToggleModifiers = 0;
+  unsigned int modifier;
+  if (m_keyState->mapModifiersToX(KeyModifierCapsLock, modifier)) {
+    toggleModifiers[numToggleModifiers++] = modifier;
+  }
+  if (m_keyState->mapModifiersToX(KeyModifierNumLock, modifier)) {
+    toggleModifiers[numToggleModifiers++] = modifier;
+  }
+  if (m_keyState->mapModifiersToX(KeyModifierScrollLock, modifier)) {
+    toggleModifiers[numToggleModifiers++] = modifier;
+  }
+
+  bool err = false;
+  {
+    XWindowsUtil::ErrorLock lock(m_display, &err);
+    for (const auto &[key, mask] : s_pasteKeys) {
+      unsigned int modifiers;
+      if (!m_keyState->mapModifiersToX(mask, modifiers)) {
+        err = true;
+        break;
+      }
+      XWindowsKeyState::KeycodeList keycodes;
+      m_keyState->mapKeyToKeycodes(key, keycodes);
+      for (auto j = keycodes.begin(); j != keycodes.end() && !err; ++j) {
+        for (size_t i = 0; i < (1u << numToggleModifiers); ++i) {
+          unsigned int tmpModifiers = modifiers;
+          if ((i & 1) != 0) {
+            tmpModifiers |= toggleModifiers[0];
+          }
+          if ((i & 2) != 0) {
+            tmpModifiers |= toggleModifiers[1];
+          }
+          if ((i & 4) != 0) {
+            tmpModifiers |= toggleModifiers[2];
+          }
+
+          // a hotkey of the user that is this chord keeps the key
+          if (m_hotKeyToIDMap.contains(HotKeyItem(*j, tmpModifiers))) {
+            continue;
+          }
+          // synchronous: only a frozen key is replayed, and the key is given back
+          XGrabKey(m_display, *j, tmpModifiers, m_root, False, GrabModeAsync, GrabModeSync);
+          if (!err) {
+            m_pasteGrabs.emplace_back(*j, tmpModifiers);
+          }
+        }
+      }
+    }
+  }
+
+  if (err) {
+    // another client holds a chord: the paste key is not recognised, nothing else changes
+    ungrabPasteKeys();
+    LOG_WARN("could not grab the paste keys: a paste chord is taken by another program");
+  } else if (!m_pasteGrabs.empty()) {
+    LOG_DEBUG("grabbed the paste keys (%zu chords)", m_pasteGrabs.size());
+  }
+}
+
+void XWindowsComputer::ungrabPasteKeys()
+{
+  if (m_pasteGrabs.empty()) {
+    return;
+  }
+  bool err = false;
+  {
+    XWindowsUtil::ErrorLock lock(m_display, &err);
+    // a grab that waits for the core is let go first: no key stays frozen
+    XAllowEvents(m_display, AsyncKeyboard, CurrentTime);
+    for (const auto &[keyCode, keyMask] : m_pasteGrabs) {
+      XUngrabKey(m_display, keyCode, keyMask, m_root);
+    }
+  }
+  if (err) {
+    LOG_WARN("failed to release the paste keys");
+  } else {
+    LOG_DEBUG("released the paste keys");
+  }
+  m_pasteGrabs.clear();
+  m_pasteToldUp.clear();
+}
+
+bool XWindowsComputer::isPasteGrabKey(const XKeyEvent &xkey) const
+{
+  // a key replayed to the window of the core itself is not a grab
+  if (m_pasteGrabs.empty() || xkey.window != m_root || xkey.send_event != False) {
+    return false;
+  }
+  // the bits of the mouse buttons are in the state of a key, and are no modifier
+  const auto state = static_cast<unsigned int>(xkey.state & 0xffu);
+  return std::ranges::any_of(m_pasteGrabs, [&](const auto &grab) {
+    return grab.first == xkey.keycode && grab.second == state;
+  });
 }
 
 void XWindowsComputer::refreshKeyboard(XEvent *event)
