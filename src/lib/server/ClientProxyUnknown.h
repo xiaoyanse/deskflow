@@ -12,6 +12,7 @@
 
 class ClientProxy;
 class EventQueueTimer;
+class ReplayStream;
 namespace deskflow {
 class IStream;
 }
@@ -56,6 +57,7 @@ private:
   void removeHandlers();
   void initProxy(const std::string &name, int major, int minor);
   void removeTimer();
+  void dropHelloFilter();
   void handleData();
   void handleWriteError();
   void handleTimeout();
@@ -63,6 +65,8 @@ private:
 
 private:
   deskflow::IStream *m_stream = nullptr;
+  deskflow::IStream *m_originalStream = nullptr;
+  ReplayStream *m_replay = nullptr;
   EventQueueTimer *m_timer = nullptr;
   ClientProxy *m_proxy = nullptr;
   bool m_ready = false;
