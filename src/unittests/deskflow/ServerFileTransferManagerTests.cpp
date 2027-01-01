@@ -7,6 +7,7 @@
 #include "ServerFileTransferManagerFixture.h"
 #include "../shared/LogCapture.h"
 #include "base/Log.h"
+#include "deskflow/filetransfer/FileReceiveDir.h"
 #include "server/ServerFileWords.h"
 
 #include <QString>
@@ -59,6 +60,9 @@ private Q_SLOTS:
   void sameNameConnection_getsCleanStateAndTheOldOneCleansUpLate();
   void switchPause_isAppliedAndReleased();
   void guiNumbers_doNotClashAcrossPeersAndCancelReachesTheRightEnd();
+  void states_carryThePeerThePathAndTheRole();
+  void states_ofFailuresTellWhatTheyCan();
+  void departedName_isKeptForItsOwnReportsOnly();
   void settingsTurnedOff_refuseAgain();
   void floodOfOffersRefusedByPolicy_isReportedOnceASecond();
   void peerGivenName_isShownWithoutControlBytes();
@@ -516,6 +520,147 @@ void ServerFileTransferManagerTests::displayName_dropsLineParagraphAndFormatChar
   const QString longName = QString(10, QChar(0x2028)) + QString(100, QChar(0x4E2D));
   QCOMPARE(displayName(longName), QString(85, QChar(0x4E2D)));
   QCOMPARE(displayName(longName).toUtf8().size(), 255);
+}
+
+void ServerFileTransferManagerTests::states_carryThePeerThePathAndTheRole()
+{
+  ManagerWorld world;
+  world.enable();
+  filetransfer::FileSettings settings;
+  settings.enabled = true;
+  settings.receiveDir = QStringLiteral("D:/downloads");
+  settings.maxSizeMb = filetransfer::kMaxSizeMbDefault;
+  world.manager->applySettings(settings);
+  world.files[Path] = Body;
+  world.portA = world.connect(&world.a, QString("alpha"));
+  auto &messages = *world.manager->peerMessages(&world.a);
+
+  // sending: the source file and the target go with every report
+  QVERIFY(world.manager->sendFile(QString("alpha"), Path));
+  const auto sending = world.guiStates.back();
+  QCOMPARE(sending.peer, QStringLiteral("alpha"));
+  QCOMPARE(sending.path, Path);
+  QCOMPARE(sending.role, ipc::TransferStates::Sending);
+  QCOMPARE(sending.state, ipc::TransferStates::Sending);
+
+  messages.fileAccept(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
+  messages.fileAck(FileAckMsg{1, 0});
+  QCOMPARE(world.guiStates.back().peer, QStringLiteral("alpha"));
+  QCOMPARE(world.guiStates.back().path, Path);
+  QCOMPARE(world.guiStates.back().role, ipc::TransferStates::Sending);
+
+  messages.fileResult(FileResultMsg{1, TransferResultOk, "demo (1).txt"});
+  QCOMPARE(world.guiStates.back().state, ipc::TransferStates::Finished);
+  QCOMPARE(world.guiStates.back().role, ipc::TransferStates::Sending);
+  QCOMPARE(world.guiStates.back().path, Path);
+
+  // receiving: the file that is expected to land and the peer go with every
+  // report, and the ended report keeps them
+  receiveAll(messages, 7, Body);
+  QCOMPARE(world.guiStates.size(), size_t(6));
+  const QString landed = filetransfer::landingPath(QStringLiteral("D:/downloads"), QStringLiteral("notes.txt"));
+  for (size_t i = 3; i < world.guiStates.size(); ++i) {
+    QCOMPARE(world.guiStates.at(i).peer, QStringLiteral("alpha"));
+    QCOMPARE(world.guiStates.at(i).path, landed);
+    QCOMPARE(world.guiStates.at(i).role, ipc::TransferStates::Receiving);
+  }
+  QCOMPARE(world.guiStates.back().state, ipc::TransferStates::Received);
+}
+
+void ServerFileTransferManagerTests::states_ofFailuresTellWhatTheyCan()
+{
+  ManagerWorld world;
+  world.enable();
+  world.files[Path] = Body;
+  world.portA = world.connect(&world.a, QString("alpha"));
+  world.connect(&world.b, QString("beta"), 9);
+
+  // a send that never starts still says for whom and which file it was
+  QVERIFY(!world.manager->sendFile(QString("delta"), Path));
+  QCOMPARE(world.guiStates.back().error, QStringLiteral("no-target"));
+  QCOMPARE(world.guiStates.back().peer, QStringLiteral("delta"));
+  QCOMPARE(world.guiStates.back().path, Path);
+  QCOMPARE(world.guiStates.back().role, ipc::TransferStates::Sending);
+
+  QVERIFY(!world.manager->sendFile(QString("beta"), Path));
+  QCOMPARE(world.guiStates.back().peer, QStringLiteral("beta"));
+  QCOMPARE(world.guiStates.back().path, Path);
+
+  QVERIFY(!world.manager->sendFile(QString("alpha"), QString("c:/missing.txt")));
+  QCOMPARE(world.guiStates.back().error, QStringLiteral("disk"));
+  QCOMPARE(world.guiStates.back().peer, QStringLiteral("alpha"));
+  QCOMPARE(world.guiStates.back().path, QString("c:/missing.txt"));
+
+  // a peer that vanishes mid-send is named in the report of the end
+  world.files[Path] = std::string(2 * MaxChunkBytes + 5, 'x');
+  world.connect(&world.c, QString("gamma"), 11);
+  QVERIFY(world.manager->sendFile(QString("gamma"), Path));
+  world.manager->peerMessages(&world.c)->fileAccept(FileAcceptMsg{1, AnswerAccept, 1});
+  world.manager->removePeer(&world.c);
+  QCOMPARE(world.guiStates.back().state, ipc::TransferStates::Failed);
+  QCOMPARE(world.guiStates.back().error, QStringLiteral("peer-gone"));
+  QCOMPARE(world.guiStates.back().peer, QStringLiteral("gamma"));
+  QCOMPARE(world.guiStates.back().path, Path);
+  QCOMPARE(world.guiStates.back().role, ipc::TransferStates::Sending);
+
+  // an offer refused here never landed a file: the peer is named, no path
+  ManagerWorld closed;
+  closed.portA = closed.connect(&closed.a, QString("alpha"));
+  closed.manager->peerMessages(&closed.a)->fileOffer(offerOf(1, Body.size()));
+  QCOMPARE(closed.guiStates.back().state, ipc::TransferStates::Failed);
+  QCOMPARE(closed.guiStates.back().error, ipc::TransferReasons::Disabled);
+  QCOMPARE(closed.guiStates.back().peer, QStringLiteral("alpha"));
+  QCOMPARE(closed.guiStates.back().role, ipc::TransferStates::Receiving);
+  QVERIFY(closed.guiStates.back().path.isEmpty());
+
+  // a send the user of the peer is asked about goes on and says its file
+  ManagerWorld asked;
+  asked.enable();
+  asked.files[Path] = Body;
+  asked.connect(&asked.a, QString("alpha"), 11);
+  QVERIFY(asked.manager->sendFile(QString("alpha"), Path));
+  asked.manager->peerMessages(&asked.a)->fileAccept(FileAcceptMsg{1, AnswerAsked, 0});
+  QCOMPARE(asked.guiStates.back().state, ipc::TransferStates::Sending);
+  QCOMPARE(asked.guiStates.back().error, ipc::TransferReasons::Asked);
+  QCOMPARE(asked.guiStates.back().peer, QStringLiteral("alpha"));
+  QCOMPARE(asked.guiStates.back().path, Path);
+  QCOMPARE(asked.guiStates.back().role, ipc::TransferStates::Sending);
+}
+
+void ServerFileTransferManagerTests::departedName_isKeptForItsOwnReportsOnly()
+{
+  ManagerWorld world;
+  world.enable();
+  const QString other = QString("c:/drop/other.bin");
+  world.files[Path] = Body;
+  world.files[other] = std::string(2 * MaxChunkBytes + 5, 'x');
+  world.portA = world.connect(&world.a, QString("alpha"));
+  world.portB = world.connect(&world.b, QString("beta"));
+
+  // alpha vanishes mid-send: the report of its end still says alpha
+  QVERIFY(world.manager->sendFile(QString("alpha"), other));
+  world.manager->peerMessages(&world.a)->fileAccept(FileAcceptMsg{1, AnswerAccept, 1});
+  world.manager->removePeer(&world.a);
+  QCOMPARE(world.guiStates.back().error, QStringLiteral("peer-gone"));
+  QCOMPARE(world.guiStates.back().peer, QStringLiteral("alpha"));
+  QCOMPARE(world.guiStates.back().path, other);
+  QCOMPARE(world.guiStates.back().role, ipc::TransferStates::Sending);
+
+  // a transfer of another peer that starts afterwards says beta, and none of
+  // its reports carries the name of the computer that is gone
+  QVERIFY(world.manager->sendFile(QString("beta"), Path));
+  const size_t start = world.guiStates.size() - 1;
+  QCOMPARE(world.guiStates.back().peer, QStringLiteral("beta"));
+  QCOMPARE(world.guiStates.back().path, Path);
+  world.manager->peerMessages(&world.b)->fileAccept(FileAcceptMsg{1, AnswerAccept, DefaultCredit});
+  world.manager->peerMessages(&world.b)->fileAck(FileAckMsg{1, 0});
+  world.manager->peerMessages(&world.b)->fileResult(FileResultMsg{1, TransferResultOk, "demo.txt"});
+  for (size_t i = start; i < world.guiStates.size(); ++i) {
+    QVERIFY2(world.guiStates.at(i).peer != QStringLiteral("alpha"), world.guiStates.at(i).peer.toStdString().c_str());
+  }
+  QCOMPARE(world.guiStates.back().state, ipc::TransferStates::Finished);
+  QCOMPARE(world.guiStates.back().peer, QStringLiteral("beta"));
+  QCOMPARE(world.guiStates.back().path, Path);
 }
 
 void ServerFileTransferManagerTests::settingsTurnedOff_refuseAgain()

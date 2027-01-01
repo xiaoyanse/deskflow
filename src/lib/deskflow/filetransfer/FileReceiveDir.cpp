@@ -27,4 +27,13 @@ std::optional<QString> resolveReceiveDir(const QString &configured)
   return download;
 }
 
+QString landingPath(const QString &configured, const QString &name)
+{
+  const auto dir = resolveReceiveDir(configured);
+  if (!dir.has_value() || name.isEmpty()) {
+    return QString();
+  }
+  return QDir(*dir).filePath(name);
+}
+
 } // namespace deskflow::filetransfer

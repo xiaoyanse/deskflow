@@ -232,7 +232,12 @@ struct TransferReasons
  * @brief FileTransferState reports the progress or the outcome of a transfer, core to GUI.
  *
  * The name is the final name of a file that landed or was sent; it is optional
- * and left out when empty, so a payload without it reads as before.
+ * and left out when empty, so a payload without it reads as before. So are
+ * peer, path and role: peer is the name of the computer at the other end,
+ * path is the local file (the source when sending, the landed file when
+ * receiving) and role says the direction with the words of TransferStates.
+ * A payload of a version before them carries none of the three, and the GUI
+ * then tells the transfers apart as it always did.
  */
 struct FileTransferState
 {
@@ -242,6 +247,9 @@ struct FileTransferState
   qint64 size{0};
   QString error;
   QString name;
+  QString peer;
+  QString path;
+  QString role;
 };
 
 /**

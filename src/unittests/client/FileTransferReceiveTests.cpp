@@ -35,6 +35,7 @@ private Q_SLOTS:
 
   void settingsNotArrived_offerIsRefusedAndNothingIsWritten();
   void enabledOffer_isTakenAndTheFileLandsWithAReceivedState();
+  void receive_statesCarryThePeerTheLandingFileAndTheRole();
   void digestMismatch_failsAndLeavesNoFile();
   void askFirstSetting_holdsTheOfferAsksTheGuiAndWritesNothing();
   void askFirst_manyOffers_fourAreHeldAndTheRestAnsweredBusy();
@@ -108,6 +109,40 @@ void FileTransferReceiveTests::enabledOffer_isTakenAndTheFileLandsWithAReceivedS
   QCOMPARE(rig.lastError(), QString());
   QCOMPARE(rig.states.back().name, QStringLiteral("notes.txt"));
   QCOMPARE(rig.states.back().transferred, qint64(5));
+}
+
+void FileTransferReceiveTests::receive_statesCarryThePeerTheLandingFileAndTheRole()
+{
+  const QString landing = QStringLiteral("D:/downloads/notes.txt");
+
+  // A refusal before the settings arrived: it names the peer, and no file of
+  // it ever landed here, so it carries no path. The proxy is bound: until it
+  // is, the offer reaches nothing and no report exists at all.
+  ManagerRig rig;
+  rig.manager.bind(rig.proxy);
+  rig.proxy.arrive(offerOf(OfferId, Body.size()));
+  QCOMPARE(rig.states.back().state, TransferStates::Failed);
+  QCOMPARE(rig.states.back().peer, QStringLiteral("server"));
+  QCOMPARE(rig.states.back().role, TransferStates::Receiving);
+  QVERIFY(rig.states.back().path.isEmpty());
+
+  // A transfer that runs: the peer and the file that is expected to land go
+  // with every report, the ended one included.
+  rig.connect();
+  rig.proxy.arrive(offerOf(OfferId, Body.size()));
+  rig.proxy.arrive(FileChunkMsg{OfferId, 0, "abc"});
+  rig.proxy.arrive(FileChunkMsg{OfferId, 1, "de"});
+  rig.proxy.arrive(endOf(OfferId, 2, Body));
+  QCOMPARE(rig.states.size(), static_cast<size_t>(4));
+  for (const auto &state : rig.states) {
+    if (state.state == TransferStates::Failed) {
+      continue;
+    }
+    QCOMPARE(state.peer, QStringLiteral("server"));
+    QCOMPARE(state.path, landing);
+    QCOMPARE(state.role, TransferStates::Receiving);
+  }
+  QCOMPARE(rig.states.back().state, TransferStates::Received);
 }
 
 void FileTransferReceiveTests::digestMismatch_failsAndLeavesNoFile()

@@ -246,7 +246,7 @@ void FileTransferManager::sendFile(const QString &path, const QString &target)
 {
   const auto name = filetransfer::baseName(path);
   if (!m_connection) {
-    m_ledger.fileFresh(name, payload::TransferReasons::NoTarget);
+    m_ledger.fileFresh(name, payload::TransferReasons::NoTarget, m_peerName, path);
     return;
   }
 
@@ -254,13 +254,13 @@ void FileTransferManager::sendFile(const QString &path, const QString &target)
   auto file = m_deps.opener(path);
   if (!file.open) {
     LOG_DEBUG("file could not be read: %s", file.error.toStdString().c_str());
-    m_ledger.fileFresh(name, payload::TransferReasons::Disk);
+    m_ledger.fileFresh(name, payload::TransferReasons::Disk, m_peerName, path);
     return;
   }
 
   // The endpoint reports a request that cannot start with the id 0, so the
   // id of the GUI is reserved before the call and a report takes it.
-  m_ledger.reserve(name, file.size);
+  m_ledger.reserve(name, file.size, m_peerName, path);
   // The server takes an offer without a target, or with its own name, as
   // one for itself; any other name is one it is to relay.
   const bool forTheServer = target.isEmpty() || target.compare(m_peerName, Qt::CaseInsensitive) == 0;
@@ -352,10 +352,15 @@ void FileTransferManager::takeOffer(const FileOfferMsg &msg)
 {
   filetransfer::FileMessageRouter<ServerProxyFileMessages>::fileOffer(msg);
   // An offer that was taken is known to the GUI from here on, by name, so
-  // that the reports while it runs can tell which file they are about.
+  // that the reports while it runs can tell which file they are about; the
+  // path is the one the file is expected to take when it lands
   const auto &receive = m_connection->receive();
   if (receive.isReceiving()) {
-    m_ledger.fileReceived(msg.transferId, QString::fromStdString(msg.fileName), receive.totalBytes());
+    const QString offered = QString::fromStdString(msg.fileName);
+    m_ledger.fileReceived(
+        msg.transferId, offered, receive.totalBytes(), m_peerName,
+        filetransfer::landingPath(m_settings.receiveDir, nameForReport(offered))
+    );
     LOG_INFO(
         "file transfer with \"%s\" receiving: \"%s\" (0/%llu bytes)", m_peerName.toStdString().c_str(),
         nameForReport(QString::fromStdString(msg.fileName)).toStdString().c_str(),
@@ -387,7 +392,7 @@ void FileTransferManager::switchPause(const SwitchPauseMsg &msg)
 
 void FileTransferManager::onReceiveProgress(uint32_t id, uint64_t done, uint64_t total)
 {
-  if (const auto slot = m_ledger.fileReceived(id, QString(), total)) {
+  if (const auto slot = m_ledger.fileReceived(id, QString(), total, m_peerName, QString())) {
     m_ledger.progress(*slot, done);
   }
 }
@@ -396,7 +401,9 @@ void FileTransferManager::onReceiveFinished(uint32_t id, const QString &name)
 {
   // The whole file arrived, whatever the size field of the slot knew.
   const auto total = m_connection->receive().totalBytes();
-  if (const auto slot = m_ledger.fileReceived(id, name, total != 0 ? total : noBytes)) {
+  if (const auto slot = m_ledger.fileReceived(
+          id, name, total != 0 ? total : noBytes, m_peerName, filetransfer::landingPath(m_settings.receiveDir, name)
+      )) {
     m_ledger.rename(slot->guiId, name);
     m_ledger.end(*slot, payload::TransferStates::Received, QString());
     LOG_INFO(
@@ -409,7 +416,7 @@ void FileTransferManager::onReceiveFinished(uint32_t id, const QString &name)
 void FileTransferManager::onReceiveCancelled(uint32_t id)
 {
   // A transfer can end before it reported any progress, so it is filed here.
-  if (const auto slot = m_ledger.fileReceived(id, QString(), noBytes)) {
+  if (const auto slot = m_ledger.fileReceived(id, QString(), noBytes, m_peerName, QString())) {
     m_ledger.end(*slot, payload::TransferStates::Cancelled, cancelReason());
     LOG_INFO(
         "file transfer with \"%s\" cancelled: (%llu/%llu bytes)", m_peerName.toStdString().c_str(), 0ULL,
@@ -420,7 +427,7 @@ void FileTransferManager::onReceiveCancelled(uint32_t id)
 
 void FileTransferManager::onReceiveFailed(uint32_t id, FileFailure failure, uint32_t detail)
 {
-  if (const auto slot = m_ledger.fileReceived(id, QString(), noBytes)) {
+  if (const auto slot = m_ledger.fileReceived(id, QString(), noBytes, m_peerName, QString())) {
     m_ledger.end(*slot, payload::TransferStates::Failed, failureReason(failure, detail));
     LOG_INFO(
         "file transfer with \"%s\" failed %s: (%llu/%llu bytes)", m_peerName.toStdString().c_str(),
@@ -438,7 +445,7 @@ void FileTransferManager::onOfferRefused(uint32_t id, uint8_t answer, const QStr
     LOG_DEBUG("file receive request answered %u on the wire", answer);
     return;
   }
-  const auto slot = m_ledger.fileRefused(id, name);
+  const auto slot = m_ledger.fileRefused(id, name, m_peerName);
   // An endpoint that is off denies as an ask-first computer does; the answer
   // alone does not tell them apart.
   const bool off = answer == filetransfer::AnswerDenied && !m_settings.enabled;

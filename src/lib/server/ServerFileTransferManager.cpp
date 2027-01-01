@@ -88,6 +88,17 @@ void ServerFileTransferManager::removePeer(const void *key)
   auto peer = std::move(it->second);
   m_peers.erase(it);
   m_order.erase(std::remove(m_order.begin(), m_order.end(), key), m_order.end());
+  // the reports of the abort run after the name left the map, so it is kept
+  // for them alone and cleared however the close ends
+  m_departedName = peer->name();
+  struct DepartedName
+  {
+    ServerFileTransferManager *self;
+    ~DepartedName()
+    {
+      self->m_departedName.clear();
+    }
+  } departed{this};
   dropAsksOf(key);
   if (m_pauseOwner == kPausePeer && m_pausePeer == key) {
     releaseSwitchPause();
@@ -150,32 +161,32 @@ bool ServerFileTransferManager::isEnabled() const
 bool ServerFileTransferManager::sendFile(const QString &target, const QString &path)
 {
   if (!m_settings.enabled) {
-    failAtOnce(fileWords::reason(proto::FileFailure::Disabled, 0));
+    failAtOnce(fileWords::reason(proto::FileFailure::Disabled, 0), target, path);
     return false;
   }
   auto *found = peerNamed(target);
   if (found == nullptr) {
-    failAtOnce(QStringLiteral("no-target"));
+    failAtOnce(QStringLiteral("no-target"), target, path);
     return false;
   }
   if (!found->bound()) {
-    failAtOnce(QStringLiteral("old-version"));
+    failAtOnce(QStringLiteral("old-version"), target, path);
     return false;
   }
   // a peer that a relay goes through takes no file of this computer meanwhile
   if (m_relay->isRelayed(found->key())) {
-    failAtOnce(fileWords::reason(proto::FileFailure::Busy, 0));
+    failAtOnce(fileWords::reason(proto::FileFailure::Busy, 0), target, path);
     return false;
   }
 
   // the file is opened, and its length known, before anything is offered
   const auto file = m_env.openSource ? m_env.openSource(path) : std::nullopt;
   if (!file.has_value() || !file->source) {
-    failAtOnce(fileWords::reason(proto::FileFailure::Disk, 0));
+    failAtOnce(fileWords::reason(proto::FileFailure::Disk, 0), target, path);
     return false;
   }
   if (file->size > proto::maxBytesOfMb(m_settings.maxSizeMb)) {
-    failAtOnce(fileWords::reason(proto::FileFailure::TooLarge, 0));
+    failAtOnce(fileWords::reason(proto::FileFailure::TooLarge, 0), target, path);
     return false;
   }
 
@@ -184,8 +195,14 @@ bool ServerFileTransferManager::sendFile(const QString &target, const QString &p
   if (!found->send()->sendFile(lastElement(path), file->size, file->source)) {
     return false;
   }
+  // the reports of this transfer carry the source file, so the GUI can tell
+  // which one they are about
+  m_paths[std::make_pair(key, true)] = path;
   const auto id = track(key, true, found->send()->transferId(), false, file->size);
-  tell(id, fileWords::sending(), 0, file->size, QString(), QString());
+  tell(
+      id, fileWords::sending(), 0, file->size, QString(), QString(), found->name(), path,
+      payload::TransferStates::Sending
+  );
   LOG_INFO(
       "file transfer with \"%s\" sending: \"%s\" (0/%llu bytes)", found->name().toStdString().c_str(),
       lastElement(path).toStdString().c_str(), static_cast<unsigned long long>(file->size)
@@ -389,6 +406,10 @@ void ServerFileTransferManager::takeOffer(const void *key, const proto::FileOffe
   }
   found->receive()->onOffer(msg);
   if (found->receive()->isReceiving()) {
+    // the reports of this transfer carry the file that is expected to land,
+    // so the GUI can tell which one they are about
+    m_paths[std::make_pair(key, false)] =
+        proto::landingPath(m_settings.receiveDir, fileWords::displayName(QString::fromStdString(msg.fileName)));
     LOG_INFO(
         "file transfer with \"%s\" receiving: \"%s\" (0/%llu bytes)", found->name().toStdString().c_str(),
         fileWords::displayName(QString::fromStdString(msg.fileName)).toStdString().c_str(),

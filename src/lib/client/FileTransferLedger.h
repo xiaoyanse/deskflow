@@ -53,6 +53,12 @@ struct TransferSlot
   /// transferred is what the last progress report said; an ending report
   /// repeats it, so the GUI does not show a transfer falling back to zero.
   uint64_t transferred = 0;
+  /// peer is the name of the computer at the other end; localPath is the
+  /// local file, the source of a send and the expected landing file of a
+  /// receive. Both go into every report, so the GUI can tell which file of
+  /// which computer it is about.
+  QString peer;
+  QString localPath;
 };
 
 /**
@@ -79,8 +85,9 @@ public:
   /// @name Sent transfers
   //@{
   /// reserve takes the id for the request that offers \p name of \p size
-  /// bytes; the reservation ends with the request.
-  quint32 reserve(const QString &name, uint64_t size);
+  /// bytes of the local file at \p path to \p peer; the reservation ends
+  /// with the request.
+  quint32 reserve(const QString &name, uint64_t size, const QString &peer, const QString &path);
   /// reservation tells whether a reserved id was not taken by a report.
   bool hasReservation() const;
   /// fileSent files the started transfer under the reserved id.
@@ -93,15 +100,17 @@ public:
   //@{
   /// fileReceived is the slot of a transfer that reports; one the GUI has
   /// not heard of is filed under the next id with \p name and \p size. A slot
-  /// that exists takes a \p name or \p size that is not empty over.
-  std::optional<TransferSlot> fileReceived(uint32_t endpointId, const QString &name, uint64_t size);
-  /// fileRefused files an offer that was refused under the next id.
-  TransferSlot fileRefused(uint32_t endpointId, const QString &name);
+  /// that exists takes a \p name, \p size or \p path that is not empty over.
+  std::optional<TransferSlot>
+  fileReceived(uint32_t endpointId, const QString &name, uint64_t size, const QString &peer, const QString &path);
+  /// fileRefused files an offer that was refused under the next id. No file
+  /// of it ever landed here, so the slot carries no path.
+  TransferSlot fileRefused(uint32_t endpointId, const QString &name, const QString &peer);
   //@}
 
   /// fileFresh is a request that cannot start: it gets an id of its own and
   /// ends at once.
-  void fileFresh(const QString &name, const QString &error);
+  void fileFresh(const QString &name, const QString &error, const QString &peer, const QString &path);
 
   /// progress tells the GUI that \p slot got \p transferred bytes so far and
   /// keeps that, in the state of its direction.
@@ -125,7 +134,10 @@ public:
 
 private:
   std::optional<quint32> takeReserved();
-  TransferSlot file(quint32 guiId, TransferWay way, uint32_t endpointId, const QString &name, uint64_t size);
+  TransferSlot file(
+      quint32 guiId, TransferWay way, uint32_t endpointId, const QString &name, uint64_t size, const QString &peer,
+      const QString &path
+  );
   void forget(quint32 guiId);
   void publish(const TransferSlot &slot, const QString &state, uint64_t transferred, const QString &error, bool ended);
   /// store keeps what a report said about a transfer that goes on.
@@ -137,6 +149,8 @@ private:
   std::optional<quint32> m_reservedGuiId;
   QString m_reservedName;
   uint64_t m_reservedSize = 0;
+  QString m_reservedPeer;
+  QString m_reservedPath;
 };
 
 } // namespace deskflow::client

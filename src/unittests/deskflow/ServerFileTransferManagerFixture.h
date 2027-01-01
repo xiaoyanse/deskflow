@@ -117,6 +117,9 @@ struct ManagerWorld
   std::map<QString, std::string> files;
   std::vector<double> pauses;
   std::vector<std::string> gui;
+  /// guiStates is every state the GUI was told, whole; the lines of gui are
+  /// the text of the parts that are not empty.
+  std::vector<payload::FileTransferState> guiStates;
   /// layout is what the manager is told of the layout: a computer that is
   /// asked for and named here gets that place.
   QList<payload::FileTargetPlace> layout;

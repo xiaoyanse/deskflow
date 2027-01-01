@@ -101,8 +101,15 @@ public:
   int switchPauseSecondsLeft() const;
 
 Q_SIGNALS:
+  /**
+   * @brief transferStatusUpdated follows a state of the core. Peer, path and role are the
+   *        computer at the other end, the local file and the direction; each is empty when
+   *        the core of a version before them does not say, and a listener then tells the
+   *        transfers apart as it always did.
+   */
   void transferStatusUpdated(
-      quint32 id, const QString &state, qint64 transferred, qint64 size, const QString &error, const QString &name
+      quint32 id, const QString &state, qint64 transferred, qint64 size, const QString &error, const QString &name,
+      const QString &peer = {}, const QString &path = {}, const QString &role = {}
   );
   void fileTargetsReceived(const QStringList &targets, int edges);
   /// fileTargetPlacesReceived follows fileTargetsReceived with the places

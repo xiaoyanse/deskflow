@@ -306,9 +306,13 @@ private:
   /// sweepReceiveDirOnce removes the remains of transfers that died with the
   /// core, once for every receive folder the enabled settings name.
   void sweepReceiveDirOnce();
-  /// tell reports one transfer to the GUI under \p id.
+  /// tell reports one transfer to the GUI under \p id. The peer, the path and
+  /// the role say which computer and local file it is about and in which
+  /// direction it ran; the GUI of a version before them reads a report
+  /// without the three as it always did.
   void tell(
-      quint32 id, const QString &state, uint64_t done, uint64_t total, const QString &error, const QString &name
+      quint32 id, const QString &state, uint64_t done, uint64_t total, const QString &error, const QString &name,
+      const QString &peer = {}, const QString &path = {}, const QString &role = {}
   ) const;
   /// collect appends the computers a file can go to, leaving out \p requester.
   void collect(const void *requester, QStringList &names, size_t limit) const;
@@ -318,7 +322,8 @@ private:
   quint32
   track(const void *key, bool sending, uint32_t wireId, bool terminal, uint64_t total, uint64_t *knownSize = nullptr);
   /// failAtOnce reports a request that could not start, under a new number.
-  void failAtOnce(const QString &reason);
+  /// The peer and the path are what the GUI knows of the file it asked for.
+  void failAtOnce(const QString &reason, const QString &peer, const QString &path);
   /// pause applies the stored pause to the server.
   void pause(double seconds) const;
   /// releaseSwitchPause ends the pause and tells the GUI.
@@ -341,8 +346,17 @@ private:
   /// key of the peer and whether it is a send, to the GUI number, the wire id
   /// and the size offered.
   std::map<std::pair<const void *, bool>, std::tuple<quint32, uint32_t, uint64_t>> m_current;
+  /// m_paths is the local file of the transfer in progress per connection and
+  /// direction: the source of a send, the expected landing file of a receive.
+  /// It is told to the GUI with every report and dropped when one ends.
+  std::map<std::pair<const void *, bool>, QString> m_paths;
   /// m_relay holds the transfers that go through this computer.
   std::unique_ptr<ServerFileRelay> m_relay;
+  /// m_departedName is the name of the one peer whose transfers removePeer is
+  /// ending: the reports the abort raises come after the peer left the map,
+  /// and the GUI still needs to know which computer vanished. It is empty
+  /// outside that window, so no report of another transfer can pick it up.
+  QString m_departedName;
   quint32 m_nextId = 1;
   /// m_pause is who holds the switch pause: 0 nobody, 1 the GUI, 2 a peer.
   int m_pauseOwner = 0;
