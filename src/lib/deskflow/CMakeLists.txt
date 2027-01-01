@@ -56,6 +56,10 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   clipboardpaste/PasteFileRef.h
   clipboardpaste/PasteProtocol.cpp
   clipboardpaste/PasteProtocol.h
+  clipboardpaste/PasteRefTable.cpp
+  clipboardpaste/PasteRefTable.h
+  clipboardpaste/PasteWaiter.cpp
+  clipboardpaste/PasteWaiter.h
   filetransfer/FileTransferWorker.cpp
   filetransfer/FileTransferWorker.h
   filetransfer/FileAskGate.cpp

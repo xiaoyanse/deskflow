@@ -113,7 +113,7 @@ void FileTransferReceiveTests::enabledOffer_isTakenAndTheFileLandsWithAReceivedS
 
 void FileTransferReceiveTests::receive_statesCarryThePeerTheLandingFileAndTheRole()
 {
-  const QString landing = QStringLiteral("D:/downloads/notes.txt");
+  const QString landing = enabledSettings().receiveDir + "/notes.txt";
 
   // A refusal before the settings arrived: it names the peer, and no file of
   // it ever landed here, so it carries no path. The proxy is bound: until it

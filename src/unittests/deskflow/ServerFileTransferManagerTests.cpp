@@ -10,6 +10,7 @@
 #include "deskflow/filetransfer/FileReceiveDir.h"
 #include "server/ServerFileWords.h"
 
+#include <QDir>
 #include <QString>
 #include <QStringList>
 #include <QTest>
@@ -528,7 +529,7 @@ void ServerFileTransferManagerTests::states_carryThePeerThePathAndTheRole()
   world.enable();
   filetransfer::FileSettings settings;
   settings.enabled = true;
-  settings.receiveDir = QStringLiteral("D:/downloads");
+  settings.receiveDir = QDir::tempPath() + "/downloads";
   settings.maxSizeMb = filetransfer::kMaxSizeMbDefault;
   world.manager->applySettings(settings);
   world.files[Path] = Body;
@@ -558,7 +559,7 @@ void ServerFileTransferManagerTests::states_carryThePeerThePathAndTheRole()
   // report, and the ended report keeps them
   receiveAll(messages, 7, Body);
   QCOMPARE(world.guiStates.size(), size_t(6));
-  const QString landed = filetransfer::landingPath(QStringLiteral("D:/downloads"), QStringLiteral("notes.txt"));
+  const QString landed = filetransfer::landingPath(QDir::tempPath() + "/downloads", QStringLiteral("notes.txt"));
   for (size_t i = 3; i < world.guiStates.size(); ++i) {
     QCOMPARE(world.guiStates.at(i).peer, QStringLiteral("alpha"));
     QCOMPARE(world.guiStates.at(i).path, landed);

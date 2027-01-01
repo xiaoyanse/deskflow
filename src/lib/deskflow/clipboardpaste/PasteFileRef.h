@@ -40,6 +40,19 @@ struct FileRef
   bool operator==(const FileRef &) const = default;
 };
 
+//! The token as four words of the wire, as a paste request carries it
+using TokenWords = std::array<uint32_t, kTokenBytes / sizeof(uint32_t)>;
+
+/**
+ * @brief tokenWords packs a token into words. This is the only way a token is
+ * packed for the wire: word i holds the bytes 4i to 4i+3, high byte first,
+ * as the fields of encodeFileRef are written.
+ */
+TokenWords tokenWords(const std::array<uint8_t, kTokenBytes> &token);
+
+//! The inverse of tokenWords()
+std::array<uint8_t, kTokenBytes> tokenFromWords(const TokenWords &words);
+
 //! Whether \p name can be sent: bare, so without a separator or a drive, and
 //! not "." or ".."; valid UTF-8 of at most 255 bytes without control bytes.
 bool isBareFileName(const std::string &name);
