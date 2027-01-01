@@ -487,6 +487,10 @@ Do you want to connect to the server?
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Transfer Center</source>
+        <translation>传输中心</translation>
+    </message>
+    <message>
         <source>This computer&apos;s name:</source>
         <translation>此计算机名称：</translation>
     </message>
@@ -762,6 +766,10 @@ Additionally, check you are able to %1 the server config file: %2</source>
 </context>
 <context>
     <name>QObject</name>
+    <message>
+        <source>Forget every transfer in the list?</source>
+        <translation>要忘记列表中的所有传输吗？</translation>
+    </message>
     <message>
         <source>fatal error</source>
         <translation>致命错误</translation>
@@ -1109,6 +1117,26 @@ Enabling this setting will disable the server config GUI.</source>
 </context>
 <context>
     <name>SettingsDialog</name>
+    <message>
+        <source>Unlimited</source>
+        <translation>不限</translation>
+    </message>
+    <message>
+        <source>Transfer rate</source>
+        <translation>发送速度</translation>
+    </message>
+    <message>
+        <source>Total sending speed for files sent from this computer, in KiB per second</source>
+        <translation>这台电脑发送文件的总速度，单位 KiB/s</translation>
+    </message>
+    <message>
+        <source>Send files as fast as the connection allows</source>
+        <translation>按连接允许的速度尽快发送文件</translation>
+    </message>
+    <message>
+        <source> KiB/s</source>
+        <translation> KiB/s</translation>
+    </message>
     <message>
         <source>Preferences</source>
         <translation>首选项</translation>
@@ -1892,4 +1920,83 @@ Enabling this setting will disable the server config GUI.</source>
         <translation>一台同名的计算机已经存在</translation>
     </message>
 </context>
+    <context>
+        <name>deskflow::gui::TransferCenterWindow</name>
+    <message>
+        <source>No transfers yet. Drop a file on the edge to send one.</source>
+        <translation>还没有传输过文件。把文件拖到屏幕边缘即可发送。</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>文件</translation>
+    </message>
+    <message>
+        <source>Computer</source>
+        <translation>电脑</translation>
+    </message>
+    <message>
+        <source>Direction</source>
+        <translation>方向</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>大小</translation>
+    </message>
+    <message>
+        <source>Time</source>
+        <translation>时间</translation>
+    </message>
+    <message>
+        <source>Result</source>
+        <translation>结果</translation>
+    </message>
+    <message>
+        <source>Sent to</source>
+        <translation>发送到</translation>
+    </message>
+    <message>
+        <source>Received from</source>
+        <translation>来自</translation>
+    </message>
+    <message>
+        <source>In progress</source>
+        <translation>进行中</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>已完成</translation>
+    </message>
+    <message>
+        <source>Interrupted</source>
+        <translation>已中断</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>已取消</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>失败</translation>
+    </message>
+    <message>
+        <source>sent again</source>
+        <translation>已重发</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>重试</translation>
+    </message>
+    <message>
+        <source>The file is no longer on this computer</source>
+        <translation>该文件已不在这台电脑上</translation>
+    </message>
+    <message>
+        <source>Open Folder</source>
+        <translation>打开所在文件夹</translation>
+    </message>
+    <message>
+        <source>Clear History</source>
+        <translation>清空历史</translation>
+    </message>
+    </context>
 </TS>

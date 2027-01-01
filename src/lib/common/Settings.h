@@ -88,6 +88,8 @@ public:
     inline static const auto MaxSizeMb = QStringLiteral("fileTransfer/maxSizeMb");
     // seconds of inactivity before the drop window hides itself
     inline static const auto WindowAutoHideSeconds = QStringLiteral("fileTransfer/windowAutoHideSeconds");
+    // cap on how fast this computer sends files, in KiB per second; zero means no cap
+    inline static const auto SendRateKb = QStringLiteral("fileTransfer/sendRateKb");
   };
   struct Gui
   {
@@ -334,6 +336,7 @@ private:
     , FileTransfer::NotifyOnReceive
     , FileTransfer::MaxSizeMb
     , FileTransfer::WindowAutoHideSeconds
+    , FileTransfer::SendRateKb
     , Log::File
     , Log::Level
     , Log::ToFile

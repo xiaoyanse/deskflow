@@ -122,15 +122,24 @@ void FileTransferWorker::runOnWorker(const std::function<void()> &work)
 FileSender &FileTransferWorker::sender()
 {
   if (!m_sender) {
-    m_sender = std::make_unique<FileSender>(m_source, [this](const std::string &bytes) {
-      Q_EMIT messageReady(QByteArray(bytes.data(), static_cast<qsizetype>(bytes.size())));
-    });
+    m_sender = std::make_unique<FileSender>(
+        m_source, [this](const std::string &bytes) {
+          Q_EMIT messageReady(QByteArray(bytes.data(), static_cast<qsizetype>(bytes.size())));
+        },
+        m_throttle
+    );
   }
   return *m_sender;
 }
 
 void FileTransferWorker::tick()
 {
+  // a cap makes the bucket worth asking again quickly; without one the tick
+  // of a second is kept and the worker wakes no more often than it always did
+  const int wanted = tickMillisecondsFor(m_throttle->limited());
+  if (m_timer->interval() != wanted) {
+    m_timer->setInterval(wanted);
+  }
   const double now = m_clock();
   sender().pump(now);
   sender().checkTimeout(now);

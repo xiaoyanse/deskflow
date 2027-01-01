@@ -31,11 +31,13 @@
 #include "gui/core/ConnectionPanelController.h"
 #include "gui/core/FileTransferNotifier.h"
 #include "gui/core/SwitchNoticeController.h"
+#include "gui/core/TransferHistory.h"
 #include "gui/dialogs/FileReceivePromptDialog.h"
 #include "gui/ipc/DaemonIpcClient.h"
 #include "gui/widgets/ConnectionPanel.h"
 #include "gui/widgets/DropWindow.h"
 #include "gui/widgets/LogDock.h"
+#include "gui/widgets/TransferCenterWindow.h"
 #include "net/FingerprintDatabase.h"
 #include "widgets/StatusBar.h"
 
@@ -256,6 +258,24 @@ void MainWindow::setupControls()
   ui->_2->addWidget(m_connectionPanel);
   m_connectionPanelController =
       new ConnectionPanelController(m_coreProcess, *m_networkMonitor, *m_connectionPanel, this);
+
+  // the entry of the transfer center; the window itself opens on demand
+  m_transferCenterButton = new QPushButton(tr("Transfer Center"), this);
+  ui->_2->addWidget(m_transferCenterButton);
+  connect(m_transferCenterButton, &QPushButton::clicked, this, [this] {
+    // a fresh core session means a fresh controller: the window follows it
+    if (!m_transferCenter || m_transferCenter->controller() != m_fileTransferController) {
+      // the window of the earlier session is let go of, so it stops listening
+      // to the history and is not left behind unseen
+      if (m_transferCenter) {
+        m_transferCenter->deleteLater();
+      }
+      m_transferCenter = new TransferCenterWindow(m_transferHistory, m_fileTransferController, this);
+    }
+    m_transferCenter->show();
+    m_transferCenter->raise();
+    m_transferCenter->activateWindow();
+  });
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -764,6 +784,16 @@ void MainWindow::createFileTransferController()
   }
   m_fileTransferController = new FileTransferController(m_coreProcess.coreIpcClient(), this);
   deskflow::gui::SwitchNoticeController::attach(m_coreProcess.coreIpcClient(), this);
+
+  // the transfer center: the history is created once and survives the restarts
+  // of the core; what the last session left running counts as interrupted
+  if (!m_transferHistory) {
+    m_transferHistory = new deskflow::gui::TransferHistory(
+        Settings::settingsPath() + QStringLiteral("/transfer-history.json"), {}, this
+    );
+    m_transferHistory->markUnfinishedInterrupted();
+  }
+  m_transferHistory->attachToController(m_fileTransferController);
 
   m_fileTransferNotifier = new FileTransferNotifier(m_fileTransferController, this);
   m_fileTransferNotifier->setShowMessage([this](const QString &title, const QString &body) {

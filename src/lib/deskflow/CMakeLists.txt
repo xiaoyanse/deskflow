@@ -46,6 +46,8 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   filetransfer/FileSender.h
   filetransfer/FileSettings.cpp
   filetransfer/FileSettings.h
+  filetransfer/SendThrottle.cpp
+  filetransfer/SendThrottle.h
   filetransfer/FileReceiver.cpp
   filetransfer/FileReceiver.h
   filetransfer/FileTransferWorker.cpp

@@ -54,6 +54,10 @@ add_library(${target} STATIC
   core/FileTransferNotifier.h
   core/FileTransferSettingsBridge.cpp
   core/FileTransferSettingsBridge.h
+  core/FileReveal.h
+  core/RetryGate.h
+  core/TransferHistory.cpp
+  core/TransferHistory.h
   core/NetworkMonitor.cpp
   core/NetworkMonitor.h
   core/SwitchNoticeController.cpp
@@ -121,6 +125,8 @@ add_library(${target} STATIC
   widgets/DropTargetArea.h
   widgets/DropTargetLayout.cpp
   widgets/DropTargetLayout.h
+  widgets/TransferCenterWindow.cpp
+  widgets/TransferCenterWindow.h
   widgets/DropTargetMap.cpp
   widgets/DropTargetMap.h
   widgets/DropWindow.cpp

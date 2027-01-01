@@ -91,6 +91,22 @@ create_test(
 target_sources(DropWindowClaimTests PRIVATE DropWindowMapTestSupport.cpp)
 
 create_test(
+  NAME TransferHistoryTests
+  DEPENDS gui
+  SOURCE TransferHistoryTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+target_sources(TransferHistoryTests PRIVATE DropWindowMapTestSupport.cpp)
+
+create_test(
+  NAME TransferCenterWindowTests
+  DEPENDS gui
+  SOURCE TransferCenterWindowTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+target_sources(TransferCenterWindowTests PRIVATE DropWindowMapTestSupport.cpp)
+
+create_test(
   NAME DropWindowPlacementTests
   DEPENDS gui
   SOURCE DropWindowPlacementTests.cpp

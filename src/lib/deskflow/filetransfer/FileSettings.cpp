@@ -20,9 +20,16 @@ bool isValidWindowAutoHideSeconds(int value)
   return value >= kWindowAutoHideSecondsMin && value <= kWindowAutoHideSecondsMax;
 }
 
+bool isValidSendRateKb(qint64 value)
+{
+  // zero is the widest setting: no cap at all
+  return value == kSendRateKbDefault || (value >= kSendRateKbMin && value <= kSendRateKbMax);
+}
+
 bool FileSettings::isValid() const
 {
-  if (!isValidMaxSizeMb(maxSizeMb) || !isValidWindowAutoHideSeconds(windowAutoHideSeconds)) {
+  if (!isValidMaxSizeMb(maxSizeMb) || !isValidWindowAutoHideSeconds(windowAutoHideSeconds) ||
+      !isValidSendRateKb(sendRateKb)) {
     return false;
   }
   return receiveDir.isEmpty() || QDir::isAbsolutePath(receiveDir);

@@ -44,6 +44,7 @@ const QString kPaused = QStringLiteral("paused");
 const QString kSecondsLeft = QStringLiteral("secondsLeft");
 const QString kReason = QStringLiteral("reason");
 const QString kSource = QStringLiteral("source");
+const QString kSendRate = QStringLiteral("sendRateKb");
 const QString kPeer = QStringLiteral("peer");
 const QString kRole = QStringLiteral("role");
 
@@ -195,12 +196,16 @@ bool readId(const QJsonObject &object, quint32 &value)
 
 QJsonObject toJson(const FileSettings &value)
 {
-  return makeObject(
+  QJsonObject object = makeObject(
       {{kEnabled, value.enabled},
        {kReceiveDir, value.receiveDir},
        {kAskBeforeReceive, value.askBeforeReceive},
        {kMaxSizeMb, static_cast<double>(value.maxSizeMb)}}
   );
+  if (value.sendRateKb != 0) {
+    object.insert(kSendRate, static_cast<double>(value.sendRateKb));
+  }
+  return object;
 }
 
 QJsonObject toJson(const FileSend &value)
@@ -289,6 +294,16 @@ template <> std::optional<FileSettings> fromJson<FileSettings>(const QJsonObject
       !readValue(object, kMaxSizeMb, value.maxSizeMb)) {
     return std::nullopt;
   }
+  // the send cap is optional: a GUI of a version before it sends none, which
+  // reads as no cap
+  const auto sendRate = object.value(kSendRate);
+  if (sendRate.isUndefined()) {
+    return value;
+  }
+  if (!sendRate.isDouble()) {
+    return std::nullopt;
+  }
+  value.sendRateKb = static_cast<qint64>(sendRate.toDouble());
   return value;
 }
 

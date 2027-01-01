@@ -138,6 +138,9 @@ void FileTransferManager::applySettings(const filetransfer::FileSettings &settin
 
 void FileTransferManager::applyToConnection()
 {
+  // the one bucket of this process caps everything that leaves; the receive
+  // end is not capped
+  filetransfer::SendThrottle::instance()->configureRateKb(m_settings.sendRateKb);
   const auto limit = filetransfer::maxBytesOfMb(m_settings.maxSizeMb);
   auto &receive = m_connection->receive();
   auto &send = m_connection->send();

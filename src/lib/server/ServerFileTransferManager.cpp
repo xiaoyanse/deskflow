@@ -134,6 +134,9 @@ QStringList ServerFileTransferManager::peerNames() const
 void ServerFileTransferManager::applySettings(const proto::FileSettings &settings)
 {
   m_settings = settings;
+  // the one bucket of this process caps everything this computer sends; the
+  // transfers it relays for other computers go through it as well
+  proto::SendThrottle::instance()->configureRateKb(settings.sendRateKb);
   sweepReceiveDirOnce();
   for (const auto *key : m_order) {
     applySettings(*m_peers.at(key));

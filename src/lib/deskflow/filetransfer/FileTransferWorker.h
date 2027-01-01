@@ -7,6 +7,7 @@
 #pragma once
 
 #include "deskflow/filetransfer/FileSender.h"
+#include "deskflow/filetransfer/SendThrottle.h"
 
 #include <QByteArray>
 #include <QObject>
@@ -27,6 +28,18 @@ namespace deskflow::filetransfer {
  * source and checks the stall timeout.
  */
 constexpr int WorkerTickMilliseconds = 1000;
+//! While a cap is set the sender is pumped again shortly after each denial,
+//! so the bucket is asked about every piece as soon as it can go.
+constexpr int WorkerLimitedTickMilliseconds = 20;
+
+/**
+ * @brief tickMillisecondsFor is the worker tick for a sender: the original
+ *        tick unless a cap makes the bucket worth asking more often.
+ */
+constexpr int tickMillisecondsFor(bool limiting)
+{
+  return limiting ? WorkerLimitedTickMilliseconds : WorkerTickMilliseconds;
+}
 
 /**
  * @brief Clock tells the time in seconds. It is called on the worker thread
@@ -127,6 +140,8 @@ private:
   QObject *m_job = nullptr;
   QTimer *m_timer = nullptr;
   std::unique_ptr<FileSender> m_sender;
+  /// m_throttle is the one bucket of this process; it caps what leaves.
+  std::shared_ptr<SendThrottle> m_throttle = SendThrottle::instance();
   uint8_t m_reportedState = static_cast<uint8_t>(SenderState::Idle);
   uint8_t m_reportedResult = NoResult;
 };

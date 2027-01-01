@@ -1065,6 +1065,36 @@
             </property>
            </widget>
           </item>
+          <item row="6" column="0">
+           <widget class="QLabel" name="lblSendRateKb">
+            <property name="text">
+             <string>Transfer rate</string>
+            </property>
+           </widget>
+          </item>
+          <item row="6" column="1">
+           <widget class="QCheckBox" name="cbSendRateUnlimited">
+            <property name="toolTip">
+             <string>Send files as fast as the connection allows</string>
+            </property>
+            <property name="text">
+             <string>Unlimited</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="6" column="2">
+           <widget class="QSpinBox" name="sbSendRateKb">
+            <property name="toolTip">
+             <string>Total sending speed for files sent from this computer, in KiB per second</string>
+            </property>
+            <property name="suffix">
+             <string> KiB/s</string>
+            </property>
+           </widget>
+          </item>
          </layout>
         </widget>
        </item>

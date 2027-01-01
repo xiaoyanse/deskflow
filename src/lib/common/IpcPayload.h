@@ -60,6 +60,10 @@ struct FileSettings
   QString receiveDir;
   bool askBeforeReceive{false};
   qint64 maxSizeMb{0};
+  /// sendRateKb caps how fast the core sends, in KiB per second; zero is no
+  /// cap. It is optional: a GUI of a version before it sends none, which
+  /// reads as no cap.
+  qint64 sendRateKb{0};
 };
 
 /**
