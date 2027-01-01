@@ -266,3 +266,14 @@ create_test(
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
 )
 target_sources(ServerPauseTests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
+
+create_test(
+  NAME ClientProxyUnknownSplitArrivalTests
+  DEPENDS server
+  LIBS app arch base io mt net platform ${extra_libs}
+  SOURCE ClientProxyUnknownSplitArrivalTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(
+  ClientProxyUnknownSplitArrivalTests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp
+)

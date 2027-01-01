@@ -58,6 +58,15 @@ ClientProxyUnknown::ClientProxyUnknown(deskflow::IStream *stream, double timeout
 
   m_events->addHandler(EventTypes::Timer, this, [this](const auto &) { handleTimeout(); });
   m_timer = m_events->newOneShotTimer(timeout, this);
+
+  // the hello reply may arrive in parts, like any other message: parse it
+  // through a replay filter, which hands the bytes read so far back when the
+  // reply breaks halfway. The filter owns nothing below itself, so on a
+  // failure it comes off again and the answer goes out through the stream
+  // the listener handed over.
+  m_originalStream = m_stream;
+  m_replay = new ReplayStream(m_events, m_originalStream, false);
+  m_stream = m_replay;
   addStreamHandlers();
 
   const auto protocol = m_server->protocolString();
@@ -73,6 +82,7 @@ ClientProxyUnknown::~ClientProxyUnknown()
 {
   removeHandlers();
   removeTimer();
+  dropHelloFilter();
   delete m_stream;
   delete m_proxy;
 }
@@ -103,7 +113,21 @@ void ClientProxyUnknown::sendFailure()
   m_ready = false;
   removeHandlers();
   removeTimer();
+  dropHelloFilter();
   m_events->addEvent(Event(EventTypes::ClientProxyUnknownFailure, this));
+}
+
+void ClientProxyUnknown::dropHelloFilter()
+{
+  if (m_replay == nullptr) {
+    return;
+  }
+  // the filter owns nothing below itself: take it off, so the failure goes
+  // out and the cleanup runs through the stream the listener handed over,
+  // exactly as before the hello
+  delete m_stream;
+  m_stream = m_originalStream;
+  m_replay = nullptr;
 }
 
 void ClientProxyUnknown::addStreamHandlers()
@@ -269,7 +293,12 @@ void ClientProxyUnknown::handleData()
       // a peer may answer above the version this hello offered: it then gets the
       // proxy of the lower one, as any peer that answered that version would
       minor = minor > deskflow::clipboardpaste::advertisedMinor() ? deskflow::clipboardpaste::advertisedMinor() : minor;
-      m_stream = new ReplayStream(m_events, m_stream);
+      // the reply is parsed: the hello filter comes off and the proxy reads
+      // through its own filter on the stream the listener handed over; the
+      // bytes behind the reply are still waiting there
+      delete m_replay;
+      m_replay = nullptr;
+      m_stream = new ReplayStream(m_events, m_originalStream);
     }
     initProxy(name, major, minor);
 
@@ -288,6 +317,20 @@ void ClientProxyUnknown::handleData()
     // client not behaving
     LOG_WARN("protocol error from client \"%s\"", name.c_str());
     ProtocolUtil::writef(m_stream, kMsgEBad);
+  } catch (MessageIncompleteException &e) {
+    if (!e.canResume()) {
+      // a limit of the filter ended the reply
+      LOG_WARN("hello reply did not arrive completely: %s", e.what());
+      sendFailure();
+      return;
+    }
+    // the reply arrived in parts: the filter serves the bytes read so far
+    // again, so the parse starts over from the first byte once more input is
+    // ready; until then the input handler stays installed
+    if (static_cast<ReplayStream *>(m_stream)->hasNewInput()) {
+      handleData();
+    }
+    return;
   } catch (BaseException &e) {
     // misc error
     LOG_WARN("error communicating with client \"%s\": %s", name.c_str(), e.what());
