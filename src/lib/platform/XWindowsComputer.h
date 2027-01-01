@@ -150,6 +150,9 @@ private:
 
   static Bool findKeyEvent(Display *, XEvent *xevent, XPointer arg);
 
+  //! Asks the server to tell of every new owner of the selections (XFixes)
+  void watchSelectionOwners();
+
 private:
   struct HotKeyItem
   {
@@ -249,6 +252,10 @@ private:
   // XRandR extension stuff
   bool m_xrandr = false;
   int m_xrandrEventBase;
+
+  // XFixes extension stuff: the owner notifications of the selections
+  bool m_xfixes = false;
+  int m_xfixesEventBase = 0;
 
   IEventQueue *m_events = nullptr;
   deskflow::KeyMap m_keyMap;

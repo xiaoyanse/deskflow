@@ -133,6 +133,15 @@ macro(configure_xorg_libs)
   check_library_exists("Xinerama" XineramaQueryExtension "" HAVE_Xinerama)
   check_library_exists("Xi" XISelectEvents "" HAVE_Xi)
   check_library_exists("Xrandr" XRRQueryExtension "" HAVE_Xrandr)
+  check_include_files("X11/extensions/Xfixes.h" HAVE_X11_EXTENSIONS_XFIXES_H)
+  check_library_exists("Xfixes;X11" XFixesSelectSelectionInput "" HAVE_Xfixes)
+
+  if(NOT (HAVE_X11_EXTENSIONS_XFIXES_H AND HAVE_Xfixes))
+    # Optional at build time, but its absence is a loss on Linux: the core is told of a
+    # new copy only when the window of the clipboard owner changes.
+    set(HAVE_X11_EXTENSIONS_XFIXES_H 0)
+    message(WARNING "Xfixes library or header not found: on Linux, a copy made again by the same owner window will not be told")
+  endif()
 
   if(HAVE_ICE)
 
@@ -178,6 +187,11 @@ macro(configure_xorg_libs)
 
   if(HAVE_Xrandr)
     list(APPEND libs Xrandr)
+  endif()
+
+  if(HAVE_X11_EXTENSIONS_XFIXES_H AND HAVE_Xfixes)
+    # Selection owner notifications; the platform library guards on the header macro.
+    list(APPEND libs Xfixes)
   endif()
 
   # this was outside of the linux scope, not sure why, moving it back inside.
