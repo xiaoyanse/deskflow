@@ -67,6 +67,22 @@ enum class FileFailure : uint8_t
 };
 
 /**
+ * @brief PasteReasons are the reason words of a paste transfer that failed on
+ *        the computer the content was copied on; they travel in the error of a
+ *        failed transfer state, like the words of TransferReasons.
+ */
+struct PasteReasons
+{
+  inline static const QString NoAnswer = QStringLiteral("paste-no-answer");
+  inline static const QString Expired = QStringLiteral("paste-expired");
+  inline static const QString Used = QStringLiteral("paste-used");
+  inline static const QString Changed = QStringLiteral("paste-changed");
+  inline static const QString SourceOff = QStringLiteral("paste-source-off");
+  inline static const QString Unreadable = QStringLiteral("paste-unreadable");
+  inline static const QString Aborted = QStringLiteral("paste-aborted");
+};
+
+/**
  * @brief maxBytesOfMb converts a limit in whole megabytes to bytes.
  */
 constexpr uint64_t maxBytesOfMb(int megaBytes)

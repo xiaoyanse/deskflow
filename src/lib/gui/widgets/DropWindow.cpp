@@ -8,6 +8,7 @@
 
 #include "ComputerSetupModel.h"
 #include "common/Settings.h"
+#include "gui/core/FileTransferNotifier.h"
 #include "widgets/DropTargetArea.h"
 #include "widgets/DropWindowPlacement.h"
 
@@ -329,7 +330,7 @@ void DropWindow::onTransferStatusUpdated(
 
   auto text = state;
   if (!error.isEmpty()) {
-    text = QStringLiteral("%1: %2").arg(state, error);
+    text = QStringLiteral("%1: %2").arg(state, FileTransferNotifier::failureText(error));
   }
   updateProgress(text, transferred, size);
 }

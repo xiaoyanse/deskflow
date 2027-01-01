@@ -9,8 +9,13 @@
 #include "common/IpcPayload.h"
 #include "common/Settings.h"
 #include "gui/core/FileTransferController.h"
+#include "deskflow/filetransfer/FileSessionTypes.h"
+
+#include <utility>
 
 #include <QDebug>
+
+#include <QCoreApplication>
 
 namespace deskflow::gui {
 
@@ -47,58 +52,45 @@ void FileTransferNotifier::setShowMessage(const ShowMessage &showMessage)
 QString FileTransferNotifier::failureText(const QString &error)
 {
   using namespace payload;
+  using PasteReasons = deskflow::filetransfer::PasteReasons;
 
   // a reason can carry a protocol result code, e.g. "peer-rejected (5)"; the word is what maps
   const auto word = error.section(QLatin1Char(' '), 0, 0);
 
-  if (word == TransferReasons::Disabled) {
-    return tr("File transfer is turned off on this computer");
-  }
-  if (word == TransferReasons::Busy) {
-    return tr("The other computer is busy");
-  }
-  if (word == TransferReasons::TooLarge) {
-    return tr("The file exceeds the size limit");
-  }
-  if (word == TransferReasons::NoTarget) {
-    return tr("The target computer was not found");
-  }
-  if (word == TransferReasons::OldVersion) {
-    return tr("The other computer runs a version without file transfer");
-  }
-  if (word == TransferReasons::PeerRejected) {
-    return tr("The other computer declined the transfer");
-  }
-  if (word == TransferReasons::PeerCancelled) {
-    return tr("The other computer cancelled the transfer");
-  }
-  if (word == TransferReasons::Cancelled) {
-    return tr("The transfer was cancelled");
-  }
-  if (word == TransferReasons::Stalled) {
-    return tr("The transfer stalled");
-  }
-  if (word == TransferReasons::PeerGone) {
-    return tr("The other computer disconnected");
-  }
-  if (word == TransferReasons::Digest) {
-    return tr("The received file failed the integrity check");
-  }
-  if (word == TransferReasons::Disk) {
-    return tr("Not enough disk space for the received file");
-  }
-  if (word == TransferReasons::NoResult) {
-    return tr("The transfer ended without a result");
-  }
-  if (word == TransferReasons::InvalidData) {
-    return tr("The received file contained invalid data");
-  }
-  if (word == TransferReasons::Ask) {
-    return tr("The other computer wants to be asked first");
+  // the only place that turns a reason word into text; every display reads it here
+  // QT_TR_NOOP keeps every text a literal, so the translation tools can find it
+  const std::pair<QString, const char *> table[] = {
+      {TransferReasons::Disabled, QT_TR_NOOP("File transfer is turned off on this computer")},
+      {TransferReasons::Busy, QT_TR_NOOP("The other computer is busy")},
+      {TransferReasons::TooLarge, QT_TR_NOOP("The file exceeds the size limit")},
+      {TransferReasons::NoTarget, QT_TR_NOOP("The target computer was not found")},
+      {TransferReasons::OldVersion, QT_TR_NOOP("The other computer runs a version without file transfer")},
+      {TransferReasons::PeerRejected, QT_TR_NOOP("The other computer declined the transfer")},
+      {TransferReasons::PeerCancelled, QT_TR_NOOP("The other computer cancelled the transfer")},
+      {TransferReasons::Cancelled, QT_TR_NOOP("The transfer was cancelled")},
+      {TransferReasons::Stalled, QT_TR_NOOP("The transfer stalled")},
+      {TransferReasons::PeerGone, QT_TR_NOOP("The other computer disconnected")},
+      {TransferReasons::Digest, QT_TR_NOOP("The received file failed the integrity check")},
+      {TransferReasons::Disk, QT_TR_NOOP("Not enough disk space for the received file")},
+      {TransferReasons::NoResult, QT_TR_NOOP("The transfer ended without a result")},
+      {TransferReasons::InvalidData, QT_TR_NOOP("The received file contained invalid data")},
+      {TransferReasons::Ask, QT_TR_NOOP("The other computer wants to be asked first")},
+      {PasteReasons::NoAnswer, QT_TR_NOOP("The other computer did not answer")},
+      {PasteReasons::Expired, QT_TR_NOOP("The copied content expired; copy it again on the other computer")},
+      {PasteReasons::Used, QT_TR_NOOP("The copied content was already used; copy it again on the other computer")},
+      {PasteReasons::Changed, QT_TR_NOOP("The file changed on the other computer")},
+      {PasteReasons::SourceOff, QT_TR_NOOP("The other computer has paste file transfer turned off")},
+      {PasteReasons::Unreadable, QT_TR_NOOP("The file could not be read on the other computer")},
+      {PasteReasons::Aborted, QT_TR_NOOP("The paste was cancelled")},
+  };
+  for (const auto &[reason, text] : table) {
+    if (word == reason) {
+      return tr(text);
+    }
   }
 
-  // an unknown word shows as it is
-  return error;
+  // a word this version does not know never shows as a code
+  return tr("Transfer failed");
 }
 
 void FileTransferNotifier::onTransferStatusUpdated(

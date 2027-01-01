@@ -49,7 +49,8 @@ public:
 
   /**
    * @brief failureText renders the error word of a failed transfer as readable
-   *        text; an unknown word is returned unchanged.
+   *        text; an unknown word reads as a plain failure. It is the one
+   *        place that maps a reason word, so every display reads it here.
    */
   static QString failureText(const QString &error);
 
