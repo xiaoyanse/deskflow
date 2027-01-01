@@ -143,6 +143,12 @@ public:
     m_owner->onPasteRequest(m_key, msg);
   }
 
+  // and so does the refusal of one: it answers the request the manager sent
+  void pasteInvalid(const paste::PasteInvalidMsg &msg) override
+  {
+    m_owner->onPasteInvalid(m_key, msg);
+  }
+
 private:
   ServerFileTransferManager *m_owner = nullptr;
   const void *m_key = nullptr;
