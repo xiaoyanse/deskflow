@@ -66,7 +66,9 @@ FileTransferCoreBinding::~FileTransferCoreBinding()
 void FileTransferCoreBinding::proxyBound(ServerProxy *proxy)
 {
   if (proxy == nullptr) {
-    m_manager.unbind();
+    // the client says this right before the proxy goes: the paste it holds
+    // can still be told that it has no receiver
+    m_manager.unbind(true);
     return;
   }
   // Only a proxy that knows the file messages can be bound.

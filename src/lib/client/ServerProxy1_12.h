@@ -46,6 +46,12 @@ public:
     m_pasteRequestHandler = std::move(handler);
   }
 
+  //! Whether the proxy holds a receiver or a sender of the paste; the tests watch it
+  bool pasteIsWired() const
+  {
+    return m_pasteMessages != nullptr || static_cast<bool>(m_pasteRequestHandler);
+  }
+
 protected:
   ConnectionResult parseMessage(const uint8_t *code) override;
 

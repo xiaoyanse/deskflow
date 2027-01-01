@@ -199,7 +199,7 @@ void FileTransferManager::bindConnection(
   requestFileTargets();
 }
 
-void FileTransferManager::unbind()
+void FileTransferManager::unbind(bool proxyIsLive)
 {
   if (!m_connection) {
     return;
@@ -214,7 +214,11 @@ void FileTransferManager::unbind()
   m_pasteSource->invalidate();
   m_pasteReceiver.featureOff();
   if (m_pasteWire) {
-    m_pasteWire->close();
+    // the wire holds the proxy of the connection: only a proxy that is still
+    // here is told that its paste has no receiver any more
+    if (proxyIsLive) {
+      m_pasteWire->close();
+    }
     m_pasteWire.reset();
   }
   // abort tells the GUI about a transfer that ran, and sends nothing.

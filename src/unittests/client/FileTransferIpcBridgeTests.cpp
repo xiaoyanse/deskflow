@@ -7,6 +7,7 @@
 #include "client/FileTransferCoreBinding.h"
 #include "client/FileTransferIpcBridge.h"
 #include "client/ServerProxy1_11.h"
+#include "client/ServerProxy1_12.h"
 #include "client/ServerProxy1_9.h"
 #include "common/Settings.h"
 #include "deskflow/clipboardpaste/PasteFeature.h"
@@ -23,8 +24,10 @@
 #include <arch/Arch.h>
 #include <base/Log.h>
 
+#include <QFile>
 #include <QLocalServer>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <cstdint>
@@ -124,6 +127,34 @@ QString offeredTarget(const std::string &bytes)
   return QString::fromStdString(offer.targetName);
 }
 
+//! A request of the server on the wire: \p id and \p index of a file that
+//! \p ref names.
+std::string pasteRequestBytes(uint32_t id, uint32_t index, const paste::FileRef &ref)
+{
+  KeepStream stream;
+  paste::encode(stream, paste::PasteRequestMsg{id, index, paste::tokenWords(ref.token)});
+  return stream.takeWritten();
+}
+
+//! The refusal \p bytes carries, which must begin with a paste refusal.
+paste::PasteRefusal refusalIn(const std::string &bytes)
+{
+  MessageBytes stream(bytes);
+  stream.read(nullptr, 4);
+  paste::PasteInvalidMsg msg;
+  paste::decode(stream, msg);
+  return msg.reason;
+}
+
+//! hands \p bytes to the proxy of \p wire as one arrival and gives what the
+//! proxy wrote, as the peer reads it.
+std::string feedRaw(Wire &wire, const std::string &bytes)
+{
+  wire.stream.push(bytes);
+  wire.events.dispatchEvent(Event(EventTypes::StreamInputReady, wire.stream.getEventTarget()));
+  return text(wire.stream.takeWritten());
+}
+
 } // namespace
 
 class FileTransferIpcBridgeTests : public QObject
@@ -133,6 +164,7 @@ class FileTransferIpcBridgeTests : public QObject
 private Q_SLOTS:
   // Tests are run in order top to bottom
   void initTestCase();
+  void cleanup();
 
   void settings_travelFromTheGuiToTheProxy_andTheTargetsComeBack();
   void incomingFile_landsAndTheGuiIsTold();
@@ -146,6 +178,10 @@ private Q_SLOTS:
   void reconnect_releasesTheOldProxyAndBindsTheNewOne();
   void slotsRunningOnTheGuiThread_whileTheBridgeGoesOnAnotherThread_endQuietly();
   void settingsNeverPushed_matchTheSettingsFile_andLaterPushesStillApply();
+  void pasteRegistration_followsTheBindingOfAProxyOf12();
+  void pasteRequest_ofA12Proxy_throughItsBase_isRefused();
+  void pasteRequest_ofA12Proxy_throughItsBase_offersTheCopy();
+  void pasteRequest_onAConnectionBelow12_isAnsweredNothing();
 
 private:
   // The settings of the run live in a scratch folder, so the client never reads
@@ -179,6 +215,13 @@ void FileTransferIpcBridgeTests::initTestCase()
   Settings::setSettingsFile(m_scratch.filePath(QStringLiteral("Deskflow.conf")));
   Settings::setStateFile(m_scratch.filePath(QStringLiteral("Deskflow.state")));
   (void)testAppUtil();
+}
+
+void FileTransferIpcBridgeTests::cleanup()
+{
+  // A paste that a test switched on, and that ended in a failure, stays off
+  // for the next one.
+  paste::setEnabled(false);
 }
 
 void FileTransferIpcBridgeTests::settings_travelFromTheGuiToTheProxy_andTheTargetsComeBack()
@@ -544,6 +587,103 @@ void FileTransferIpcBridgeTests::listWithCells_reachesTheGuiAsPlaces()
 
   // The targets are the server alone, as before.
   QCOMPARE(wire.targetLists.back(), host);
+}
+
+void FileTransferIpcBridgeTests::pasteRegistration_followsTheBindingOfAProxyOf12()
+{
+  Wire wire;
+  QVERIFY(wire.open());
+  QTRY_VERIFY_WITH_TIMEOUT(wire.gui.isConnected(), kTimeoutMs);
+
+  // A connection that negotiated 1.12 has a proxy of 1.12, and the binding
+  // gets it under the type of its base, as the client hands it over: the
+  // receiver of its paste is installed all the same.
+  ServerProxy1_12 modern(&wire.client, &wire.stream, &wire.events);
+  wire.binding->proxyBound(&modern);
+  QVERIFY(modern.pasteIsWired());
+
+  // The connection ends: nothing of the paste stays on the proxy that goes.
+  wire.binding->proxyBound(nullptr);
+  QVERIFY(!modern.pasteIsWired());
+}
+
+void FileTransferIpcBridgeTests::pasteRequest_ofA12Proxy_throughItsBase_isRefused()
+{
+  Wire wire;
+  QVERIFY(wire.open());
+  QTRY_VERIFY_WITH_TIMEOUT(wire.gui.isConnected(), kTimeoutMs);
+  ServerProxy1_12 modern(&wire.client, &wire.stream, &wire.events);
+  wire.binding->proxyBound(&modern);
+  wire.handshake(modern);
+  wire.gui.sendFileSettings(payload::FileSettings{true, QString(), false, kMaxSizeMbDefault, 0, true});
+  QVERIFY(wire.until([&] { return wire.binding->manager().settings().pasteEnabled; }));
+  wire.drain();
+
+  paste::FileRef ref;
+  ref.token.fill(0x5a);
+  // A request for a reference this computer never copied. The proxy of 1.12
+  // parses it, and the manager installed through the base type answers it.
+  const auto written = feedRaw(wire, pasteRequestBytes(77, 0, ref));
+  QVERIFY(written.compare(0, 4, paste::kMsgFPasteInvalid, 4) == 0);
+  QCOMPARE(refusalIn(written), paste::PasteRefusal::Expired);
+}
+
+void FileTransferIpcBridgeTests::pasteRequest_ofA12Proxy_throughItsBase_offersTheCopy()
+{
+  Wire wire;
+  QVERIFY(wire.open());
+  QTRY_VERIFY_WITH_TIMEOUT(wire.gui.isConnected(), kTimeoutMs);
+  ServerProxy1_12 modern(&wire.client, &wire.stream, &wire.events);
+  wire.binding->proxyBound(&modern);
+  wire.handshake(modern);
+  wire.gui.sendFileSettings(payload::FileSettings{true, QString(), false, kMaxSizeMbDefault, 0, true});
+  QVERIFY(wire.until([&] { return wire.binding->manager().settings().pasteEnabled; }));
+  wire.drain();
+
+  // This computer copied a file, and the server asks for its first file: the
+  // offer goes out unasked.
+  QTemporaryDir dir;
+  const auto path = dir.filePath(QStringLiteral("a.bin"));
+  QFile file(path);
+  QVERIFY(file.open(QIODevice::WriteOnly));
+  file.write(Body.data(), static_cast<qint64>(Body.size()));
+  file.close();
+  const auto copied = wire.binding->manager().pasteSource().onCopy({{path.toStdString(), "a.bin"}});
+  QVERIFY(!copied.reference.empty());
+  const paste::FileRef ref = paste::decodeFileRef(copied.reference);
+
+  QCOMPARE(codes(feedRaw(wire, pasteRequestBytes(77, 0, ref))), std::string("FTOF"));
+
+  // The server takes it, and the body goes in chunks that end with the digest.
+  const auto sent = wire.feed(message(FileAcceptMsg{77, AnswerAccept, DefaultCredit}));
+  QVERIFY(sent.rfind("FTCH", 0) == 0);
+  QCOMPARE(sent.substr(sent.size() - 4), std::string("FTEN"));
+}
+
+void FileTransferIpcBridgeTests::pasteRequest_onAConnectionBelow12_isAnsweredNothing()
+{
+  Wire wire;
+  QVERIFY(wire.open());
+  QTRY_VERIFY_WITH_TIMEOUT(wire.gui.isConnected(), kTimeoutMs);
+  ServerProxy1_11 older(&wire.client, &wire.stream, &wire.events);
+  wire.binding->proxyBound(&older);
+  wire.handshake(older);
+  wire.gui.sendFileSettings(payload::FileSettings{true, QString(), false, kMaxSizeMbDefault, 0, true});
+  QVERIFY(wire.until([&] { return wire.binding->manager().settings().pasteEnabled; }));
+  QVERIFY(wire.until([&] { return !wire.drain().empty(); })); // the query of the places
+  paste::FileRef ref;
+  ref.token.fill(0x5a);
+
+  // A paste that wants a file of this computer cannot be answered over a
+  // connection of 1.11: nothing goes out for it.
+  wire.binding->manager().onPasteRequest(paste::PasteRequestMsg{77, 0, paste::tokenWords(ref.token)});
+  QVERIFY(text(wire.stream.takeWritten()).empty());
+
+  // A file the GUI sends still travels the same connection.
+  wire.gui.sendFile(payload::FileSend{QStringLiteral("host"), QStringLiteral("C:/tmp/long.bin")});
+  std::string out;
+  QVERIFY(wire.settle(out));
+  QCOMPARE(out, std::string("FTOF"));
 }
 
 QTEST_GUILESS_MAIN(FileTransferIpcBridgeTests)
