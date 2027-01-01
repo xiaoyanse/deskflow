@@ -103,7 +103,11 @@ struct PasteItemResult
  *
  * The object drives no thread and keeps no timer: time moves only when the
  * owner calls tick() with the current time in milliseconds, and the clock
- * never moves backwards. The connection identity is an opaque string the
+ * never moves backwards. The deadline of a wait is counted from the moment
+ * the waiter was told last, which is 0 until the first tick(): the owner
+ * calls tick() with the current time right before begin(), or the first tick
+ * after it finds the deadline past and ends the wait as NoAnswer.
+ * The connection identity is an opaque string the
  * caller chooses; an incoming event that names another connection than
  * begin() did, or a transfer id of zero, is ignored.
  */

@@ -15,13 +15,16 @@
 #include "base/EventTypes.h"
 #include "common/Enums.h"
 #include "deskflow/IClipboard.h"
+#include "deskflow/clipboardpaste/CopiedFileList.h"
 #include "net/NetworkAddress.h"
 
 #include <climits>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 
+class Clipboard;
 class Event;
 class EventQueueTimer;
 namespace deskflow {
@@ -37,6 +40,10 @@ class IDataSocket;
 class ISocketFactory;
 namespace deskflow {
 class IStream;
+}
+//! The files the system clipboard names as copied, and what a paste asks for
+namespace deskflow::clipboardpaste {
+class PasteSource;
 }
 class IEventQueue;
 class Thread;
@@ -153,6 +160,41 @@ public:
     m_proxyBinding = std::move(binding);
   }
 
+  /**
+   * Set the handler that sees the keys of the local user for a paste-to-send-
+   * files. The keys are only seen: every key is carried out as before.
+   */
+  struct PasteKeys
+  {
+    //! answers whether \p key going down started a paste; sees a repeat too
+    std::function<bool(KeyID, KeyModifierMask)> keyDown;
+    std::function<void(KeyID)> keyUp;
+  };
+  void setPasteKeys(PasteKeys keys)
+  {
+    m_pasteKeys = std::move(keys);
+  }
+
+  //! Set what registers the files copied here; not owned, may be null. A copy
+  //! is registered once per clipboard time, when its clipboard is sent.
+  void setPasteSource(deskflow::clipboardpaste::PasteSource *source)
+  {
+    m_pasteSource = source;
+  }
+  //! setCopiedFileListFactory names how the file list of this platform is
+  //! read; the platform's own list unless a factory is set.
+  void setCopiedFileListFactory(std::function<std::unique_ptr<deskflow::clipboardpaste::CopiedFileList>()> factory)
+  {
+    m_copiedFiles = factory ? factory() : nullptr;
+  }
+  //! Whether this computer owns \p id: a paste here then finds its own copy.
+  bool ownsClipboard(ClipboardID id) const
+  {
+    return m_ownClipboard[id];
+  }
+  //! The bytes of the file reference on the local clipboard \p id; empty if none
+  std::string localFileRef(ClipboardID id) const;
+
   //@}
   //! @name accessors
   //@{
@@ -235,6 +277,7 @@ public:
 private:
   void saveRelativeRestorePosition();
   void sendClipboard(ClipboardID);
+  void addFileRef(ClipboardID id, Clipboard &clipboard);
   void sendEvent(deskflow::EventTypes);
   void sendConnectionFailedEvent(const char *msg);
   void setupConnecting();
@@ -269,6 +312,7 @@ private:
   friend class ServerProxy1_11Tests;
   friend class ServerProxySplitArrivalTests;
   friend class ClipboardPasteGateTests;
+  friend class ClipboardPasteWiringTests;
 
   // local input and edge hits sent upstream (protocol 1.9 and later)
   UpstreamInput m_upstreamInput;
@@ -282,6 +326,9 @@ private:
   ServerProxy *m_server = nullptr;
   int16_t m_negotiatedMinor = -1;
   ProxyBinding m_proxyBinding;
+  PasteKeys m_pasteKeys;
+  deskflow::clipboardpaste::PasteSource *m_pasteSource = nullptr;
+  std::unique_ptr<deskflow::clipboardpaste::CopiedFileList> m_copiedFiles;
   bool m_ready = false;
   bool m_active = false;
   bool m_suspended = false;

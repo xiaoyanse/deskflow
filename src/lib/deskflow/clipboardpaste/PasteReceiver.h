@@ -116,6 +116,10 @@ public:
    * the switch is on, no batch runs, this computer is not the source, and
    * the local clipboard holds a decodable reference. The same key going down
    * again before it went up is the auto repeat of one paste: nothing starts.
+   *
+   * The wait this starts is timed from the moment tick() told the waiter the
+   * time last: tick() is called with the current time right before this, or
+   * the paste ends as unanswered on the next tick.
    */
   bool noteKeyDown(KeyID keyId, KeyModifierMask mask);
 

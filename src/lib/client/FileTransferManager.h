@@ -12,6 +12,11 @@
 #include "client/ServerProxy1_10.h"
 #include "client/ServerProxy1_12.h"
 #include "deskflow/clipboardpaste/PasteProtocol.h"
+#include "deskflow/clipboardpaste/PasteReceiver.h"
+#include "deskflow/clipboardpaste/PasteRefTable.h"
+#include "deskflow/clipboardpaste/PasteSource.h"
+#include "deskflow/clipboardpaste/PasteWaiter.h"
+#include "deskflow/ProtocolTypes.h"
 #include "deskflow/filetransfer/FileMessageRouter.h"
 #include "deskflow/filetransfer/FileMessageSink.h"
 #include "deskflow/filetransfer/FileSender.h"
@@ -21,7 +26,10 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
+#include <optional>
+#include <type_traits>
 
 namespace deskflow::client {
 
@@ -60,6 +68,83 @@ struct ManagerDeps
   FileOpener opener;
 };
 
+//! The one connection a client has: the server. A paste always names it.
+inline constexpr char kPasteConnection[] = "server";
+
+/**
+ * @brief FilePasteWire carries the two paste messages of a connection to its
+ * proxy. A connection that negotiated less than 1.12 carries none.
+ */
+class FilePasteWire
+{
+public:
+  using Request = clipboardpaste::PasteRequestMsg;
+  using Refusal = clipboardpaste::PasteInvalidMsg;
+
+  FilePasteWire() = default;
+  FilePasteWire(const FilePasteWire &) = delete;
+  FilePasteWire &operator=(const FilePasteWire &) = delete;
+  virtual ~FilePasteWire() = default;
+
+  //! Asks the peer for a file of a reference
+  virtual void sendRequest(const Request &msg) = 0;
+  //! Refuses a request of the peer; no transfer is started
+  virtual void sendRefusal(const Refusal &msg) = 0;
+  //! Whether the connection negotiated 1.12, so that it carries these at all.
+  //! Nothing of the paste is done over a wire that does not: a request is
+  //! dropped and an offer is an ordinary one.
+  virtual bool carries() const
+  {
+    return true;
+  }
+  //! Detaches the proxy: it is about to go and must hold no receiver
+  virtual void close() {}
+};
+
+//! FilePasteWire over the \p proxy of a connection; empty unless it is one of 1.12
+template <typename Proxy> class ProxyPasteWire final : public FilePasteWire
+{
+public:
+  explicit ProxyPasteWire(Proxy &proxy) : m_proxy(proxy)
+  {
+  }
+
+  bool carries() const override
+  {
+    return pasteProxy() != nullptr;
+  }
+
+  void sendRequest(const Request &msg) override
+  {
+    if (auto *proxy = pasteProxy()) {
+      proxy->sendPasteRequest(msg);
+    }
+  }
+
+  void sendRefusal(const Refusal &msg) override
+  {
+    if (auto *proxy = pasteProxy()) {
+      proxy->sendPasteInvalid(msg);
+    }
+  }
+
+  void close() override
+  {
+    if constexpr (std::is_base_of_v<ServerProxy1_12, Proxy>) {
+      m_proxy.setPasteMessages(nullptr);
+      m_proxy.setPasteRequestHandler(nullptr);
+    }
+  }
+
+private:
+  ServerProxy1_12 *pasteProxy() const
+  {
+    return dynamic_cast<ServerProxy1_12 *>(&m_proxy);
+  }
+
+  Proxy &m_proxy;
+};
+
 /**
  * @brief FileTransferManager runs file transfer between this computer and the
  * server it is connected to.
@@ -75,7 +160,8 @@ struct ManagerDeps
  * this class, and the GUI is told from there too. A report to the GUI never
  * unbinds: the reports are cleared before an unbind ends the transfers.
  */
-class FileTransferManager : public filetransfer::FileMessageRouter<ServerProxyFileMessages>
+class FileTransferManager : public filetransfer::FileMessageRouter<ServerProxyFileMessages>,
+                            public clipboardpaste::ServerProxyPasteMessages
 {
 public:
   FileTransferManager(ManagerDeps deps, ManagerReports reports);
@@ -98,8 +184,25 @@ public:
         [&proxy](bool enabled) { proxy.setFileTransferEnabled(enabled); },
         [&proxy](uint16_t seconds) { proxy.sendSwitchPause(SwitchPauseMsg{seconds}); }
     );
-    // only the proxy of 1.12 can write a paste request; another one is left out
-    m_pasteProxy = dynamic_cast<ServerProxy1_12 *>(&proxy);
+    // only the proxy of 1.12 carries the paste messages; another one is left out
+    m_pasteWire = std::make_unique<ProxyPasteWire<Proxy>>(proxy);
+    if constexpr (std::is_base_of_v<ServerProxy1_12, Proxy>) {
+      proxy.setPasteMessages(this);
+      proxy.setPasteRequestHandler([this](const clipboardpaste::PasteRequestMsg &msg) { onPasteRequest(msg); });
+    }
+  }
+
+  /**
+   * @brief setPasteWire hands over the paste messages of the bound connection
+   * another way than bind(); for an owner whose proxy is reached through its
+   * own sink. Call it after bind(), as bind() brings the wire of the proxy.
+   */
+  void setPasteWire(std::unique_ptr<FilePasteWire> wire)
+  {
+    if (m_pasteWire) {
+      m_pasteWire->close();
+    }
+    m_pasteWire = std::move(wire);
   }
 
   /// unbind detaches from the proxy: a transfer that runs fails, and the
@@ -113,6 +216,46 @@ public:
   /// applySettings stores the settings and applies them to the bound
   /// connection; it is safe to call before anything is bound.
   void applySettings(const filetransfer::FileSettings &settings);
+
+  /// @name Paste-to-send-files
+  //@{
+  /// pasteSource registers what was copied here, for a paste on the server.
+  /// It is the same table that onPasteRequest() answers from.
+  clipboardpaste::PasteSource &pasteSource()
+  {
+    return *m_pasteSource;
+  }
+  /// setPasteClipboardReader names how the bytes of the file reference on the
+  /// local clipboard are read; without one a paste here starts nothing.
+  void setPasteClipboardReader(clipboardpaste::PasteReceiver::RefBytesReader read)
+  {
+    m_pasteReadRefBytes = std::move(read);
+  }
+  /// setPasteLocalSource tells whether this computer owns the clipboard: then
+  /// its own copy is pasted, and no request goes out.
+  void setPasteLocalSource(clipboardpaste::PasteReceiver::LocalSource isLocalSource)
+  {
+    m_pasteIsLocalSource = std::move(isLocalSource);
+  }
+  /// pasteKeyDown sees a key of the local user: the key itself is never taken.
+  /// It answers whether the key started a paste; any other key ends a paste
+  /// that waits.
+  bool pasteKeyDown(KeyID keyId, KeyModifierMask mask);
+  /// setPasteClock names the clock of the paste wait, in milliseconds; the
+  /// steady clock of this computer unless one is set. It never goes back.
+  void setPasteClock(std::function<uint64_t()> clock)
+  {
+    m_pasteClock = std::move(clock);
+  }
+  /// pasteKeyUp notes that \p keyId went up: a later press of it is a new one.
+  void pasteKeyUp(KeyID keyId);
+  /// onPasteRequest answers the request of the server for a file copied here:
+  /// the transfer starts under the number the request gave, or the request is
+  /// refused with its reason. Nothing happens while the feature is off here.
+  void onPasteRequest(const clipboardpaste::PasteRequestMsg &msg);
+  /// pasteInvalid is the refusal of the server to a request of this computer.
+  void pasteInvalid(const clipboardpaste::PasteInvalidMsg &msg) override;
+  //@}
   const filetransfer::FileSettings &settings() const
   {
     return m_settings;
@@ -216,6 +359,24 @@ private:
   void onSendFailed(uint32_t id, filetransfer::FileFailure failure, uint32_t detail);
   //@}
 
+  /// @name The paste on this computer
+  //@{
+  /// onPasteResult files the end of one pasted file that no transfer reports.
+  void onPasteResult(const clipboardpaste::PasteResult &result);
+  /// readPasteRef is the reader of the waiter: it keeps the names of the
+  /// reference for the reports.
+  std::string readPasteRef();
+  /// sendPasteRequest is the sink of the waiter.
+  void sendPasteRequest(const std::string &connection, const clipboardpaste::PasteRequestMsg &msg);
+  /// nextPasteId makes up the wire number of a request; never 0.
+  uint32_t nextPasteId();
+  /// pasteSwitchedOff forgets the copy and ends the paste that waits (S4).
+  void pasteSwitchedOff();
+  /// advancePasteClock tells the waiter the time of \p m_pasteClock, or of
+  /// the steady clock, unless the clock went back.
+  void advancePasteClock();
+  //@}
+
   ManagerDeps m_deps;
   filetransfer::FileSettings m_settings;
   /// m_sweptReceiveDirs are the receive folders whose remains of dead
@@ -252,7 +413,27 @@ private:
   /// m_pasteProxy is the proxy of the bound connection when it is one of 1.12,
   /// which is the only one that writes a paste request; null otherwise. It is
   /// not owned and lives as long as the binding.
-  ServerProxy1_12 *m_pasteProxy = nullptr;
+  std::unique_ptr<FilePasteWire> m_pasteWire;
+
+  /// @name The paste on this computer
+  //@{
+  //! m_pasteTable is the copy that can be pasted next; it is memory only
+  std::unique_ptr<clipboardpaste::PasteRefTable> m_pasteTable;
+  std::unique_ptr<clipboardpaste::PasteSource> m_pasteSource;
+  clipboardpaste::PasteWaiter m_pasteWaiter;
+  clipboardpaste::PasteReceiver m_pasteReceiver;
+  clipboardpaste::PasteReceiver::RefBytesReader m_pasteReadRefBytes;
+  clipboardpaste::PasteReceiver::LocalSource m_pasteIsLocalSource;
+  //! m_pasteRef is the reference of the last paste key, for the names it holds
+  std::optional<clipboardpaste::FileRef> m_pasteRef;
+  //! m_pasteNames are the files asked for, by the number of the request
+  std::map<uint32_t, QString> m_pasteNames;
+  std::function<uint64_t()> m_pasteClock;
+  //! m_pasteNowMs is what the waiter was told last; the clock never goes back
+  uint64_t m_pasteNowMs = 0;
+  //! m_pasteNextId is the number after the last one a request went out with
+  uint32_t m_pasteNextId = 0;
+  //@}
 };
 
 } // namespace deskflow::client
