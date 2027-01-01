@@ -263,12 +263,12 @@ public:
   /// setPasteKeyObserver sets who is told of each key of the local user, down
   /// and up, before the key goes on; not owned, may be null
   void setPasteKeyObserver(std::function<void(KeyID, KeyModifierMask, bool)> observer);
-  //@}
 
-private:
   /// updatePasteKeyGrab has the platform watch the paste keys while, and only
-  /// while, the paste is on and the primary computer has its own keyboard
+  /// while, the paste is on and the primary computer has its own keyboard.
+  /// Call it when either switch of the paste changes while the server runs
   void updatePasteKeyGrab();
+  //@}
 
 public:
 

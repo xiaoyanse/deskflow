@@ -13,8 +13,11 @@
 #include "arch/Arch.h"
 #include "base/Log.h"
 #include "deskflow/clipboardpaste/PasteFeature.h"
+#include "deskflow/filetransfer/FileSettings.h"
 #include "server/Server.h"
+#include "server/ServerFileTransferGlue.h"
 
+#include <QTemporaryDir>
 #include <QTest>
 
 namespace {
@@ -79,6 +82,10 @@ private Q_SLOTS:
   void nobodyToTell_watchesNothing();
   void pasteOff_watchesNothing();
   void cursorOnASecondary_watchesNothing_andBackOnThisComputerAgain();
+
+  // the switches, put by the settings while this computer has its own keyboard
+  void settings_pasteTurnedOn_watchesTheKeys();
+  void settings_pasteTurnedOff_watchesNothing();
 };
 
 void ServerPasteGrabTests::initTestCase()
@@ -143,6 +150,46 @@ void ServerPasteGrabTests::cursorOnASecondary_watchesNothing_andBackOnThisComput
   QVERIFY(fixture.moveRelativeInSteps(-kPeerAWidth, 0));
   QCOMPARE(fixture.activeComputer(), std::string(kPrimaryName));
   QVERIFY(s_held);
+}
+
+void ServerPasteGrabTests::settings_pasteTurnedOn_watchesTheKeys()
+{
+  RealServerFixture fixture(wiredOptions());
+  QTemporaryDir receive;
+  deskflow::server::ServerFileTransferGlue glue(fixture.events(), kPrimaryName);
+  glue.attach(fixture.server());
+  // the cursor stays on this computer the whole time
+  QVERIFY(!s_held);
+
+  deskflow::filetransfer::FileSettings settings;
+  settings.enabled = true;
+  settings.pasteEnabled = true;
+  settings.receiveDir = receive.path();
+  settings.maxSizeMb = 1;
+  glue.applySettings(settings);
+
+  QVERIFY(s_held);
+}
+
+void ServerPasteGrabTests::settings_pasteTurnedOff_watchesNothing()
+{
+  RealServerFixture fixture(wiredOptions());
+  QTemporaryDir receive;
+  deskflow::server::ServerFileTransferGlue glue(fixture.events(), kPrimaryName);
+  glue.attach(fixture.server());
+  deskflow::filetransfer::FileSettings settings;
+  settings.enabled = true;
+  settings.pasteEnabled = true;
+  settings.receiveDir = receive.path();
+  settings.maxSizeMb = 1;
+  glue.applySettings(settings);
+  QVERIFY(s_held);
+
+  // the user turns the paste off in the settings, without leaving the computer
+  settings.pasteEnabled = false;
+  glue.applySettings(settings);
+
+  QVERIFY(!s_held);
 }
 
 } // namespace

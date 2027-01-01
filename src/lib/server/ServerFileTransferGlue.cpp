@@ -362,6 +362,12 @@ void ServerFileTransferGlue::applySettings(const proto::FileSettings &settings)
     }
   }
   m_manager->applySettings(settings);
+
+  // the switch is read where the keys are grabbed too: a change is put in
+  // effect now, not at the next change of computer
+  if (wasOn != (paste::isEnabled() && m_manager->isEnabled()) && m_server != nullptr) {
+    m_server->updatePasteKeyGrab();
+  }
 }
 
 void ServerFileTransferGlue::sendFile(const QString &target, const QString &path)
