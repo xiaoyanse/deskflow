@@ -70,7 +70,7 @@ public:
   virtual void pasteInvalid(const PasteInvalidMsg &) = 0;
 };
 
-//! Where a proxy hands over the FPRQ it parsed; not owned
+//! Where a proxy hands over the FPRQ and the FPIV it parsed; not owned
 class ClientProxyPasteMessages
 {
 public:
@@ -80,6 +80,8 @@ public:
   virtual ~ClientProxyPasteMessages() = default;
 
   virtual void pasteRequest(const PasteRequestMsg &) = 0;
+  //! The peer refused the request of \p invalid; no transfer of it starts
+  virtual void pasteInvalid(const PasteInvalidMsg &) = 0;
 };
 
 /**

@@ -15,7 +15,9 @@
 
 namespace {
 
+using deskflow::clipboardpaste::PasteInvalidMsg;
 using deskflow::clipboardpaste::PasteRequestMsg;
+using deskflow::clipboardpaste::kMsgFPasteInvalid;
 using deskflow::clipboardpaste::kMsgFPasteRequest;
 
 } // namespace
@@ -39,21 +41,32 @@ void ClientProxy1_12::sendPasteInvalid(const deskflow::clipboardpaste::PasteInva
 
 bool ClientProxy1_12::parseMessage(const uint8_t *code)
 {
-  if (memcmp(code, kMsgFPasteRequest, 4) != 0) {
+  const bool isRequest = memcmp(code, kMsgFPasteRequest, 4) == 0;
+  if (!isRequest && memcmp(code, kMsgFPasteInvalid, 4) != 0) {
     return ClientProxy1_11::parseMessage(code);
   }
 
   // like a file message: read to its end, then drop it if it broke a limit
   try {
-    PasteRequestMsg msg;
-    deskflow::clipboardpaste::decode(*getStream(), msg);
-    if (deskflow::clipboardpaste::isEnabled() && m_pasteMessages != nullptr) {
-      m_pasteMessages->pasteRequest(msg);
+    if (isRequest) {
+      PasteRequestMsg msg;
+      deskflow::clipboardpaste::decode(*getStream(), msg);
+      if (deskflow::clipboardpaste::isEnabled() && m_pasteMessages != nullptr) {
+        m_pasteMessages->pasteRequest(msg);
+      }
+    } else {
+      PasteInvalidMsg msg;
+      deskflow::clipboardpaste::decode(*getStream(), msg);
+      if (deskflow::clipboardpaste::isEnabled() && m_pasteMessages != nullptr) {
+        m_pasteMessages->pasteInvalid(msg);
+      }
     }
   } catch (const deskflow::filetransfer::BadFileMessageException &) {
-    LOG_WARN("bad paste request from \"%s\" dropped", getName().c_str());
+    LOG_WARN(
+        "%s from \"%s\" dropped", isRequest ? "bad paste request" : "bad paste refusal", getName().c_str()
+    );
   } catch (const IOException &) {
-    throw BadClientException("Incomplete paste request");
+    throw BadClientException(isRequest ? "Incomplete paste request" : "Incomplete paste refusal");
   }
   return true;
 }

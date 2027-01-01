@@ -13,10 +13,11 @@
 
 //! Proxy for client implementing protocol version 1.12
 /*!
-Adds the paste-to-send-files messages of 1.12: the parser of kMsgFPasteRequest
-and the sender of kMsgFPasteInvalid. A request is parsed to its full length
-whether or not there is a receiver; a refusal is written only when this
-connection carries the feature, which is read each time rather than cached.
+Adds the paste-to-send-files messages of 1.12: the parsers of kMsgFPasteRequest
+and kMsgFPasteInvalid, and the sender of kMsgFPasteInvalid. Either message is
+parsed to its full length whether or not there is a receiver; a refusal is
+written only when this connection carries the feature, which is read each time
+rather than cached.
 */
 class ClientProxy1_12 : public ClientProxy1_11
 {

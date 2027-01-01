@@ -124,7 +124,25 @@ struct Requests : ClientProxyPasteMessages
   {
     got.push_back(msg);
   }
+  void pasteInvalid(const PasteInvalidMsg &) override
+  {
+    // the cases here ask for requests only
+  }
   std::vector<PasteRequestMsg> got;
+};
+
+//! Where the 1.12 proxy hands a refusal of its own request over.
+struct Refusals : ClientProxyPasteMessages
+{
+  void pasteRequest(const PasteRequestMsg &) override
+  {
+    // the cases here ask for refusals only
+  }
+  void pasteInvalid(const PasteInvalidMsg &msg) override
+  {
+    got.push_back(msg);
+  }
+  std::vector<PasteInvalidMsg> got;
 };
 
 struct HelloResult
@@ -207,6 +225,13 @@ private Q_SLOTS:
   void request_isHandedOverWhileOn();
   void request_withBadValues_isDroppedAndTheNextMessageParses();
   void request_whileOff_isConsumedAndNotHandedOver();
+
+  // the refusal of the request this computer sent
+  void refusal_ofTheSource_isHandedOverWhileOn_andTheConnectionStays();
+  void refusal_ofTheSource_everyReason_isHandedOverAsItsReason();
+  void refusal_ofTheSource_withBadValues_isDroppedAndTheNextMessageParses();
+  void refusal_ofTheSource_withoutAReceiver_isConsumed();
+  void refusal_ofTheSource_whileOff_isConsumedAndNotHandedOver();
 
 private:
   Arch m_arch;
@@ -392,6 +417,89 @@ void ClipboardPasteServerTests::request_whileOff_isConsumedAndNotHandedOver()
   setEnabled(false);
   h.feed(wire(kMsgFPasteRequest, 77u, 2u, 1u, 2u, 3u, 4u) + deskflow::test::infoMessage());
   QVERIFY(requests.got.empty());
+  QCOMPARE(h.shapes, 1);
+}
+
+void ClipboardPasteServerTests::refusal_ofTheSource_isHandedOverWhileOn_andTheConnectionStays()
+{
+  FakeEventQueue events;
+  Harness h(events, kServer, 12);
+  Refusals refusals;
+  static_cast<ClientProxy1_12 *>(h.proxy)->setPasteMessages(&refusals);
+
+  setEnabled(true);
+  h.feed(wire(kMsgFPasteInvalid, 77u, 2u) + deskflow::test::infoMessage());
+  QCOMPARE(refusals.got.size(), static_cast<size_t>(1));
+  QCOMPARE(refusals.got[0], (PasteInvalidMsg{77, PasteRefusal::Used}));
+  // the ordinary message behind the refusal still parses: the connection lives
+  QCOMPARE(h.shapes, 1);
+}
+
+void ClipboardPasteServerTests::refusal_ofTheSource_everyReason_isHandedOverAsItsReason()
+{
+  const struct
+  {
+    uint32_t digit;
+    PasteRefusal reason;
+  } cases[] = {
+      {1, PasteRefusal::Expired},
+      {2, PasteRefusal::Used},
+      {3, PasteRefusal::Changed},
+      {4, PasteRefusal::SourceOff},
+      {5, PasteRefusal::Busy},
+      {6, PasteRefusal::TooLarge},
+      {7, PasteRefusal::Unreadable}
+  };
+  for (const auto &c : cases) {
+    FakeEventQueue events;
+    Harness h(events, kServer, 12);
+    Refusals refusals;
+    static_cast<ClientProxy1_12 *>(h.proxy)->setPasteMessages(&refusals);
+
+    setEnabled(true);
+    h.feed(wire(kMsgFPasteInvalid, 91u, c.digit) + deskflow::test::infoMessage());
+    QCOMPARE(refusals.got.size(), static_cast<size_t>(1));
+    QCOMPARE(refusals.got[0], (PasteInvalidMsg{91, c.reason}));
+    QCOMPARE(h.shapes, 1);
+  }
+}
+
+void ClipboardPasteServerTests::refusal_ofTheSource_withBadValues_isDroppedAndTheNextMessageParses()
+{
+  FakeEventQueue events;
+  Harness h(events, kServer, 12);
+  Refusals refusals;
+  static_cast<ClientProxy1_12 *>(h.proxy)->setPasteMessages(&refusals);
+
+  setEnabled(true);
+  // a zero transfer id, then a reason outside the enumeration: each is read
+  // to its end, and the ordinary message behind each one still parses
+  h.feed(wire(kMsgFPasteInvalid, 0u, 2u) + deskflow::test::infoMessage());
+  h.feed(wire(kMsgFPasteInvalid, 7u, 8u) + deskflow::test::infoMessage());
+  QVERIFY(refusals.got.empty());
+  QCOMPARE(h.shapes, 2);
+}
+
+void ClipboardPasteServerTests::refusal_ofTheSource_withoutAReceiver_isConsumed()
+{
+  FakeEventQueue events;
+  Harness h(events, kServer, 12);
+
+  setEnabled(true);
+  h.feed(wire(kMsgFPasteInvalid, 77u, 2u) + deskflow::test::infoMessage());
+  QCOMPARE(h.shapes, 1);
+}
+
+void ClipboardPasteServerTests::refusal_ofTheSource_whileOff_isConsumedAndNotHandedOver()
+{
+  FakeEventQueue events;
+  Harness h(events, kServer, 12);
+  Refusals refusals;
+  static_cast<ClientProxy1_12 *>(h.proxy)->setPasteMessages(&refusals);
+
+  setEnabled(false);
+  h.feed(wire(kMsgFPasteInvalid, 77u, 2u) + deskflow::test::infoMessage());
+  QVERIFY(refusals.got.empty());
   QCOMPARE(h.shapes, 1);
 }
 

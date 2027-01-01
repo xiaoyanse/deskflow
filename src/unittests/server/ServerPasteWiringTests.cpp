@@ -175,6 +175,7 @@ private Q_SLOTS:
   void pasteKey_connectionBelow12_asksNothing();
   void pasteKey_switchedOffWhileWaiting_isGivenUp();
   void refusal_ofTheSource_endsThePaste();
+  void refusal_fromThePeerRouter_endsThePaste_andIgnoresAnotherId();
 
   // what the peers ask of the files copied here
   void request_ofTheCopy_sendsTheFileUnderTheAskedNumber();
@@ -348,6 +349,29 @@ void ServerPasteWiringTests::refusal_ofTheSource_endsThePaste()
   // the source says the reference is past its lifetime
   w.world.manager->onPasteInvalid(&w.secondaryKey, paste::PasteInvalidMsg{w.secondary->pasteRequests[0].transferId, paste::PasteRefusal::Expired});
 
+  QVERIFY(!w.world.manager->isPasteWaiting());
+  QVERIFY(!lastError(w.world).isEmpty());
+}
+
+void ServerPasteWiringTests::refusal_fromThePeerRouter_endsThePaste_andIgnoresAnotherId()
+{
+  PasteWorld w;
+  QVERIFY(w.ok);
+  QVERIFY(w.copy("notes.txt"));
+  // the secondary owns the clipboard the user pastes from
+  w.owner = "secondary";
+  w.pressPaste();
+  QVERIFY(w.world.manager->isPasteWaiting());
+  const uint32_t asked = w.secondary->pasteRequests[0].transferId;
+
+  // the refusal arrives the way the proxy hands it over: through the router
+  // of the peer. A refusal of another transfer is not the answer to this one
+  auto *router = w.world.manager->peerPasteMessages(&w.secondaryKey);
+  QVERIFY(router != nullptr);
+  router->pasteInvalid(paste::PasteInvalidMsg{asked + 1, paste::PasteRefusal::Expired});
+  QVERIFY(w.world.manager->isPasteWaiting());
+
+  router->pasteInvalid(paste::PasteInvalidMsg{asked, paste::PasteRefusal::Used});
   QVERIFY(!w.world.manager->isPasteWaiting());
   QVERIFY(!lastError(w.world).isEmpty());
 }
