@@ -50,6 +50,12 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   filetransfer/SendThrottle.h
   filetransfer/FileReceiver.cpp
   filetransfer/FileReceiver.h
+  clipboardpaste/PasteFeature.cpp
+  clipboardpaste/PasteFeature.h
+  clipboardpaste/PasteFileRef.cpp
+  clipboardpaste/PasteFileRef.h
+  clipboardpaste/PasteProtocol.cpp
+  clipboardpaste/PasteProtocol.h
   filetransfer/FileTransferWorker.cpp
   filetransfer/FileTransferWorker.h
   filetransfer/FileAskGate.cpp

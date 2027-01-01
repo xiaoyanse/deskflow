@@ -184,6 +184,12 @@ public:
   }
   size_t getMaximumClipboardReceiveSizeBytes() const;
 
+  //! The minor version negotiated with the server of the current connection
+  int16_t negotiatedMinorVersion() const
+  {
+    return m_negotiatedMinor;
+  }
+
   //@}
 
   // IComputer overrides
@@ -262,6 +268,7 @@ private:
   friend class ServerProxy1_10Tests;
   friend class ServerProxy1_11Tests;
   friend class ServerProxySplitArrivalTests;
+  friend class ClipboardPasteGateTests;
 
   // local input and edge hits sent upstream (protocol 1.9 and later)
   UpstreamInput m_upstreamInput;
@@ -273,6 +280,7 @@ private:
   deskflow::IStream *m_stream = nullptr;
   EventQueueTimer *m_timer = nullptr;
   ServerProxy *m_server = nullptr;
+  int16_t m_negotiatedMinor = -1;
   ProxyBinding m_proxyBinding;
   bool m_ready = false;
   bool m_active = false;

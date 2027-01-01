@@ -241,6 +241,15 @@ create_test(
 )
 
 create_test(
+  NAME ClipboardPasteServerTests
+  DEPENDS server
+  LIBS app arch base io mt net platform ${extra_libs}
+  SOURCE ClipboardPasteServerTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+target_sources(ClipboardPasteServerTests PRIVATE RealServerFixture.cpp FakeStreams.cpp FakePlatformComputer.cpp)
+
+create_test(
   NAME ServerPauseTests
   DEPENDS server
   LIBS app arch base io mt net platform ${extra_libs}
