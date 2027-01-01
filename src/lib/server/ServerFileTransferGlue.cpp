@@ -15,7 +15,10 @@
 #include "deskflow/filetransfer/FileMessageSink.h"
 #include "deskflow/ipc/CoreIpcServer.h"
 #include "server/BaseClientProxy.h"
+#include "deskflow/clipboardpaste/PasteFeature.h"
+
 #include "server/ClientProxy1_0.h"
+#include "server/ClientProxy1_12.h"
 #include "server/ClientProxy1_10.h"
 #include "server/Server.h"
 
@@ -34,6 +37,8 @@
 namespace deskflow::server {
 
 namespace {
+
+namespace paste = ::deskflow::clipboardpaste;
 
 //! How often the timeouts of the endpoints are checked.
 constexpr double kTickSeconds = 1.0;
@@ -60,6 +65,10 @@ public:
 
   void detach() override
   {
+    // the receivers stand before the gates close
+    if (auto *latest = dynamic_cast<ClientProxy1_12 *>(&m_proxy)) {
+      latest->setPasteMessages(nullptr);
+    }
     m_proxy.setFileMessages(nullptr);
     m_proxy.setFileTransferEnabled(false);
   }
@@ -67,6 +76,28 @@ public:
   proto::FileMessageSink &out() override
   {
     return m_sink;
+  }
+
+  // the messages of a paste go out only over a 1.12 connection with the
+  // feature on, which the proxy checks itself
+  bool pasteRequest(const paste::PasteRequestMsg &msg) override
+  {
+    auto *latest = dynamic_cast<ClientProxy1_12 *>(&m_proxy);
+    if (latest == nullptr || !paste::wireCarriesPaste(latest->peerMinorVersion())) {
+      return false;
+    }
+    paste::encode(*latest->getStream(), msg);
+    return true;
+  }
+
+  bool pasteInvalid(const paste::PasteInvalidMsg &msg) override
+  {
+    auto *latest = dynamic_cast<ClientProxy1_12 *>(&m_proxy);
+    if (latest == nullptr || !paste::wireCarriesPaste(latest->peerMinorVersion())) {
+      return false;
+    }
+    latest->sendPasteInvalid(msg);
+    return true;
   }
 
 private:
@@ -139,6 +170,16 @@ ServerFileTransferGlue::ServerFileTransferGlue(
       };
     }
   }
+  if (!environment.clipboardReference) {
+    environment.clipboardReference = [slot](ClipboardID id) {
+      return *slot != nullptr ? (*slot)->clipboardFileReference(id) : std::string();
+    };
+  }
+  if (!environment.clipboardOwner) {
+    environment.clipboardOwner = [slot](ClipboardID id) {
+      return *slot != nullptr ? (*slot)->clipboardOwnerName(id) : std::string();
+    };
+  }
   // the engine of the product reports back as commands for this object
   fillProductEnvironment(environment, m_events, this);
   m_manager = std::make_unique<ServerFileTransferManager>(primaryName, std::move(environment));
@@ -173,11 +214,24 @@ void ServerFileTransferGlue::attach(Server &server)
   m_server = &server;
   *m_serverSlot = &server;
   m_server->setPeerObserver(this);
+  bindPaste(server);
+}
+
+void ServerFileTransferGlue::bindPaste(Server &server)
+{
+  m_manager->setPasteSource(&server.pasteSource());
+  // the keys are told to the manager on this thread, where it is used
+  server.setPasteKeyObserver([this](KeyID keyId, KeyModifierMask mask, bool down) {
+    m_manager->noteLocalKey(keyId, mask, down);
+  });
 }
 
 void ServerFileTransferGlue::detach()
 {
   if (m_server != nullptr) {
+    // the manager takes nothing of the server from here on
+    m_manager->setPasteSource(nullptr);
+    m_server->setPasteKeyObserver(nullptr);
     m_server->setPeerObserver(nullptr);
     m_server = nullptr;
   }
@@ -276,15 +330,35 @@ void ServerFileTransferGlue::peerAdopted(BaseClientProxy *client, const std::str
   const auto *base = dynamic_cast<ClientProxy1_0 *>(client);
   const int minor = base != nullptr ? base->peerMinorVersion() : ClientProxy1_0::kPeerVersionUnknown;
   m_manager->addPeer(client, QString::fromStdString(canonicalName), minor, std::move(port));
+  // a proxy of 1.12 hands its paste requests to the peer it named
+  if (auto *latest = dynamic_cast<ClientProxy1_12 *>(client)) {
+    latest->setPasteMessages(m_manager->peerPasteMessages(client));
+  }
 }
 
 void ServerFileTransferGlue::peerRemoved(BaseClientProxy *client)
 {
+  // a copy that was made is not trusted after a peer went away: nothing that
+  // holds its reference may pull the file any more
+  if (m_server != nullptr) {
+    m_server->invalidatePasteSource();
+  }
   m_manager->removePeer(client);
 }
 
 void ServerFileTransferGlue::applySettings(const proto::FileSettings &settings)
 {
+  // the switch is read by the proxies at each send, so it is set first
+  // the paste is part of the file transfer: both switches have to be on
+  const bool wasOn = paste::isEnabled() && m_manager->isEnabled();
+  paste::setEnabled(settings.pasteEnabled);
+  if (wasOn && !(settings.pasteEnabled && settings.enabled)) {
+    // S4 and G6: the paste that runs ends, and no reference is left to paste
+    m_manager->pasteFeatureOff();
+    if (m_server != nullptr) {
+      m_server->clearFileReferences();
+    }
+  }
   m_manager->applySettings(settings);
 }
 

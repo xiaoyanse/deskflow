@@ -10,6 +10,11 @@
 #include "deskflow/filetransfer/FileAskGate.h"
 #include "deskflow/filetransfer/FileReceiveEndpoint.h"
 #include "deskflow/filetransfer/FileSendEndpoint.h"
+#include "deskflow/KeyTypes.h"
+#include "deskflow/clipboardpaste/PasteFileRef.h"
+#include "deskflow/clipboardpaste/PasteProtocol.h"
+#include "deskflow/clipboardpaste/PasteReceiver.h"
+#include "deskflow/clipboardpaste/PasteRefTable.h"
 #include "deskflow/filetransfer/FileSettings.h"
 #include "server/ClientProxy1_10.h"
 #include "server/ServerFileRelay.h"
@@ -26,11 +31,16 @@
 #include <utility>
 #include <vector>
 
+namespace deskflow::clipboardpaste {
+class PasteSource;
+}
+
 //! Where the file transfer of the primary computer meets the outside world.
 namespace deskflow::server {
 
 namespace proto = ::deskflow::filetransfer;
 namespace payload = ::deskflow::ipc;
+namespace paste = ::deskflow::clipboardpaste;
 
 /**
  * @brief FilePeerPort is the connection of one peer, as the owner of the proxy
@@ -56,6 +66,20 @@ public:
   virtual void detach() = 0;
   /// out is where the messages of this end go; it lives as long as the port.
   virtual proto::FileMessageSink &out() = 0;
+
+  /// @name the messages of a paste, which only a 1.12 connection carries
+  /// Each answers whether the message went out; a port of another connection,
+  /// or one that carries nothing of a paste, writes nothing.
+  //@{
+  virtual bool pasteRequest(const paste::PasteRequestMsg &)
+  {
+    return false;
+  }
+  virtual bool pasteInvalid(const paste::PasteInvalidMsg &)
+  {
+    return false;
+  }
+  //@}
 };
 
 /**
@@ -117,6 +141,17 @@ struct ServerFileEnvironment
   std::function<void(double seconds)> setSwitchPaused;
   /// gui receives what the GUI of this computer is told.
   GuiReports gui;
+  /// @name what a paste of the local user reads of the cached clipboards
+  /// Neither is set in a default-constructed environment, which leaves every
+  /// paste to the applications. Same thread as the manager.
+  //@{
+  /// clipboardReference gives the bytes of the file reference of the cached
+  /// clipboard \p id; empty when it holds none.
+  std::function<std::string(ClipboardID id)> clipboardReference;
+  /// clipboardOwner gives the name of the computer that owns the cached
+  /// clipboard \p id: the primary itself, or the connection of a secondary.
+  std::function<std::string(ClipboardID id)> clipboardOwner;
+  //@}
 };
 
 class ServerFilePeer;
@@ -186,6 +221,10 @@ public:
   /// peerMessages is the receiver of the parsed file messages of a bound
   /// peer, or null. The pointer is valid until removePeer.
   ClientProxyFileMessages *peerMessages(const void *key) const;
+  /// peerPasteMessages is where the paste requests of the bound peer \p key
+  /// go, or null for a peer that has no endpoints. The pointer is valid until
+  /// removePeer.
+  paste::ClientProxyPasteMessages *peerPasteMessages(const void *key) const;
   /// peerNames lists the known peers in the order they connected.
   QStringList peerNames() const;
   //@}
@@ -233,9 +272,39 @@ public:
   void applyPeerPause(const void *key, uint16_t leaseSeconds);
   //@}
 
-  /// tick advances time: it lets the endpoints check their timeouts and
-  /// counts down the switch pause. The owner calls it about once a second.
+  /// tick advances time: it lets the endpoints check their timeouts, moves
+  /// the clock of a paste that waits, and counts down the switch pause. The
+  /// owner calls it about once a second.
   void tick();
+
+  /// @name the paste-to-send-files feature of the primary
+  /// Nothing of it is on before setPasteSource(); the switch of the feature is
+  /// read each time, so nothing is cached about it.
+  //@{
+  /// setPasteSource makes \p source answer the paste requests of the peers.
+  /// It is not owned and must live until the manager goes or another is set.
+  void setPasteSource(paste::PasteSource *source);
+
+  /// onPasteRequest answers a request the peer \p key made: the file is sent
+  /// under the number the request gave, or the request is refused on the wire.
+  /// Nothing happens unless both switches are on and the peer speaks 1.12.
+  void onPasteRequest(const void *key, const paste::PasteRequestMsg &msg);
+
+  /// onPasteInvalid hands over the refusal the peer \p key sent to a paste of
+  /// this computer.
+  void onPasteInvalid(const void *key, const paste::PasteInvalidMsg &msg);
+
+  /// noteLocalKey tells of a key of the local user, going down or up. A paste
+  /// key that goes down may start a paste; the key itself is never taken.
+  void noteLocalKey(KeyID keyId, KeyModifierMask mask, bool down);
+
+  /// pasteFeatureOff ends a paste that waits or runs, for the switch going off
+  void pasteFeatureOff();
+
+  /// Whether a paste of this computer waits for the source or for the file
+  bool isPasteWaiting() const;
+  //@}
+
 
   /// isSwitchPaused tells whether the manager holds a switch pause, and for
   /// how many more seconds at most.
@@ -283,6 +352,32 @@ private:
   /// of the peer takes it, and ends it for the GUI with \p reason. A peer
   /// that is gone is told nothing.
   void endAsk(const proto::AskRequest &request, uint8_t answer, const QString &reason);
+  //@}
+
+  /// @name the paste of the local user
+  //@{
+  /// pasteCarried tells whether the peer \p key may speak of a paste: known,
+  /// on 1.12, with the feature on here and its file transfer on
+  bool pasteCarried(const void *key) const;
+  /// isPasteOffer tells whether the offer \p msg of the peer \p key is the
+  /// very file a paste of this computer asked for, to be taken without asking
+  bool isPasteOffer(const void *key, const proto::FileOfferMsg &msg);
+  /// refusePaste answers the request \p msg of the peer \p key with \p reason
+  void refusePaste(const void *key, const paste::PasteRequestMsg &msg, paste::PasteRefusal reason);
+  /// reportPasteResult tells the GUI of this computer how a pasted file ended,
+  /// unless the transfer itself already tells it
+  void reportPasteResult(const paste::PasteResult &result);
+  /// advancePasteClock tells the waiter of a paste the time in milliseconds,
+  /// when the clock did not go back
+  void advancePasteClock();
+  /// pasteConnection is the connection a paste of this computer goes to: the
+  /// secondary that owns the clipboard, when it carries the messages
+  std::string pasteConnection() const;
+  /// sendPasteRequest writes one paste request to the connection \p connection
+  void sendPasteRequest(const std::string &connection, const paste::PasteRequestMsg &request);
+  /// nextPasteId makes up the number of the next paste request: above the
+  /// numbers the offers of a peer use, and never one of this computer's offers
+  uint32_t nextPasteId();
   //@}
 
   /// @name transfers relayed through this computer
@@ -356,6 +451,16 @@ private:
   std::map<std::pair<const void *, bool>, QString> m_paths;
   /// m_relay holds the transfers that go through this computer.
   std::unique_ptr<ServerFileRelay> m_relay;
+  /// The paste of the local user: the waiter that asks the source, the
+  /// controller that starts it on a paste key, and the source of the peers.
+  std::unique_ptr<paste::PasteWaiter> m_pasteWaiter;
+  std::unique_ptr<paste::PasteReceiver> m_pasteReceiver;
+  paste::PasteSource *m_pasteSource = nullptr;
+  /// the connection the last paste request went to, for the report of its end
+  std::string m_pasteConnection;
+  uint32_t m_pasteIdState = 0x6d2b79f5u;
+  /// the last time the waiter was told, in milliseconds; it never goes back
+  uint64_t m_pasteNowMs = 0;
   /// m_departedName is the name of the one peer whose transfers removePeer is
   /// ending: the reports the abort raises come after the peer left the map,
   /// and the GUI still needs to know which computer vanished. It is empty

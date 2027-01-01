@@ -352,9 +352,10 @@ void ClipboardPasteSourceTests::onCopy_twice_makesTheFirstCopyExpiredAtOnce()
   const auto oldOne = m_f->source.resolveAndOpen(Fixture::tokenOf(first), 0, kPeer);
   const auto newOne = m_f->source.resolveAndOpen(Fixture::tokenOf(second), 0, kPeer);
 
-  // Assert
+  // Assert: the old copy is over whether or not a file can be opened here
   QCOMPARE(oldOne.status, PasteRequestStatus::Expired);
   QVERIFY(!oldOne.opened.isOpen());
+  REQUIRE_OPENER
   QCOMPARE(newOne.status, PasteRequestStatus::Available);
 }
 

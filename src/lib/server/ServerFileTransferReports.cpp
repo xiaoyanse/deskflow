@@ -14,6 +14,7 @@
 
 #include "base/Log.h"
 #include "server/ServerFilePeer.h"
+#include "deskflow/clipboardpaste/PasteFeature.h"
 #include "server/ServerFileWords.h"
 
 #include <QString>
@@ -24,6 +25,8 @@
 #include <utility>
 
 namespace deskflow::server {
+
+namespace paste = ::deskflow::clipboardpaste;
 
 namespace {
 
@@ -62,6 +65,10 @@ void ServerFileTransferManager::reportProgress(
 
 void ServerFileTransferManager::reportFinished(const void *key, bool sending, uint32_t wireId, const QString &finalName)
 {
+  // the end of a transfer a paste of this computer waits for
+  if (!sending && m_pasteReceiver != nullptr) {
+    m_pasteReceiver->transferEnded(wireId, paste::TransferEnd::Success);
+  }
   if (m_closing) {
     return;
   }
@@ -85,6 +92,10 @@ void ServerFileTransferManager::reportFinished(const void *key, bool sending, ui
 
 void ServerFileTransferManager::reportCancelled(const void *key, bool sending, uint32_t wireId)
 {
+  // the end of a transfer a paste of this computer waits for
+  if (!sending && m_pasteReceiver != nullptr) {
+    m_pasteReceiver->transferEnded(wireId, paste::TransferEnd::Cancelled);
+  }
   if (m_closing) {
     return;
   }
@@ -106,6 +117,10 @@ void ServerFileTransferManager::reportFailed(
     const void *key, bool sending, uint32_t wireId, proto::FileFailure failure, uint32_t detail
 )
 {
+  // the end of a transfer a paste of this computer waits for
+  if (!sending && m_pasteReceiver != nullptr) {
+    m_pasteReceiver->transferEnded(wireId, paste::TransferEnd::Failed);
+  }
   if (m_closing) {
     return;
   }
@@ -230,6 +245,57 @@ quint32 ServerFileTransferManager::track(
     m_paths.erase(slot);
   }
   return id;
+}
+
+
+void ServerFileTransferManager::reportPasteResult(const paste::PasteResult &result)
+{
+  if (m_closing || !m_env.gui.transfer) {
+    return;
+  }
+  // the transfer itself, and a paste given up before one ran, are not a
+  // failed transfer of the GUI
+  QString reason;
+  using paste::PasteResultCode;
+  switch (result.code) {
+  case PasteResultCode::NoAnswer:
+    reason = QStringLiteral("paste-no-answer");
+    break;
+  case PasteResultCode::Expired:
+    reason = QStringLiteral("paste-expired");
+    break;
+  case PasteResultCode::Used:
+    reason = QStringLiteral("paste-used");
+    break;
+  case PasteResultCode::Changed:
+    reason = QStringLiteral("paste-changed");
+    break;
+  case PasteResultCode::SourceOff:
+    reason = QStringLiteral("paste-source-off");
+    break;
+  case PasteResultCode::PolicyRejected:
+    reason = payload::TransferReasons::PeerRejected;
+    break;
+  case PasteResultCode::Busy:
+    reason = payload::TransferReasons::Busy;
+    break;
+  case PasteResultCode::TooLarge:
+    reason = payload::TransferReasons::TooLarge;
+    break;
+  case PasteResultCode::Unreadable:
+    reason = QStringLiteral("paste-unreadable");
+    break;
+  case PasteResultCode::Completed:
+  case PasteResultCode::TransferFailed:
+  case PasteResultCode::TransferCancelled:
+  case PasteResultCode::Aborted:
+    return;
+  }
+  // a paste that did not start is whole in one report, with no file landed
+  tell(
+      m_nextId++, fileWords::failed(), 0, 0, reason, QString(), QString::fromStdString(m_pasteConnection),
+      QString(), roleOf(false)
+  );
 }
 
 } // namespace deskflow::server

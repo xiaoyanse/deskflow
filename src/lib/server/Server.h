@@ -15,6 +15,7 @@
 #include "deskflow/Clipboard.h"
 #include "deskflow/ClipboardTypes.h"
 #include "deskflow/KeyTypes.h"
+#include "deskflow/KeyTypes.h"
 #include "deskflow/MouseTypes.h"
 #include "server/Config.h"
 #include "server/EdgeSwitchArbiter.h"
@@ -36,6 +37,12 @@ class IEventQueue;
 class Thread;
 class ClientListener;
 class ServerPeerObserver;
+struct ServerPasteState;
+namespace deskflow::clipboardpaste {
+class CopiedFileList;
+class PasteRefTable;
+class PasteSource;
+}
 
 //! Deskflow server
 /*!
@@ -226,6 +233,38 @@ public:
 
   //@}
 
+  //! @name the file reference of a paste
+  //@{
+  /// setCopiedFileList makes \p list the reader of the files the system
+  /// clipboard names as copied; the reader of the platform until then. The
+  /// list is owned from then on.
+  void setCopiedFileList(std::unique_ptr<deskflow::clipboardpaste::CopiedFileList> list);
+
+  /// The table of the copies this computer made; the source of a paste answers
+  /// from it
+  deskflow::clipboardpaste::PasteRefTable &pasteRefTable();
+  /// Forgets the copy this computer made; call when a peer goes away
+  void invalidatePasteSource();
+
+  /// G6: removes the file reference from every cached clipboard and forgets
+  /// the pending marks of the references
+  void clearFileReferences();
+
+  /// The bytes of the file reference cached for clipboard \p id; empty if none
+  std::string clipboardFileReference(ClipboardID id) const;
+  /// Whether the primary is the owner of the cached clipboard \p id
+  bool isClipboardOwnedByPrimary(ClipboardID id) const;
+  /// The name of the owner of the cached clipboard \p id; empty before a grab
+  const std::string &clipboardOwnerName(ClipboardID id) const;
+
+  /// The source of a paste request; it answers from pasteRefTable()
+  deskflow::clipboardpaste::PasteSource &pasteSource();
+
+  /// setPasteKeyObserver sets who is told of each key of the local user, down
+  /// and up, before the key goes on; not owned, may be null
+  void setPasteKeyObserver(std::function<void(KeyID, KeyModifierMask, bool)> observer);
+  //@}
+
   //! @name upstream input
   //@{
 
@@ -393,6 +432,13 @@ private:
 
   // event processing
   void onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, uint32_t seqNum);
+  /// The cached clipboard \p id as the active secondary may have it: without
+  /// the file reference of another secondary, which \p spare then holds
+  const IClipboard *clipboardForSecondary(ClipboardID id, Clipboard &spare) const;
+  /// Registers what the system clipboard names as copied and puts the
+  /// reference on the clipboard the primary just read; nothing while the
+  /// feature is off
+  void noteOwnCopy(ClipboardID id, Clipboard &clipboard);
   void onScreensaver(bool activated);
   void onKeyDown(KeyID, KeyModifierMask, KeyButton, const std::string &, const char *computers);
   void onKeyUp(KeyID, KeyModifierMask, KeyButton, const char *computers);
@@ -623,6 +669,10 @@ private:
 
   // clipboard cache
   ClipboardInfo m_clipboards[kClipboardEnd];
+
+  // what a paste of a file needs: the reader of the system clipboard, the
+  // table of the copies, and which cached clipboard holds a reference
+  std::unique_ptr<ServerPasteState> m_paste;
 
   // used in hello message sent to the client
   NetworkProtocol m_protocol = NetworkProtocol::Barrier;

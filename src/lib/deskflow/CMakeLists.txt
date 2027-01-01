@@ -151,6 +151,7 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   ../server/ServerFileTransferRelay.cpp
   ../server/ServerFileTransferManager.cpp
   ../server/ServerFileTransferManager.h
+  ../server/ServerFilePaste.cpp
   ../server/ServerFileTransferAsk.cpp
   ../server/ServerFileTransferReports.cpp
   ../server/ServerFileWords.cpp

@@ -49,7 +49,30 @@ public:
     return sink;
   }
 
+  // the messages of a paste go out only when the test says the connection
+  // carries them; each one is kept
+  bool pasteRequest(const ::deskflow::clipboardpaste::PasteRequestMsg &msg) override
+  {
+    if (!carriesPaste) {
+      return false;
+    }
+    pasteRequests.push_back(msg);
+    return true;
+  }
+
+  bool pasteInvalid(const ::deskflow::clipboardpaste::PasteInvalidMsg &msg) override
+  {
+    if (!carriesPaste) {
+      return false;
+    }
+    pasteRefusals.push_back(msg);
+    return true;
+  }
+
   RecordingSink sink;
+  bool carriesPaste = false;
+  std::vector<::deskflow::clipboardpaste::PasteRequestMsg> pasteRequests;
+  std::vector<::deskflow::clipboardpaste::PasteInvalidMsg> pasteRefusals;
   ClientProxyFileMessages *router = nullptr;
   bool attached = false;
 };
@@ -78,6 +101,16 @@ public:
   FileMessageSink &out() override
   {
     return m_port->out();
+  }
+
+  // the messages of a paste reach the port the test reads
+  bool pasteRequest(const ::deskflow::clipboardpaste::PasteRequestMsg &msg) override
+  {
+    return m_port->pasteRequest(msg);
+  }
+  bool pasteInvalid(const ::deskflow::clipboardpaste::PasteInvalidMsg &msg) override
+  {
+    return m_port->pasteInvalid(msg);
   }
 
 private:

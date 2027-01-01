@@ -50,6 +50,24 @@ ServerFileTransferManager::ServerFileTransferManager(QString primaryName, Server
 {
   m_lastTick = m_env.clock();
   m_relay = std::make_unique<ServerFileRelay>([this](const void *key) { return outlet(key); });
+
+  // the paste of the local user asks the secondary that owns the clipboard
+  m_pasteWaiter = std::make_unique<paste::PasteWaiter>(
+      [this] { return nextPasteId(); },
+      [this](const std::string &connection, const paste::PasteRequestMsg &request) {
+        sendPasteRequest(connection, request);
+      }
+  );
+  m_pasteReceiver = std::make_unique<paste::PasteReceiver>(
+      *m_pasteWaiter,
+      [this] { return m_env.clipboardReference ? m_env.clipboardReference(kClipboardClipboard) : std::string(); },
+      [this] { return pasteConnection(); },
+      [this] {
+        const auto *source = peerNamed(QString::fromStdString(pasteConnection()));
+        return source == nullptr || source->name().compare(m_primaryName, Qt::CaseInsensitive) == 0;
+      }
+  );
+  m_pasteReceiver->setResultReport([this](const paste::PasteResult &result) { reportPasteResult(result); });
 }
 
 ServerFileTransferManager::~ServerFileTransferManager()
@@ -120,6 +138,12 @@ ClientProxyFileMessages *ServerFileTransferManager::peerMessages(const void *key
 {
   const auto *found = peer(key);
   return found != nullptr && found->bound() ? &found->router() : nullptr;
+}
+
+paste::ClientProxyPasteMessages *ServerFileTransferManager::peerPasteMessages(const void *key) const
+{
+  auto *messages = peerMessages(key);
+  return messages != nullptr ? dynamic_cast<paste::ClientProxyPasteMessages *>(messages) : nullptr;
 }
 
 QStringList ServerFileTransferManager::peerNames() const
@@ -364,6 +388,8 @@ void ServerFileTransferManager::tick()
     }
   }
   expireAsks();
+  // the clock of a paste that waits
+  advancePasteClock();
   const auto now = m_env.clock();
   m_pauseLeft -= now - m_lastTick;
   m_lastTick = now;
@@ -392,6 +418,12 @@ void ServerFileTransferManager::onPeerOffer(const void *key, const proto::FileOf
   if (msg.transferId != 0 && !target.isEmpty() && target.compare(m_primaryName, Qt::CaseInsensitive) != 0) {
     // for another computer: this computer is only in between
     relayOffer(*found, msg);
+    return;
+  }
+  // the offer of the file a paste of this computer asked for is taken
+  // without a question; any other goes as the settings say (E1)
+  if (isPasteOffer(key, msg)) {
+    takeOffer(key, msg);
     return;
   }
   if (m_settings.enabled && m_settings.askBeforeReceive) {
