@@ -115,11 +115,14 @@ FileTransferIpcBridge::FileTransferIpcBridge(
   );
 
   // The settings the GUI pushed before the client existed: read on the thread
-  // that writes them, so the two do not race.
+  // that writes them, so the two do not race. Until the GUI pushes any, the
+  // startup seed of the settings file is applied instead: through the same command.
   QMetaObject::invokeMethod(
       &server,
       [queue = &events, alive = binding.alive(), target = &binding, &server] {
-        postCommand(*queue, alive, target, [settings = server.fileSettings()](FileTransferManager &manager) {
+        const filetransfer::FileSettings settings =
+            server.hasFileSettings() ? server.fileSettings() : filetransfer::startupSettings();
+        postCommand(*queue, alive, target, [settings](FileTransferManager &manager) {
           manager.applySettings(settings);
         });
       },

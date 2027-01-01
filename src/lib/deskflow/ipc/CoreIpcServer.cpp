@@ -95,6 +95,7 @@ void CoreIpcServer::processCommand(QLocalSocket *clientSocket, const QString &co
     }
     LOG_DEBUG("core ipc server got fileSettings (enabled: %d, maxSizeMb: %d)", next.enabled ? 1 : 0, next.maxSizeMb);
     m_fileSettings = next;
+    m_hasFileSettings = true;
     Q_EMIT fileSettingsReceived(m_fileSettings);
     return;
   }

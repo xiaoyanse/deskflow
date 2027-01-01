@@ -78,4 +78,19 @@ struct FileSettings
   bool isValid() const;
 };
 
+/**
+ * @brief applySettingsSeed reads the whole of the file transfer settings from
+ * the shared settings file and keeps them as the startup seed, which stands
+ * while the GUI pushes nothing. The paste switch is switched at once: the
+ * hello carries its version before any settings could be applied elsewhere.
+ * The core calls it as it starts, before its event queue runs.
+ *
+ * A field out of range reads as its default, so a damaged file switches
+ * nothing off and stops nothing from starting.
+ */
+void applySettingsSeed();
+
+//! startupSettings is what applySettingsSeed() read: all off until then.
+const FileSettings &startupSettings();
+
 } // namespace deskflow::filetransfer

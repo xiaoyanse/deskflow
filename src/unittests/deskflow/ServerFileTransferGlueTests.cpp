@@ -11,7 +11,11 @@
 #include "arch/Arch.h"
 #include "base/Log.h"
 #include "common/IpcPayload.h"
+#include "common/Settings.h"
 #include "common/VersionInfo.h"
+#include "deskflow/clipboardpaste/PasteFeature.h"
+#include "deskflow/clipboardpaste/PasteProtocol.h"
+#include "deskflow/filetransfer/FileSettings.h"
 #include "deskflow/ipc/CoreIpcServer.h"
 #include "server/ServerFileTransferGlue.h"
 #include "server/ServerFilePeer.h"
@@ -33,6 +37,7 @@
 #include <thread>
 #include <utility>
 
+#include "../shared/FileDiskTestUtil.h"
 #include "../shared/IpcTestName.h"
 
 using namespace deskflow::filetransfer;
@@ -44,6 +49,7 @@ namespace {
 using deskflow::core::ipc::CoreIpcServer;
 using deskflow::unittest::uniqueIpcName;
 namespace payload = ::deskflow::ipc;
+namespace paste = ::deskflow::clipboardpaste;
 
 //! The GUI of a test: a raw socket that completes the hello exchange.
 class GuiSocket
@@ -83,6 +89,19 @@ private:
   QLocalSocket m_socket;
   bool m_connected = false;
 };
+
+//! restoreFileTransferSettings puts the settings file and the startup seed back: all off.
+void restoreFileTransferSettings()
+{
+  Settings::setValue(Settings::FileTransfer::Enabled, false);
+  Settings::setValue(Settings::FileTransfer::ReceiveDir, QString());
+  Settings::setValue(Settings::FileTransfer::AskBeforeReceive, false);
+  Settings::setValue(Settings::FileTransfer::MaxSizeMb, kMaxSizeMbDefault);
+  Settings::setValue(Settings::FileTransfer::SendRateKb, qint64(0));
+  Settings::setValue(Settings::FileTransfer::PasteEnabled, false);
+  deskflow::filetransfer::applySettingsSeed();
+}
+
 
 //! enabledSettings is what the GUI pushes when the feature is turned on.
 payload::FileSettings enabledSettings()
@@ -152,6 +171,7 @@ private Q_SLOTS:
   void targetsRequestFromTheGui_isAnsweredOnTheCoreThread();
   void cancelFromTheGui_endsTheTransferOnTheCoreThread();
   void replyFromTheGui_answersTheHeldOfferOnTheCoreThread();
+  void settingsNeverPushed_matchTheSettingsFile_andLaterPushesStillApply();
   void keepAlive_endsWhenTheGlueGoes_whileTheSettingsHandoverIsStillQueued();
 
 private:
@@ -185,6 +205,8 @@ private:
   const QString m_path = QString("c:/drop/long.bin");
   // One per test program: the queue needs the arch layer, and the log outlives
   // every thread the tests start. Declared before the slots.
+  // The settings of the run live in a scratch folder of their own.
+  TestTempDir m_scratch{QStringLiteral("ServerFileTransferGlueTests")};
   Arch m_arch;
   Log m_log;
 
@@ -198,6 +220,10 @@ private:
 void ServerFileTransferGlueTests::initTestCase()
 {
   m_arch.init();
+  // The client never reads the settings of the user who runs the test.
+  QVERIFY(m_scratch.isValid());
+  Settings::setSettingsFile(m_scratch.filePath(QStringLiteral("Deskflow.conf")));
+  Settings::setStateFile(m_scratch.filePath(QStringLiteral("Deskflow.state")));
 }
 
 void ServerFileTransferGlueTests::init()
@@ -230,7 +256,10 @@ void ServerFileTransferGlueTests::cleanup()
   // the glue goes where it was made, before the loop of the queue ends;
   // nothing was built when init() stopped at a failed listen
   if (m_core) {
-    m_core->runOnCore([this] { m_glue.reset(); });
+    m_core->runOnCore([this] {
+      m_glue.reset();
+      paste::setEnabled(false);
+    });
     m_core->stop();
   }
   m_glue.reset();
@@ -413,6 +442,57 @@ void ServerFileTransferGlueTests::replyFromTheGui_answersTheHeldOfferOnTheCoreTh
   QTRY_VERIFY_WITH_TIMEOUT(wireHas("FTAR"), kTimeoutMs);
   QCOMPARE(onCore<std::string>([this] { return m_world.gui.back(); }), std::string("resolved 1 accepted"));
   QVERIFY(!wireHas("FTCL"));
+}
+
+void ServerFileTransferGlueTests::settingsNeverPushed_matchTheSettingsFile_andLaterPushesStillApply()
+{
+  // Only the settings file says anything; nothing is applied through the API.
+  const QString receiveDir = m_scratch.filePath(QStringLiteral("recv"));
+  QVERIFY(QDir().mkpath(receiveDir));
+  Settings::setValue(Settings::FileTransfer::Enabled, true);
+  Settings::setValue(Settings::FileTransfer::ReceiveDir, receiveDir);
+  Settings::setValue(Settings::FileTransfer::AskBeforeReceive, true);
+  Settings::setValue(Settings::FileTransfer::MaxSizeMb, 7);
+  Settings::setValue(Settings::FileTransfer::SendRateKb, 64);
+  Settings::setValue(Settings::FileTransfer::PasteEnabled, true);
+  deskflow::filetransfer::applySettingsSeed();
+  QCOMPARE(paste::advertisedMinor(), paste::kMinorVersion);
+  m_core->runOnCore([this] { m_glue->connectCommands(*m_ipc); });
+
+  // Round after round: the thread of the IPC server hands over what it has, and
+  // the queue dispatches it. No GUI pushed settings, so the seed is applied.
+  for (int round = 0; round < 5; round++) {
+    QTest::qWait(50);
+    m_core->runOnCore([] {});
+  }
+  const bool transferOn = isEnabled();
+  const bool pasteOn = paste::isEnabled();
+  const auto minor = paste::advertisedMinor();
+  // the rest of what the manager holds is read where it lives
+  const QString dir = onCore<QString>([this] { return m_glue->manager().settings().receiveDir; });
+  const int maxSizeMb = onCore<int>([this] { return m_glue->manager().settings().maxSizeMb; });
+  const qint64 sendRateKb = onCore<qint64>([this] { return m_glue->manager().settings().sendRateKb; });
+  // The settings file and the seed are put back whatever holds.
+  restoreFileTransferSettings();
+  QVERIFY(transferOn);
+  QVERIFY(pasteOn);
+  QCOMPARE(minor, paste::kMinorVersion);
+  QCOMPARE(dir, receiveDir);
+  QCOMPARE(maxSizeMb, 7);
+  QCOMPARE(sendRateKb, qint64(64));
+
+  // What the GUI pushes later wins, in both directions.
+  GuiSocket gui(m_pipeName);
+  QVERIFY(gui.isConnected());
+  gui.handshake();
+  auto off = enabledSettings();
+  off.enabled = false;
+  gui.push(payload::Commands::FileSettings, payload::encodePayload(off));
+  QTRY_VERIFY_WITH_TIMEOUT(!isEnabled() && !paste::isEnabled(), kTimeoutMs);
+  auto on = enabledSettings();
+  on.pasteEnabled = true;
+  gui.push(payload::Commands::FileSettings, payload::encodePayload(on));
+  QTRY_VERIFY_WITH_TIMEOUT(isEnabled() && paste::isEnabled(), kTimeoutMs);
 }
 
 void ServerFileTransferGlueTests::keepAlive_endsWhenTheGlueGoes_whileTheSettingsHandoverIsStillQueued()

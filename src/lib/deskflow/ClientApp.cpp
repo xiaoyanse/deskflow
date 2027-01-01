@@ -13,6 +13,7 @@
 #include "base/Log.h"
 #include "client/Client.h"
 #include "client/FileTransferCoreBinding.h"
+#include "deskflow/filetransfer/FileSettings.h"
 #include "common/ExitCodes.h"
 #include "common/PlatformInfo.h"
 #include "common/Settings.h"
@@ -48,8 +49,8 @@
 
 ClientApp::ClientApp(IEventQueue *events, const QString &processName) : App(events, processName)
 {
-  // seed the paste switch from the settings, the hello version depends on it
-  deskflow::clipboardpaste::applySettingsSeed();
+  // seed the file transfer settings, the hello version depends on the paste switch
+  deskflow::filetransfer::applySettingsSeed();
 }
 
 ClientApp::~ClientApp()

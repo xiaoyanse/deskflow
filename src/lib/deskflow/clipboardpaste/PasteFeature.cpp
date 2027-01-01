@@ -6,7 +6,6 @@
 
 #include "deskflow/clipboardpaste/PasteFeature.h"
 
-#include "common/Settings.h"
 #include "deskflow/ProtocolTypes.h"
 #include "deskflow/clipboardpaste/PasteProtocol.h"
 
@@ -35,11 +34,6 @@ void setEnabled(bool enabled)
 bool isEnabled()
 {
   return g_enabled;
-}
-
-void applySettingsSeed()
-{
-  setEnabled(Settings::value(Settings::FileTransfer::PasteEnabled).toBool());
 }
 
 int16_t advertisedMinor()
