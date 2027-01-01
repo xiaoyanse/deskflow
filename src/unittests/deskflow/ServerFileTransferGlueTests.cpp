@@ -202,6 +202,12 @@ void ServerFileTransferGlueTests::initTestCase()
 
 void ServerFileTransferGlueTests::init()
 {
+  // the listener is asked first: a failed listen must leave nothing built behind,
+  // or the next test replaces the Core under a glue that still holds its queue
+  m_pipeName = uniqueIpcName(QStringLiteral("deskflow-server-file-transfer-glue-test"));
+  m_ipc = std::make_unique<CoreIpcServer>(nullptr, m_pipeName);
+  QVERIFY2(m_ipc->listen(), qPrintable(QStringLiteral("test ipc server could not listen on: %1").arg(m_pipeName)));
+
   // Core is the shared harness of the core thread: the real queue on its loop.
   m_core = std::make_unique<Core>();
   QVERIFY(m_core->id() != std::this_thread::get_id());
@@ -217,17 +223,16 @@ void ServerFileTransferGlueTests::init()
   m_core->runOnCore([this, &environment] {
     m_glue = std::make_unique<ServerFileTransferGlue>(m_core->events(), QString("s"), environment);
   });
-
-  m_pipeName = uniqueIpcName(QStringLiteral("deskflow-server-file-transfer-glue-test"));
-  m_ipc = std::make_unique<CoreIpcServer>(nullptr, m_pipeName);
-  QVERIFY2(m_ipc->listen(), qPrintable(QStringLiteral("test ipc server could not listen on: %1").arg(m_pipeName)));
 }
 
 void ServerFileTransferGlueTests::cleanup()
 {
-  // the glue goes where it was made, before the loop of the queue ends
-  m_core->runOnCore([this] { m_glue.reset(); });
-  m_core->stop();
+  // the glue goes where it was made, before the loop of the queue ends;
+  // nothing was built when init() stopped at a failed listen
+  if (m_core) {
+    m_core->runOnCore([this] { m_glue.reset(); });
+    m_core->stop();
+  }
   m_glue.reset();
   m_core.reset();
   m_ipc.reset();
