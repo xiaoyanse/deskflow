@@ -24,19 +24,30 @@
 #include <QFileDialog>
 #include <QMessageBox>
 
+#include <utility>
+
 using namespace deskflow::gui;
 
-SettingsDialog::SettingsDialog(QWidget *parent, const ServerConfig &serverConfig)
+SettingsDialog::SettingsDialog(
+    QWidget *parent, const ServerConfig &serverConfig, std::function<bool()> pasteFetchSupported
+)
     : QDialog(parent),
       ui{std::make_unique<Ui::SettingsDialog>()},
       m_serverConfig(serverConfig),
-      m_buttonBox{new SettingsDialogButtonBox(this)}
+      m_buttonBox{new SettingsDialogButtonBox(this)},
+      m_pasteFetchSupported(std::move(pasteFetchSupported))
 {
 
   ui->setupUi(this);
   layout()->addWidget(m_buttonBox);
   deskflow::gui::initSwitchNoticeSettings(*ui);
   ui->tabWidget->setCurrentIndex(0);
+  // a paste fetches files only where the core can read the clipboard's file list; elsewhere
+  // the option would do nothing, so it is hidden and takes no part in this dialog
+  if (!m_pasteFetchSupported()) {
+    ui->cbPasteFetchFiles->hide();
+    ui->lblPasteFetchHint->hide();
+  }
 
   // these are enabled by the control next to them
   ui->lineCommandEnter->setEnabled(false);
@@ -289,7 +300,9 @@ void SettingsDialog::accept()
       Settings::FileTransfer::SendRateKb,
       ui->cbSendRateUnlimited->isChecked() ? qint64(0) : static_cast<qint64>(ui->sbSendRateKb->value())
   );
-  Settings::setValue(Settings::FileTransfer::PasteEnabled, ui->cbPasteFetchFiles->isChecked());
+  if (m_pasteFetchSupported()) {
+    Settings::setValue(Settings::FileTransfer::PasteEnabled, ui->cbPasteFetchFiles->isChecked());
+  }
   deskflow::gui::saveSwitchNoticeSettings(*ui);
 
   Settings::ProcessMode mode;
@@ -529,7 +542,8 @@ bool SettingsDialog::isModified() const
        Settings::value(Settings::FileTransfer::WindowAutoHideSeconds).toInt()) ||
       ((ui->cbSendRateUnlimited->isChecked() ? qint64(0) : static_cast<qint64>(ui->sbSendRateKb->value())) !=
        Settings::value(Settings::FileTransfer::SendRateKb).toLongLong()) ||
-      (ui->cbPasteFetchFiles->isChecked() != Settings::value(Settings::FileTransfer::PasteEnabled).toBool()) ||
+      (m_pasteFetchSupported() &&
+       (ui->cbPasteFetchFiles->isChecked() != Settings::value(Settings::FileTransfer::PasteEnabled).toBool())) ||
       (I18N::nativeTo639Name(ui->comboLanguage->currentText()) != Settings::value(Settings::Core::Language).toString());
 
   if (!ignoreInterface)
@@ -580,7 +594,9 @@ bool SettingsDialog::isDefault() const
        Settings::defaultValue(Settings::FileTransfer::WindowAutoHideSeconds).toInt()) &&
       ((ui->cbSendRateUnlimited->isChecked() ? qint64(0) : static_cast<qint64>(ui->sbSendRateKb->value())) ==
        Settings::defaultValue(Settings::FileTransfer::SendRateKb).toLongLong()) &&
-      (ui->cbPasteFetchFiles->isChecked() == Settings::defaultValue(Settings::FileTransfer::PasteEnabled).toBool()) &&
+      (!m_pasteFetchSupported() ||
+       (ui->cbPasteFetchFiles->isChecked() == Settings::defaultValue(Settings::FileTransfer::PasteEnabled).toBool())
+      ) &&
       deskflow::gui::switchNoticeSettingsDefault(*ui) && (ui->comboLanguage->currentText() == "English")
   );
 }

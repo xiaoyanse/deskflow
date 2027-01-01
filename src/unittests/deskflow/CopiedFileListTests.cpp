@@ -5,6 +5,7 @@
  */
 
 #include "deskflow/clipboardpaste/CopiedFileList.h"
+#include "deskflow/clipboardpaste/PasteFetchSupport.h"
 
 #include <QTest>
 
@@ -138,6 +139,8 @@ private Q_SLOTS:
     const auto reader = makeCopiedFileList();
 
     QVERIFY(reader != nullptr);
+    // the setting is shown only where this reader answers supported
+    QCOMPARE(pasteFetchSupported(), reader->isSupported());
 #if WINAPI_XWINDOWS
     QVERIFY(reader->isSupported());
 #else

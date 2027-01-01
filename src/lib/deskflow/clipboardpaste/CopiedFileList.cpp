@@ -6,6 +6,7 @@
 
 #include "deskflow/clipboardpaste/CopiedFileList.h"
 
+#include "deskflow/clipboardpaste/PasteFetchSupport.h"
 #include "deskflow/clipboardpaste/PasteFileRef.h"
 
 #include <QByteArray>
@@ -162,7 +163,7 @@ std::vector<PasteSourceFile> parseGnomeCopiedFiles(const std::string &text)
 
 } // namespace deskflow::clipboardpaste
 
-#if !WINAPI_XWINDOWS
+#if !DESKFLOW_PASTE_FILE_LIST_READER
 
 namespace deskflow::clipboardpaste {
 namespace {

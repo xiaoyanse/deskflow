@@ -60,6 +60,7 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   clipboardpaste/PasteRefTable.h
   clipboardpaste/PasteFileOpen.cpp
   clipboardpaste/PasteFileOpen.h
+  clipboardpaste/PasteFetchSupport.h
   clipboardpaste/PasteSource.cpp
   clipboardpaste/PasteSource.h
   clipboardpaste/PasteWaiter.cpp

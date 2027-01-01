@@ -11,6 +11,10 @@
 
 #include "gui/config/ServerConfig.h"
 
+#include "deskflow/clipboardpaste/PasteFetchSupport.h"
+
+#include <functional>
+
 class SettingsDialogButtonBox;
 
 namespace Ui {
@@ -23,7 +27,15 @@ class SettingsDialog : public QDialog
 
 public:
   void extracted();
-  SettingsDialog(QWidget *parent, const ServerConfig &serverConfig);
+  /**
+   * @brief SettingsDialog
+   * @param pasteFetchSupported answers whether a paste can fetch files on this
+   * platform; where it cannot, the setting is not shown and takes no part.
+   */
+  SettingsDialog(
+      QWidget *parent, const ServerConfig &serverConfig,
+      std::function<bool()> pasteFetchSupported = deskflow::clipboardpaste::pasteFetchSupported
+  );
   ~SettingsDialog() override;
 
 Q_SIGNALS:
@@ -88,4 +100,5 @@ private:
   std::unique_ptr<Ui::SettingsDialog> ui;
   const ServerConfig &m_serverConfig;
   SettingsDialogButtonBox *m_buttonBox = nullptr;
+  const std::function<bool()> m_pasteFetchSupported;
 };
