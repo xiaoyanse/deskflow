@@ -60,6 +60,8 @@ add_library(${lib_name} STATIC ${PLATFORM_CODE}
   clipboardpaste/PasteRefTable.h
   clipboardpaste/PasteWaiter.cpp
   clipboardpaste/PasteWaiter.h
+  clipboardpaste/CopiedFileList.cpp
+  clipboardpaste/CopiedFileList.h
   filetransfer/FileTransferWorker.cpp
   filetransfer/FileTransferWorker.h
   filetransfer/FileAskGate.cpp

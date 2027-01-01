@@ -137,6 +137,7 @@ elseif(UNIX)
       XWindowsClipboardUCS2Converter.h
       XWindowsClipboardUTF8Converter.cpp
       XWindowsClipboardUTF8Converter.h
+      X11CopiedFiles.cpp
       XWindowsComputer.cpp
       XWindowsComputer.h
       XWindowsEventQueueBuffer.cpp
