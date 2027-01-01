@@ -88,6 +88,7 @@ void CoreIpcServer::processCommand(QLocalSocket *clientSocket, const QString &co
     next.receiveDir = settings->receiveDir;
     next.askBeforeReceive = settings->askBeforeReceive;
     next.maxSizeMb = static_cast<int>(settings->maxSizeMb);
+    next.pasteEnabled = settings->pasteEnabled;
     if (!filetransfer::isValidMaxSizeMb(settings->maxSizeMb) || !next.isValid()) {
       LOG_WARN("core ipc server got out-of-range fileSettings payload");
       return;

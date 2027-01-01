@@ -152,6 +152,8 @@ MainWindow::MainWindow()
   setupControls();
   updateText();
   connectSlots();
+  // the running core starts with the switch as it is saved now
+  m_appliedPasteEnabled = Settings::value(Settings::FileTransfer::PasteEnabled).toBool();
   createFileTransferController();
   connect(&m_coreProcess, &CoreProcess::coreIpcClientChanged, this, [this](deskflow::gui::ipc::CoreIpcClient *) {
     createFileTransferController();
@@ -389,10 +391,30 @@ void MainWindow::toggleLogVisible(bool visible)
   Settings::setValue(Settings::Gui::WindowGeometry, geometry());
 }
 
+bool MainWindow::pasteChangeNeedsRestart(bool appliedPasteEnabled, bool currentPasteEnabled)
+{
+  return appliedPasteEnabled != currentPasteEnabled;
+}
+
 void MainWindow::settingsChanged(const QString &key)
 {
   if (key == Settings::Log::Level) {
     m_coreProcess.applyLogLevel();
+    return;
+  }
+
+  if (key == Settings::FileTransfer::PasteEnabled) {
+    const auto pasteEnabled = Settings::value(Settings::FileTransfer::PasteEnabled).toBool();
+    if (pasteChangeNeedsRestart(m_appliedPasteEnabled, pasteEnabled)) {
+      m_appliedPasteEnabled = pasteEnabled;
+      // the core advertises the paste protocol at hello time, so a flipped
+      // switch needs a new handshake; the settings dialog then skips its own
+      // restart so the core restarts once, not twice
+      if (m_coreProcess.isStarted()) {
+        m_pasteRestartedCore = true;
+        m_coreProcess.restart();
+      }
+    }
     return;
   }
 
@@ -528,15 +550,18 @@ void MainWindow::openSettings()
   auto dialog = SettingsDialog(this, m_serverConfig);
 
   connect(&dialog, &SettingsDialog::requestRemoveAllSettings, this, &MainWindow::clearSettings, Qt::UniqueConnection);
+  // a restart the paste switch triggered during the save counts for this save
+  m_pasteRestartedCore = false;
   if (dialog.exec() == QDialog::Accepted) {
     Settings::save();
     disconnect(&dialog, &SettingsDialog::requestRemoveAllSettings, nullptr, nullptr);
 
     applyConfig();
 
-    if (m_coreProcess.isStarted()) {
+    if (m_coreProcess.isStarted() && !m_pasteRestartedCore) {
       m_coreProcess.restart();
     }
+    m_pasteRestartedCore = false;
   }
 }
 

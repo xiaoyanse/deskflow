@@ -45,6 +45,7 @@ const QString kSecondsLeft = QStringLiteral("secondsLeft");
 const QString kReason = QStringLiteral("reason");
 const QString kSource = QStringLiteral("source");
 const QString kSendRate = QStringLiteral("sendRateKb");
+const QString kPasteEnabled = QStringLiteral("pasteEnabled");
 const QString kPeer = QStringLiteral("peer");
 const QString kRole = QStringLiteral("role");
 
@@ -205,6 +206,9 @@ QJsonObject toJson(const FileSettings &value)
   if (value.sendRateKb != 0) {
     object.insert(kSendRate, static_cast<double>(value.sendRateKb));
   }
+  if (value.pasteEnabled) {
+    object.insert(kPasteEnabled, true);
+  }
   return object;
 }
 
@@ -293,6 +297,16 @@ template <> std::optional<FileSettings> fromJson<FileSettings>(const QJsonObject
       !readValue(object, kAskBeforeReceive, value.askBeforeReceive) ||
       !readValue(object, kMaxSizeMb, value.maxSizeMb)) {
     return std::nullopt;
+  }
+  // the paste switch is optional: a GUI of a version before it sends none,
+  // which reads as off; it is read before the send cap, whose missing key
+  // returns early
+  const auto pasteEnabled = object.value(kPasteEnabled);
+  if (!pasteEnabled.isUndefined()) {
+    if (!pasteEnabled.isBool()) {
+      return std::nullopt;
+    }
+    value.pasteEnabled = pasteEnabled.toBool();
   }
   // the send cap is optional: a GUI of a version before it sends none, which
   // reads as no cap

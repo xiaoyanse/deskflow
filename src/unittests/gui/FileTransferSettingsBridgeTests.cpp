@@ -77,6 +77,7 @@ void FileTransferSettingsBridgeTests::settings_arePushedAfterConnected()
   Settings::setValue(Settings::FileTransfer::ReceiveDir, QStringLiteral("D:/ft receive"));
   Settings::setValue(Settings::FileTransfer::AskBeforeReceive, true);
   Settings::setValue(Settings::FileTransfer::MaxSizeMb, 123);
+  Settings::setValue(Settings::FileTransfer::PasteEnabled, true);
 
   RecordingClient client;
   FileTransferSettingsBridge bridge;
@@ -92,6 +93,7 @@ void FileTransferSettingsBridgeTests::settings_arePushedAfterConnected()
   QCOMPARE(settings->receiveDir, QStringLiteral("D:/ft receive"));
   QCOMPARE(settings->askBeforeReceive, true);
   QCOMPARE(settings->maxSizeMb, qint64(123));
+  QCOMPARE(settings->pasteEnabled, true);
 }
 
 void FileTransferSettingsBridgeTests::settings_areNotPushedAtConnectWhenDisabled()

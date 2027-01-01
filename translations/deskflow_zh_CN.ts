@@ -1134,6 +1134,14 @@ Enabling this setting will disable the server config GUI.</source>
         <translation>按连接允许的速度尽快发送文件</translation>
     </message>
     <message>
+        <source>Let a paste fetch files copied on another computer</source>
+        <translation>允许用粘贴取回另一台电脑上复制的文件</translation>
+    </message>
+    <message>
+        <source>Takes effect after reconnecting; saving settings reconnects automatically</source>
+        <translation>修改后需要重新连接才生效，保存设置时会自动重连</translation>
+    </message>
+    <message>
         <source> KiB/s</source>
         <translation> KiB/s</translation>
     </message>

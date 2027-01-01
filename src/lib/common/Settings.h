@@ -90,6 +90,8 @@ public:
     inline static const auto WindowAutoHideSeconds = QStringLiteral("fileTransfer/windowAutoHideSeconds");
     // cap on how fast this computer sends files, in KiB per second; zero means no cap
     inline static const auto SendRateKb = QStringLiteral("fileTransfer/sendRateKb");
+    // let a paste on another computer fetch files copied here; off by default
+    inline static const auto PasteEnabled = QStringLiteral("fileTransfer/pasteEnabled");
   };
   struct Gui
   {
@@ -337,6 +339,7 @@ private:
     , FileTransfer::MaxSizeMb
     , FileTransfer::WindowAutoHideSeconds
     , FileTransfer::SendRateKb
+    , FileTransfer::PasteEnabled
     , Log::File
     , Log::Level
     , Log::ToFile
@@ -399,6 +402,7 @@ private:
     , Client::XdpClipboardRetried
     , FileTransfer::Enabled
     , FileTransfer::AskBeforeReceive
+    , FileTransfer::PasteEnabled
     , Gui::SwitchNoticeEnabled
     , Gui::SwitchNoticeSound
     , Log::ToFile

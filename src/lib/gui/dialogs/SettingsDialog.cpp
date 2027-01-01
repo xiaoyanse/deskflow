@@ -165,6 +165,7 @@ void SettingsDialog::initConnections() const
   connect(ui->sbWindowAutoHideSeconds, &QSpinBox::valueChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->sbSendRateKb, &QSpinBox::valueChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->cbSendRateUnlimited, &QCheckBox::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
+  connect(ui->cbPasteFetchFiles, &QCheckBox::toggled, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(ui->lineReceiveDir, &QLineEdit::textChanged, this, &SettingsDialog::setButtonBoxEnabledButtons);
   connect(Settings::instance(), &Settings::settingsWritableChanged, this, &SettingsDialog::updateControls);
 }
@@ -288,6 +289,7 @@ void SettingsDialog::accept()
       Settings::FileTransfer::SendRateKb,
       ui->cbSendRateUnlimited->isChecked() ? qint64(0) : static_cast<qint64>(ui->sbSendRateKb->value())
   );
+  Settings::setValue(Settings::FileTransfer::PasteEnabled, ui->cbPasteFetchFiles->isChecked());
   deskflow::gui::saveSwitchNoticeSettings(*ui);
 
   Settings::ProcessMode mode;
@@ -329,6 +331,7 @@ void SettingsDialog::loadFromConfig()
   const qint64 sendRateKb = Settings::value(Settings::FileTransfer::SendRateKb).toLongLong();
   ui->cbSendRateUnlimited->setChecked(sendRateKb == 0);
   ui->sbSendRateKb->setValue(sendRateKb == 0 ? deskflow::filetransfer::kSendRateKbMin : sendRateKb);
+  ui->cbPasteFetchFiles->setChecked(Settings::value(Settings::FileTransfer::PasteEnabled).toBool());
   deskflow::gui::loadSwitchNoticeSettings(*ui);
 
   const auto processMode = Settings::value(Settings::Core::ProcessMode).value<Settings::ProcessMode>();
@@ -460,6 +463,7 @@ void SettingsDialog::updateControls()
   ui->sbWindowAutoHideSeconds->setEnabled(writable);
   ui->cbSendRateUnlimited->setEnabled(writable);
   ui->sbSendRateKb->setEnabled(writable && !ui->cbSendRateUnlimited->isChecked());
+  ui->cbPasteFetchFiles->setEnabled(writable);
   ui->groupSwitchNotice->setEnabled(writable);
 
   // Portable mode only ever applies to Windows.
@@ -525,6 +529,7 @@ bool SettingsDialog::isModified() const
        Settings::value(Settings::FileTransfer::WindowAutoHideSeconds).toInt()) ||
       ((ui->cbSendRateUnlimited->isChecked() ? qint64(0) : static_cast<qint64>(ui->sbSendRateKb->value())) !=
        Settings::value(Settings::FileTransfer::SendRateKb).toLongLong()) ||
+      (ui->cbPasteFetchFiles->isChecked() != Settings::value(Settings::FileTransfer::PasteEnabled).toBool()) ||
       (I18N::nativeTo639Name(ui->comboLanguage->currentText()) != Settings::value(Settings::Core::Language).toString());
 
   if (!ignoreInterface)
@@ -575,6 +580,7 @@ bool SettingsDialog::isDefault() const
        Settings::defaultValue(Settings::FileTransfer::WindowAutoHideSeconds).toInt()) &&
       ((ui->cbSendRateUnlimited->isChecked() ? qint64(0) : static_cast<qint64>(ui->sbSendRateKb->value())) ==
        Settings::defaultValue(Settings::FileTransfer::SendRateKb).toLongLong()) &&
+      (ui->cbPasteFetchFiles->isChecked() == Settings::defaultValue(Settings::FileTransfer::PasteEnabled).toBool()) &&
       deskflow::gui::switchNoticeSettingsDefault(*ui) && (ui->comboLanguage->currentText() == "English")
   );
 }

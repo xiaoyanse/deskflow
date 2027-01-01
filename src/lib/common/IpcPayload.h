@@ -64,6 +64,10 @@ struct FileSettings
   /// cap. It is optional: a GUI of a version before it sends none, which
   /// reads as no cap.
   qint64 sendRateKb{0};
+  /// pasteEnabled lets a paste on another computer fetch files copied here.
+  /// It is optional: a GUI of a version before it sends none, which reads as
+  /// off.
+  bool pasteEnabled{false};
 };
 
 /**

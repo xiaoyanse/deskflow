@@ -65,6 +65,9 @@ struct FileSettings
   /// no cap. A payload of a core before the field carries none of it, which
   /// reads as no cap.
   qint64 sendRateKb{kSendRateKbDefault};
+  /// pasteEnabled lets a paste on another computer fetch files copied here. A
+  /// payload of a GUI before the field carries none of it, which reads as off.
+  bool pasteEnabled{false};
 
   /**
    * @brief isValid reports whether all fields are within the single-source bounds.
