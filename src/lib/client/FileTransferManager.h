@@ -101,48 +101,48 @@ public:
   virtual void close() {}
 };
 
-//! FilePasteWire over the \p proxy of a connection; empty unless it is one of 1.12
+//! FilePasteWire over the \p proxy of a connection; empty unless it is one of
+//! 1.12. What the proxy really is is taken once, at the binding, while the
+//! proxy is alive: a wire that was made through the type of 1.10 still
+//! carries the paste of a proxy of 1.12.
 template <typename Proxy> class ProxyPasteWire final : public FilePasteWire
 {
 public:
-  explicit ProxyPasteWire(Proxy &proxy) : m_proxy(proxy)
+  explicit ProxyPasteWire(Proxy &proxy) : m_paste(dynamic_cast<ServerProxy1_12 *>(&proxy))
   {
   }
 
   bool carries() const override
   {
-    return pasteProxy() != nullptr;
+    return m_paste != nullptr;
   }
 
   void sendRequest(const Request &msg) override
   {
-    if (auto *proxy = pasteProxy()) {
-      proxy->sendPasteRequest(msg);
+    if (m_paste != nullptr) {
+      m_paste->sendPasteRequest(msg);
     }
   }
 
   void sendRefusal(const Refusal &msg) override
   {
-    if (auto *proxy = pasteProxy()) {
-      proxy->sendPasteInvalid(msg);
+    if (m_paste != nullptr) {
+      m_paste->sendPasteInvalid(msg);
     }
   }
 
+  //! Detaches the proxy: it is about to go and must hold no receiver. Only
+  //! for a proxy that is still alive; the caller answers for that.
   void close() override
   {
-    if constexpr (std::is_base_of_v<ServerProxy1_12, Proxy>) {
-      m_proxy.setPasteMessages(nullptr);
-      m_proxy.setPasteRequestHandler(nullptr);
+    if (m_paste != nullptr) {
+      m_paste->setPasteMessages(nullptr);
+      m_paste->setPasteRequestHandler(nullptr);
     }
   }
 
 private:
-  ServerProxy1_12 *pasteProxy() const
-  {
-    return dynamic_cast<ServerProxy1_12 *>(&m_proxy);
-  }
-
-  Proxy &m_proxy;
+  ServerProxy1_12 *m_paste;
 };
 
 /**
@@ -192,11 +192,15 @@ public:
         [&proxy](bool enabled) { proxy.setFileTransferEnabled(enabled); },
         [&proxy](uint16_t seconds) { proxy.sendSwitchPause(SwitchPauseMsg{seconds}); }, std::move(forgetHandshake)
     );
-    // only the proxy of 1.12 carries the paste messages; another one is left out
+    // only the proxy of 1.12 carries the paste messages; another one is left
+    // out. Whether this connection carries them is what the proxy really is,
+    // decided at runtime: the binding of a connection reaches this through the
+    // type of 1.10, so a check of the static type would leave a proxy of 1.12
+    // without a receiver of its paste.
     m_pasteWire = std::make_unique<ProxyPasteWire<Proxy>>(proxy);
-    if constexpr (std::is_base_of_v<ServerProxy1_12, Proxy>) {
-      proxy.setPasteMessages(this);
-      proxy.setPasteRequestHandler([this](const clipboardpaste::PasteRequestMsg &msg) { onPasteRequest(msg); });
+    if (auto *pasteProxy = dynamic_cast<ServerProxy1_12 *>(&proxy); pasteProxy != nullptr) {
+      pasteProxy->setPasteMessages(this);
+      pasteProxy->setPasteRequestHandler([this](const clipboardpaste::PasteRequestMsg &msg) { onPasteRequest(msg); });
     }
   }
 
@@ -214,8 +218,11 @@ public:
   }
 
   /// unbind detaches from the proxy: a transfer that runs fails, and the
-  /// proxy is left with no receiver and its gate closed.
-  void unbind();
+  /// proxy is left with no receiver and its gate closed. The registration of
+  /// the paste is cleared only when \p proxyIsLive tells that the proxy is
+  /// still alive, as it is on the unbind of a connection that ends: an unbind
+  /// that follows the proxy in death must not touch it.
+  void unbind(bool proxyIsLive = false);
   bool isBound() const
   {
     return m_connection != nullptr;
