@@ -79,7 +79,7 @@ struct PasteWorld
     env.clipboardOwner = [this](ClipboardID) { return owner; };
     world.manager = std::make_unique<server::ServerFileTransferManager>(QString("s"), env);
     // the settings ask before any file is taken
-    world.enable();
+    world.enable(deskflow::filetransfer::kMaxSizeMbDefault, true);
     world.manager->setPasteSource(&source);
     secondary = world.connect(&secondaryKey, "secondary", minor);
     secondary->carriesPaste = minor >= 12;
@@ -222,6 +222,8 @@ void ServerPasteWiringTests::offer_fromBelow12_asksAsAlways()
   PasteWorld w;
   QVERIFY(w.ok);
   QVERIFY(w.copy("notes.txt"));
+  // the secondary owns the clipboard the user pastes from
+  w.owner = "secondary";
   w.pressPaste();
   QCOMPARE(w.secondary->pasteRequests.size(), static_cast<size_t>(1));
   int oldKey = 11;
@@ -230,7 +232,9 @@ void ServerPasteWiringTests::offer_fromBelow12_asksAsAlways()
   old->router->fileOffer(deskflow::filetransfer::FileOfferMsg{w.secondary->pasteRequests[0].transferId, 0, 3, "notes.txt"});
 
   QCOMPARE(w.world.asks(), static_cast<size_t>(1));
-  QCOMPARE(old->sink.count(), static_cast<size_t>(0));
+  // nothing is let through: the one message is the answer that makes the sender wait
+  QCOMPARE(old->sink.codes(), std::string("FTAR"));
+  QCOMPARE(old->sink.at<deskflow::filetransfer::FileAcceptMsg>(0).result, deskflow::filetransfer::AnswerAsked);
   QVERIFY(w.world.manager->isPasteWaiting());
 }
 
@@ -240,6 +244,8 @@ void ServerPasteWiringTests::offer_whileOff_asksAsAlways()
   PasteWorld w;
   QVERIFY(w.ok);
   QVERIFY(w.copy("notes.txt"));
+  // the secondary owns the clipboard the user pastes from
+  w.owner = "secondary";
   w.pressPaste();
   // the switch goes off; the settings of the files still ask
   paste::setEnabled(false);
@@ -247,7 +253,10 @@ void ServerPasteWiringTests::offer_whileOff_asksAsAlways()
   w.secondary->router->fileOffer(deskflow::filetransfer::FileOfferMsg{w.secondary->pasteRequests[0].transferId, 0, 3, "notes.txt"});
 
   QCOMPARE(w.world.asks(), static_cast<size_t>(1));
-  QCOMPARE(w.secondary->sink.count(), static_cast<size_t>(0));
+  // nothing is let through: the one message is the answer that makes the sender wait
+  QCOMPARE(w.secondary->sink.codes(), std::string("FTAR"));
+  QCOMPARE(
+      w.secondary->sink.at<deskflow::filetransfer::FileAcceptMsg>(0).result, deskflow::filetransfer::AnswerAsked);
 }
 
 void ServerPasteWiringTests::initTestCase()
@@ -447,6 +456,8 @@ void ServerPasteWiringTests::offer_ofTheAskedTransfer_isTakenWithoutAsking()
   PasteWorld w;
   QVERIFY(w.ok);
   QVERIFY(w.copy("notes.txt"));
+  // the secondary owns the clipboard the user pastes from
+  w.owner = "secondary";
   w.pressPaste();
   QCOMPARE(w.secondary->pasteRequests.size(), static_cast<size_t>(1));
 
@@ -465,13 +476,18 @@ void ServerPasteWiringTests::offer_ofAnotherTransfer_asksAsAlways()
   PasteWorld w;
   QVERIFY(w.ok);
   QVERIFY(w.copy("notes.txt"));
+  // the secondary owns the clipboard the user pastes from
+  w.owner = "secondary";
   w.pressPaste();
 
   // another number than the one the paste asked under
   w.secondary->router->fileOffer(deskflow::filetransfer::FileOfferMsg{7, 0, 3, "notes.txt"});
 
   QCOMPARE(w.world.asks(), static_cast<size_t>(1));
-  QCOMPARE(w.secondary->sink.count(), static_cast<size_t>(0));
+  // nothing is let through: the one message is the answer that makes the sender wait
+  QCOMPARE(w.secondary->sink.codes(), std::string("FTAR"));
+  QCOMPARE(
+      w.secondary->sink.at<deskflow::filetransfer::FileAcceptMsg>(0).result, deskflow::filetransfer::AnswerAsked);
 }
 
 QTEST_GUILESS_MAIN(ServerPasteWiringTests)
