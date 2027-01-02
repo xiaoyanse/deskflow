@@ -216,7 +216,10 @@ void FileTransferManager::unbind(bool proxyIsLive)
   m_pasteReceiver.featureOff();
   if (m_pasteWire) {
     // the wire holds the proxy of the connection: only a proxy that is still
-    // here is told that its paste has no receiver any more
+    // here is told that its paste has no receiver any more. What it was given
+    // is made inert either way, so that a proxy that outlives the binding
+    // reaches nothing of this object.
+    m_pasteWire->detach();
     if (proxyIsLive) {
       m_pasteWire->close();
     }

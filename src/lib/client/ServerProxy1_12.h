@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <functional>
+#include <memory>
 
 //! Proxy for server implementing protocol version 1.12
 /*!
@@ -29,7 +30,16 @@ public:
   //! Set the receiver of the parsed refusals; not owned, may be null
   void setPasteMessages(deskflow::clipboardpaste::ServerProxyPasteMessages *messages)
   {
+    m_heldPasteMessages.reset();
     m_pasteMessages = messages;
+  }
+
+  //! Set the receiver of the parsed refusals and keep it as long as this proxy
+  //! lives: an owner that lets go of it first is not reached after that
+  void holdPasteMessages(std::shared_ptr<deskflow::clipboardpaste::ServerProxyPasteMessages> messages)
+  {
+    m_pasteMessages = messages.get();
+    m_heldPasteMessages = std::move(messages);
   }
 
   //! Ask for a file of a reference; nothing is written while the feature is off
@@ -58,4 +68,5 @@ protected:
 private:
   deskflow::clipboardpaste::ServerProxyPasteMessages *m_pasteMessages = nullptr;
   PasteRequestHandler m_pasteRequestHandler;
+  std::shared_ptr<deskflow::clipboardpaste::ServerProxyPasteMessages> m_heldPasteMessages;
 };

@@ -99,6 +99,54 @@ public:
   }
   //! Detaches the proxy: it is about to go and must hold no receiver
   virtual void close() {}
+  //! Ends the binding whether or not the proxy is still here: what it was
+  //! given reaches nothing from here on
+  virtual void detach() {}
+};
+
+/**
+ * @brief ProxyPasteReceiver is what a proxy of 1.12 holds for a binding: it
+ * reaches the owner of the binding only while that lasts. The proxy keeps it
+ * alive itself, so an owner that goes, or binds another proxy, without a word
+ * to this one is not reached through it any more.
+ */
+class ProxyPasteReceiver final : public clipboardpaste::ServerProxyPasteMessages
+{
+public:
+  using Request = clipboardpaste::PasteRequestMsg;
+  using Refusal = clipboardpaste::PasteInvalidMsg;
+
+  ProxyPasteReceiver(std::function<void(const Request &)> request, std::function<void(const Refusal &)> invalid)
+      : m_request(std::move(request)),
+        m_invalid(std::move(invalid))
+  {
+  }
+  ProxyPasteReceiver(const ProxyPasteReceiver &) = delete;
+  ProxyPasteReceiver &operator=(const ProxyPasteReceiver &) = delete;
+  ~ProxyPasteReceiver() override = default;
+
+  void pasteInvalid(const Refusal &msg) override
+  {
+    if (m_invalid) {
+      m_invalid(msg);
+    }
+  }
+  void pasteRequest(const Request &msg) const
+  {
+    if (m_request) {
+      m_request(msg);
+    }
+  }
+  //! Makes the receiver inert; a message that still arrives is dropped
+  void detach()
+  {
+    m_request = nullptr;
+    m_invalid = nullptr;
+  }
+
+private:
+  std::function<void(const Request &)> m_request;
+  std::function<void(const Refusal &)> m_invalid;
 };
 
 //! FilePasteWire over the \p proxy of a connection; empty unless it is one of
@@ -108,8 +156,16 @@ public:
 template <typename Proxy> class ProxyPasteWire final : public FilePasteWire
 {
 public:
-  explicit ProxyPasteWire(Proxy &proxy) : m_paste(dynamic_cast<ServerProxy1_12 *>(&proxy))
+  ProxyPasteWire(
+      Proxy &proxy, std::function<void(const Request &)> request, std::function<void(const Refusal &)> invalid
+  )
+      : m_paste(dynamic_cast<ServerProxy1_12 *>(&proxy))
   {
+    if (m_paste != nullptr) {
+      m_receiver = std::make_shared<ProxyPasteReceiver>(std::move(request), std::move(invalid));
+      m_paste->holdPasteMessages(m_receiver);
+      m_paste->setPasteRequestHandler([receiver = m_receiver](const Request &msg) { receiver->pasteRequest(msg); });
+    }
   }
 
   bool carries() const override
@@ -141,8 +197,17 @@ public:
     }
   }
 
+  //! The proxy may be gone or still here: its receiver reaches nothing now
+  void detach() override
+  {
+    if (m_receiver) {
+      m_receiver->detach();
+    }
+  }
+
 private:
   ServerProxy1_12 *m_paste;
+  std::shared_ptr<ProxyPasteReceiver> m_receiver;
 };
 
 /**
@@ -197,11 +262,10 @@ public:
     // decided at runtime: the binding of a connection reaches this through the
     // type of 1.10, so a check of the static type would leave a proxy of 1.12
     // without a receiver of its paste.
-    m_pasteWire = std::make_unique<ProxyPasteWire<Proxy>>(proxy);
-    if (auto *pasteProxy = dynamic_cast<ServerProxy1_12 *>(&proxy); pasteProxy != nullptr) {
-      pasteProxy->setPasteMessages(this);
-      pasteProxy->setPasteRequestHandler([this](const clipboardpaste::PasteRequestMsg &msg) { onPasteRequest(msg); });
-    }
+    m_pasteWire = std::make_unique<ProxyPasteWire<Proxy>>(
+        proxy, [this](const clipboardpaste::PasteRequestMsg &msg) { onPasteRequest(msg); },
+        [this](const clipboardpaste::PasteInvalidMsg &msg) { pasteInvalid(msg); }
+    );
   }
 
   /**
@@ -219,9 +283,10 @@ public:
 
   /// unbind detaches from the proxy: a transfer that runs fails, and the
   /// proxy is left with no receiver and its gate closed. The registration of
-  /// the paste is cleared only when \p proxyIsLive tells that the proxy is
-  /// still alive, as it is on the unbind of a connection that ends: an unbind
-  /// that follows the proxy in death must not touch it.
+  /// the paste is taken out of the proxy only when \p proxyIsLive tells that
+  /// it is still alive, as it is on the unbind of a connection that ends: an
+  /// unbind that follows the proxy in death must not touch it. What a proxy
+  /// that was not told still holds reaches nothing from here on.
   void unbind(bool proxyIsLive = false);
   bool isBound() const
   {

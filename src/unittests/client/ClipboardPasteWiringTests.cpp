@@ -22,9 +22,11 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <cstddef>
 #include <deque>
 #include <functional>
 #include <memory>
+#include <new>
 #include <string>
 
 using deskflow::test::Body;
@@ -111,6 +113,20 @@ class ClipboardPasteWiringTests : public QObject
     }
     std::vector<Request> requests;
     std::vector<Refusal> refusals;
+  };
+
+  //! A manager that stands where another went away, in the very same storage;
+  //! it counts the refusals of a server that reach it there
+  class StandInManager final : public deskflow::client::FileTransferManager
+  {
+  public:
+    using FileTransferManager::FileTransferManager;
+
+    void pasteInvalid(const PasteInvalidMsg &) override
+    {
+      ++refusals;
+    }
+    int refusals = 0;
   };
 
   //! A manager bound to a server of 1.10, with a paste wire behind it
@@ -443,6 +459,8 @@ private Q_SLOTS:
   void pasteKey_onAFreshConnection_asksAboveTheServerBand();
   void pasteKey_whenNoNumberIsLeft_endsUnanswered_andAsksNothing();
   void request_fromTheServer_isParsedToItsEnd_whateverTheSwitch();
+  void manager_goneWhileItsProxyLives_isNotReachedAnyMore();
+  void manager_reboundWhileTheOldProxyLives_isNotAnsweredThroughTheOldOne();
 
 private:
   Arch m_arch;
@@ -1064,6 +1082,60 @@ void ClipboardPasteWiringTests::request_fromTheServer_isParsedToItsEnd_whateverT
   QVERIFY(h.feedWithGrab(encoded(PasteRequestMsg{10, 1, {5, 6, 7, 8}})));
   QCOMPARE(h.platform->grabs - grabs, 2);
   QCOMPARE(got, 1);
+}
+
+void ClipboardPasteWiringTests::manager_goneWhileItsProxyLives_isNotReachedAnyMore()
+{
+  using deskflow::client::FileTransferManager;
+  Harness h(12);
+  auto *proxy = dynamic_cast<ServerProxy1_12 *>(h.client.m_server);
+  QVERIFY(proxy != nullptr);
+  deskflow::test::ManagerRig rig;
+  // The manager is placed by hand, so that what stands where it was is known
+  // to the test: a proxy that still holds it would reach whatever is there.
+  alignas(StandInManager) std::byte storage[sizeof(StandInManager)];
+  auto *gone = new (storage) FileTransferManager(rig.makeDeps(), rig.makeReports());
+  gone->bind(*proxy);
+  auto settings = deskflow::test::enabledSettings();
+  settings.pasteEnabled = true;
+  gone->applySettings(settings);
+  QVERIFY(proxy->pasteIsWired());
+  setEnabled(true);
+  // The manager goes without a word to its proxy, which stays: no unbind
+  // told that the proxy is live.
+  gone->~FileTransferManager();
+  auto *standIn = new (storage) StandInManager(rig.makeDeps(), rig.makeReports());
+  QVERIFY(h.feed(deskflow::test::toolMessage(kMsgFPasteInvalid, 5u, 2u)));
+  QCOMPARE(standIn->refusals, 0);
+  QVERIFY(h.feed(encoded(PasteRequestMsg{9, 0, {1, 2, 3, 4}})));
+  QVERIFY(!holdsPasteMessage(paste::bytes(h.stream->takeWritten())));
+  standIn->~StandInManager();
+}
+
+void ClipboardPasteWiringTests::manager_reboundWhileTheOldProxyLives_isNotAnsweredThroughTheOldOne()
+{
+  using deskflow::client::FileTransferManager;
+  Harness old(12);
+  Harness fresh(12);
+  auto *oldProxy = dynamic_cast<ServerProxy1_12 *>(old.client.m_server);
+  auto *freshProxy = dynamic_cast<ServerProxy1_12 *>(fresh.client.m_server);
+  QVERIFY(oldProxy != nullptr);
+  QVERIFY(freshProxy != nullptr);
+  deskflow::test::ManagerRig rig;
+  FileTransferManager manager(rig.makeDeps(), rig.makeReports());
+  manager.bind(*oldProxy);
+  // A second binding unbinds the first one without telling that its proxy
+  // is live; that proxy is still here, with what the manager registered.
+  manager.bind(*freshProxy);
+  auto settings = deskflow::test::enabledSettings();
+  settings.pasteEnabled = true;
+  manager.applySettings(settings);
+  setEnabled(true);
+  QVERIFY(old.feed(encoded(PasteRequestMsg{9, 0, {1, 2, 3, 4}})));
+  // A request of the connection that went is not answered on the other one
+  QVERIFY(paste::bytes(fresh.stream->takeWritten()).empty());
+  QVERIFY(fresh.feed(encoded(PasteRequestMsg{10, 0, {1, 2, 3, 4}})));
+  QVERIFY(holdsPasteMessage(paste::bytes(fresh.stream->takeWritten())));
 }
 
 QTEST_MAIN(ClipboardPasteWiringTests)
