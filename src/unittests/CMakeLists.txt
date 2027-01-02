@@ -40,6 +40,15 @@ function(create_test)
   endif()
   add_test(NAME ${m_NAME} COMMAND $<TARGET_FILE:${m_NAME}> WORKING_DIRECTORY ${m_WORKING_DIRECTORY})
   set_tests_properties(${m_NAME} PROPERTIES DEPENDS ${m_DEPENDS})
+
+  # Safety net: a test that uses the settings singleton before choosing its own file opens this
+  # private one, never the settings of the machine user. Tests that set the variables later win.
+  set(testEnvDir "${CMAKE_BINARY_DIR}/test-env/${m_NAME}")
+  file(MAKE_DIRECTORY "${testEnvDir}")
+  set_tests_properties(
+    ${m_NAME} PROPERTIES ENVIRONMENT
+    "DESKFLOW_SETTINGS_FILE=${testEnvDir}/Deskflow.conf;DESKFLOW_STATE_FILE=${testEnvDir}/Deskflow.state"
+  )
   set_property(GLOBAL APPEND PROPERTY ${CMAKE_PROJECT_NAME}_tests ${m_NAME})
 
   if(ENABLE_COVERAGE)

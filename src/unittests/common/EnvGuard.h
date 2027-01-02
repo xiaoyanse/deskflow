@@ -6,7 +6,9 @@
 
 #pragma once
 
+#include "common/Settings.h"
 #include <QByteArray>
+#include <QFileInfo>
 #include <QString>
 
 // Restores the variable to its previous state, so later tests see the real environment.
@@ -61,3 +63,16 @@ private:
   const EnvGuard m_settingsFile;
   const EnvGuard m_stateFile;
 };
+
+// Creates the settings singleton on private files. A test that clears the override variables
+// afterwards (IsolationEnvGuard) would otherwise open the settings of the machine user first.
+// Relative paths are made absolute, because the override variables ignore relative paths.
+inline void preloadPrivateSettings(const QString &settingsFile, const QString &stateFile)
+{
+  const auto absoluteSettingsFile = QFileInfo(settingsFile).absoluteFilePath();
+  const auto absoluteStateFile = QFileInfo(stateFile).absoluteFilePath();
+  const EnvGuard settingsFileEnv("DESKFLOW_SETTINGS_FILE", absoluteSettingsFile);
+  const EnvGuard stateFileEnv("DESKFLOW_STATE_FILE", absoluteStateFile);
+  Settings::setSettingsFile(absoluteSettingsFile);
+  Settings::setStateFile(absoluteStateFile);
+}

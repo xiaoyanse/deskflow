@@ -78,8 +78,9 @@ void ClipboardPasteFeatureTests::init()
 
 void ClipboardPasteFeatureTests::initTestCase()
 {
-  m_isolationEnv = new IsolationEnvGuard;
   QFile::remove(settingsFile());
+  preloadPrivateSettings(settingsFile(), settingsFile() + QStringLiteral(".state"));
+  m_isolationEnv = new IsolationEnvGuard;
   Settings::setSettingsFile(settingsFile());
 }
 

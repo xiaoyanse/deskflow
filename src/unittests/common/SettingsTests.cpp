@@ -22,6 +22,7 @@ QString asAbsoluteFilePath(const QString &path)
 
 void SettingsTests::initTestCase()
 {
+  preloadPrivateSettings(m_settingsFile, m_stateFile);
   delete m_isolationEnv;
   m_isolationEnv = new IsolationEnvGuard;
 

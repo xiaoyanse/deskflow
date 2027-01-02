@@ -23,6 +23,13 @@ create_test(
 )
 
 create_test(
+  NAME InstanceXdgTests
+  DEPENDS common
+  SOURCE InstanceXdgTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/common"
+)
+
+create_test(
   NAME LogLevelTests
   DEPENDS common
   SOURCE LogLevelTests.cpp
