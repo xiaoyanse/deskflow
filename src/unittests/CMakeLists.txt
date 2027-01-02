@@ -37,6 +37,12 @@ function(create_test)
   # suite never reads what an earlier run left behind.
   add_executable(${m_NAME} ${m_SOURCE} "${CMAKE_SOURCE_DIR}/src/unittests/common/TestEnvReset.cpp")
   target_link_libraries(${m_NAME} ${m_DEPENDS} ${m_LIBS} Qt::Test)
+
+  # On Windows a hard fault in a test prints its stack to stderr and to the suite's private directory
+  if(WIN32)
+    target_sources(${m_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/src/unittests/common/TestCrashTrace.cpp")
+    target_link_libraries(${m_NAME} dbghelp)
+  endif()
   if (CMAKE_CXX_BYTE_ORDER STREQUAL "BIG_ENDIAN")
     target_compile_definitions(${m_NAME} PUBLIC WORDS_BIGENDIAN=1)
   endif()
