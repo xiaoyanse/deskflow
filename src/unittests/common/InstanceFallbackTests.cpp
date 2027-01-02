@@ -37,16 +37,19 @@ private:
 
 void InstanceFallbackTests::initTestCase()
 {
+#ifdef Q_OS_WIN
+  // Qt takes the home directory from the system, not from the environment, so the user settings
+  // file cannot be pointed elsewhere: the file placed below would land in the settings of the
+  // machine user. The absolute override of that platform is covered by the registered test
+  // environment and by InstanceTests.
+  QSKIP("the user settings directory cannot be redirected on Windows");
+#else
   QVERIFY(m_home.isValid());
 
   // The home directory decides where the user settings file lives.
-#ifdef Q_OS_WIN
-  m_homeEnv = std::make_unique<EnvGuard>("USERPROFILE", m_home.path());
-#else
   m_homeEnv = std::make_unique<EnvGuard>("HOME", m_home.path());
   m_configEnv = std::make_unique<EnvGuard>("XDG_CONFIG_HOME");
   m_stateEnv = std::make_unique<EnvGuard>("XDG_STATE_HOME");
-#endif
 
   // A user settings file is placed, so the lookup ends at it and not at the system settings
   // file, which exists on some machines only.
@@ -55,6 +58,7 @@ void InstanceFallbackTests::initTestCase()
   QFile userSettings(Settings::UserSettingFile);
   QVERIFY(userSettings.open(QFile::WriteOnly | QIODevice::Truncate));
   QVERIFY(userSettings.write("[core]\ncomputerName=fallback-test\n") > 0);
+#endif
 }
 
 void InstanceFallbackTests::init()
