@@ -135,7 +135,16 @@ protected:
     // convert the given selection to the given type.  returns
     // true iff the conversion was successful or the conversion
     // cannot be performed (in which case *actualTarget == None).
-    bool readClipboard(Display *display, Atom selection, Atom target, Atom *actualTarget, std::string *data);
+    // timeLimit is how long the owner has to answer, in seconds.
+    bool readClipboard(
+        Display *display, Atom selection, Atom target, double timeLimit, Atom *actualTarget, std::string *data
+    );
+
+    // true iff the read failed because no answer came in time
+    bool unanswered() const
+    {
+      return m_unanswered;
+    }
 
   private:
     bool processEvent(Display *display, const XEvent *event);
@@ -144,6 +153,8 @@ protected:
     Window m_requestor;
     Time m_time;
     Atom m_property;
+    Atom m_target = None;
+    bool m_unanswered = false;
     bool m_incr = false;
     bool m_failed = false;
     bool m_done = false;
@@ -254,7 +265,10 @@ protected:
 
   // ICCCM interoperability methods
   void icccmFillCache();
-  bool icccmGetSelection(Atom target, Atom *actualTarget, std::string *data) const;
+  // unanswered, if given, is set iff the owner did not answer in time
+  bool icccmGetSelection(
+      Atom target, double timeLimit, Atom *actualTarget, std::string *data, bool *unanswered = nullptr
+  ) const;
   Time icccmGetTime() const;
 
   // motif interoperability methods
@@ -300,6 +314,8 @@ private:
   // the added/cached clipboard data
   mutable bool m_checkCache;
   bool m_cached;
+  // the Arch::time() a reading of the clipboard that is going on ends by; 0 when none is
+  mutable double m_fillDeadline = 0;
   Time m_cacheTime;
   bool m_added[static_cast<int>(IClipboard::Format::TotalFormats)];
   std::string m_data[static_cast<int>(IClipboard::Format::TotalFormats)];

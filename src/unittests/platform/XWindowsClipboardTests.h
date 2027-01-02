@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
+#include "arch/Arch.h"
 #include "base/Log.h"
 
 #if !WINAPI_LIBEI && !WINAPI_PORTAL
@@ -25,7 +26,17 @@ private Q_SLOTS:
   void open();
   void singleFormat();
 #endif
+  // The selection read over X11, whatever else the build has beside it
+  // (their slots and helpers need only the X11 headers)
+  void silentOwner_givesUpAfterOneUnansweredRequest();
+  void lateAnswers_areNotReadAsTheNextRequestsData();
+  void answersHeldThroughAFill_areNotReadByTheNext();
+  void slowOwner_isAskedWithinABudget_andTheNextFillIsClean();
+  void ownerAnsweringIn200ms_isReadWhole();
+  void ownerThatSlowsDown_cannotHoldAReadingPastItsLimit();
 private:
+  // the sleep and the clock of the platform, as a process of the product has it
+  Arch m_arch;
   Log m_log;
 #if !WINAPI_LIBEI && !WINAPI_PORTAL
   const std::string m_testString = "deskflow test string";

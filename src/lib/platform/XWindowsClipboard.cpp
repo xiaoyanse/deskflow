@@ -10,7 +10,8 @@
 
 #include "platform/XWindowsClipboard.h"
 
-#include "base/Stopwatch.h"
+#include <poll.h>
+
 #include "platform/XWindowsClipboardBMPConverter.h"
 #include "platform/XWindowsClipboardHTMLConverter.h"
 #include "platform/XWindowsClipboardTextConverter.h"
@@ -27,6 +28,31 @@
 #endif
 
 #include <vector>
+
+namespace {
+// how long the selection owner has to answer a request, counted from one instant.
+// a busy, just started or swapped out application easily takes a few hundred
+// milliseconds, and it used to be waited for; an owner that does not answer at
+// all holds the reader for about this twice (the time of the selection, then
+// the first request), which is where the wait is cut.
+constexpr double s_readTimeout = 1.0;
+// how long the next piece of an answer in pieces (INCR) may take to come
+constexpr double s_pieceTimeout = 2.0;
+// how long one reading of the clipboard may take, from the request for the
+// time of the selection to the last target asked for.  it is what the event
+// loop is held for at worst, twice in a row when both clipboards are read:
+// the same as before the wait was changed (about 2.8 s for an owner that
+// does not answer, which was never found too long a stall), and under the
+// time in which the other computer decides that this one has gone.  a 200 ms
+// owner is still read whole (12 round trips, about 2.4 s); a slower one is
+// read in part.  every request of the reading is made only while time is
+// left and is waited for no longer than that, so the reading never runs past
+// the limit.  an answer in pieces (INCR) is not cut: once its first piece
+// has come the rest is waited for like any other answer in pieces.
+constexpr double s_fillLimit = 2.8;
+// a request is only made while at least this much of the limit is left
+constexpr double s_lastRequest = 0.05;
+} // namespace
 
 //
 // XWindowsClipboard
@@ -399,6 +425,9 @@ void XWindowsClipboard::checkCache() const
   }
   m_checkCache = false;
 
+  // the reading that follows, the time of the selection included, ends by its deadline
+  m_fillDeadline = Arch::time() + s_fillLimit;
+
   // get the time the clipboard ownership was taken by the current
   // owner.
   if (m_motif) {
@@ -438,7 +467,12 @@ void XWindowsClipboard::fillCache() const
   // get the selection data if not already cached
   checkCache();
   if (!m_cached) {
+    // a fill that did not begin with the time of the selection being read begins here
+    if (m_fillDeadline == 0) {
+      m_fillDeadline = Arch::time() + s_fillLimit;
+    }
     const_cast<XWindowsClipboard *>(this)->doFillCache();
+    m_fillDeadline = 0;
   }
 }
 
@@ -465,10 +499,22 @@ void XWindowsClipboard::icccmFillCache()
   const Atom atomTargets = m_atomTargets;
   Atom target;
   std::string data;
-  if (!icccmGetSelection(atomTargets, &target, &data) || (target != m_atomAtom && target != m_atomTargets)) {
+  bool unanswered = false;
+  // the time a request made now would be waited for: a slow single answer is
+  // given s_readTimeout, and never more than the reading has left
+  const auto timeLeft = [this] { return std::min(s_readTimeout, m_fillDeadline - Arch::time()); };
+  const bool noTargets =
+      !icccmGetSelection(atomTargets, timeLeft(), &target, &data, &unanswered) ||
+      (target != m_atomAtom && target != m_atomTargets);
+  if (noTargets) {
     LOG_VERBOSE("selection doesn't support TARGETS");
     data = "";
     XWindowsUtil::appendAtomData(data, XA_STRING);
+  }
+  // an owner that does not answer will not answer the rest either
+  if (unanswered) {
+    LOG_VERBOSE("  no answer to TARGETS: no other target is asked");
+    return;
   }
 
   XWindowsUtil::convertAtomProperty(data);
@@ -505,11 +551,22 @@ void XWindowsClipboard::icccmFillCache()
       continue;
     }
 
+    // a slowly answering owner has had the time of this reading: what came
+    // is kept, and nothing more is asked for
+    if (m_fillDeadline - Arch::time() < s_lastRequest) {
+      LOG_VERBOSE("  %fs left of this reading: no other target is asked", m_fillDeadline - Arch::time());
+      break;
+    }
+
     // get the data
     Atom actualTarget;
     std::string targetData;
-    if (!icccmGetSelection(target, &actualTarget, &targetData)) {
+    if (!icccmGetSelection(target, timeLeft(), &actualTarget, &targetData, &unanswered)) {
       LOG_VERBOSE("  no data for target %s", XWindowsUtil::atomToString(m_display, target).c_str());
+      if (unanswered) {
+        LOG_VERBOSE("  no answer: no other target is asked");
+        break;
+      }
       continue;
     }
 
@@ -524,14 +581,20 @@ void XWindowsClipboard::icccmFillCache()
   }
 }
 
-bool XWindowsClipboard::icccmGetSelection(Atom target, Atom *actualTarget, std::string *data) const
+bool XWindowsClipboard::icccmGetSelection(
+    Atom target, double timeLimit, Atom *actualTarget, std::string *data, bool *unanswered
+) const
 {
   assert(actualTarget != nullptr);
   assert(data != nullptr);
 
   // request data conversion
-  if (CICCCMGetClipboard getter(m_window, m_time, m_atomData);
-      !getter.readClipboard(m_display, m_selection, target, actualTarget, data)) {
+  CICCCMGetClipboard getter(m_window, m_time, m_atomData);
+  const bool read = getter.readClipboard(m_display, m_selection, target, timeLimit, actualTarget, data);
+  if (!read) {
+    if (unanswered != nullptr) {
+      *unanswered = getter.unanswered();
+    }
     LOG_VERBOSE("can't get data for selection target %s", XWindowsUtil::atomToString(m_display, target).c_str());
     LOGC(getter.error(), (CLOG_WARN "icccm violation by clipboard owner"));
     return false;
@@ -546,7 +609,10 @@ IClipboard::Time XWindowsClipboard::icccmGetTime() const
 {
   Atom actualTarget;
   std::string data;
-  if (icccmGetSelection(m_atomTimestamp, &actualTarget, &data) && actualTarget == m_atomInteger) {
+  // the reading this begins ends by its deadline: its first request keeps within them both
+  const double timeLimit =
+      (m_fillDeadline > 0) ? std::min(s_readTimeout, m_fillDeadline - Arch::time()) : s_readTimeout;
+  if (icccmGetSelection(m_atomTimestamp, timeLimit, &actualTarget, &data) && actualTarget == m_atomInteger) {
     Time time = *static_cast<const Time *>(static_cast<const void *>(data.data()));
     LOG_VERBOSE("got ICCCM time %d", time);
     return time;
@@ -751,7 +817,7 @@ bool XWindowsClipboard::motifGetSelection(const MotifClipFormat *format, Atom *a
   // motif clip header are the same then transfer via a property on
   // the root window, otherwise transfer as a normal ICCCM client.
   if (!motifOwnsClipboard()) {
-    return icccmGetSelection(format->m_type, actualTarget, data);
+    return icccmGetSelection(format->m_type, s_readTimeout, actualTarget, data);
   }
 
   // use motif way
@@ -1175,7 +1241,7 @@ XWindowsClipboard::CICCCMGetClipboard::CICCCMGetClipboard(Window requestor, Time
 }
 
 bool XWindowsClipboard::CICCCMGetClipboard::readClipboard(
-    Display *display, Atom selection, Atom target, Atom *actualTarget, std::string *data
+    Display *display, Atom selection, Atom target, double timeLimit, Atom *actualTarget, std::string *data
 )
 {
   assert(actualTarget != nullptr);
@@ -1188,6 +1254,9 @@ bool XWindowsClipboard::CICCCMGetClipboard::readClipboard(
 
   m_atomNone = XInternAtom(display, "NONE", False);
   m_atomIncr = XInternAtom(display, "INCR", False);
+  m_target = target;
+  const double started = Arch::time();
+  m_unanswered = false;
 
   // save output pointers
   m_actualTarget = actualTarget;
@@ -1213,47 +1282,52 @@ bool XWindowsClipboard::CICCCMGetClipboard::readClipboard(
 
   // Xlib inexplicably omits the ability to wait for an event with
   // a timeout.  (it's inexplicable because there's no portable way
-  // to do it.)  we'll poll until we have what we're looking for or
-  // a timeout expires.  we use a timeout so we don't get locked up
-  // by badly behaved selection owners.
+  // to do it.)  we wait for the connection to become readable, which
+  // is an event or nothing, until we have what we're looking for or
+  // the owner's time is up.  we use a timeout so we don't get locked
+  // up by badly behaved selection owners.  that time is timeLimit (at most
+  // s_readTimeout), counted from one instant, and events that are not an
+  // answer do not extend it; only an answer in pieces (INCR) has
+  // s_pieceTimeout start again with each piece.
   XEvent xevent;
   std::vector<XEvent> events;
-  Stopwatch timeout(false);             // timer not stopped, not triggered
-  static const double s_timeout = 0.25; // FIXME -- is this too short?
-  bool noWait = false;
+  double answerBy = Arch::time() + timeLimit;
   while (!m_done && !m_failed) {
-    // fail if timeout has expired
-    if (timeout.getTime() >= s_timeout) {
+    // fail if the owner is out of time
+    if (Arch::time() >= answerBy) {
       m_failed = true;
+      m_unanswered = true;
+
+      // the owner may answer late.  what has arrived for this request
+      // is dropped here, so that it is not taken for the answer to a
+      // later one.
+      while (XPending(display) > 0) {
+        XNextEvent(display, &xevent);
+        const bool late =
+            xevent.xany.window == m_requestor && (xevent.type == SelectionNotify || xevent.type == PropertyNotify);
+        if (!late) {
+          events.push_back(xevent);
+        }
+      }
       break;
     }
 
-    // process events if any otherwise sleep
-    if (noWait || XPending(display) > 0) {
-      while (!m_done && !m_failed && (noWait || XPending(display) > 0)) {
-        // fail if timeout has expired
-        if (timeout.getTime() >= s_timeout) {
-          m_failed = true;
-          break;
-        }
-
-        XNextEvent(display, &xevent);
-        if (!processEvent(display, &xevent)) {
-          // not processed so save it
-          events.push_back(xevent);
-        } else {
-          // reset timer since we've made some progress
-          timeout.reset();
-
-          // don't sleep anymore, just block waiting for events.
-          // we're assuming here that the clipboard owner will
-          // complete the protocol correctly.  if we continue to
-          // sleep we'll get very bad performance.
-          noWait = true;
-        }
+    if (XPending(display) > 0) {
+      const bool inPieces = m_incr;
+      const auto received = m_data->size();
+      XNextEvent(display, &xevent);
+      if (!processEvent(display, &xevent)) {
+        // not processed so save it
+        events.push_back(xevent);
+      } else if (m_incr && (!inPieces || m_data->size() > received)) {
+        // a piece of the answer arrived: the next one gets its own time
+        answerBy = Arch::time() + s_pieceTimeout;
       }
     } else {
-      Arch::sleep(0.01);
+      // the time left, in milliseconds; nothing to read means the owner's time runs out
+      struct pollfd connection = {ConnectionNumber(display), POLLIN, 0};
+      const int left = static_cast<int>((answerBy - Arch::time()) * 1000.0);
+      poll(&connection, 1, std::max(left, 0));
     }
   }
 
@@ -1266,7 +1340,7 @@ bool XWindowsClipboard::CICCCMGetClipboard::readClipboard(
   XSelectInput(display, m_requestor, attr.your_event_mask);
 
   // return success or failure
-  LOG_VERBOSE("request %s after %fs", m_failed ? "failed" : "succeeded", timeout.getTime());
+  LOG_VERBOSE("request %s after %fs", m_failed ? "failed" : "succeeded", Arch::time() - started);
   return !m_failed;
 }
 
@@ -1285,6 +1359,12 @@ bool XWindowsClipboard::CICCCMGetClipboard::processEvent(Display *display, const
 
   case SelectionNotify:
     if (xevent->xselection.requestor == m_requestor) {
+      // the answer to another request of this window, one whose time ran
+      // out before it came: an answer names the target it was asked for
+      if (xevent->xselection.target != m_target) {
+        return true;
+      }
+
       // done if we can't convert
       if (xevent->xselection.property == None || xevent->xselection.property == m_atomNone) {
         m_done = true;
