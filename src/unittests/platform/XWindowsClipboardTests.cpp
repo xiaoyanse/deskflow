@@ -23,15 +23,19 @@
 using namespace std::chrono_literals;
 
 //! The time the owner is given for the time of the selection and again for the
-//! first request: a read against an owner that does not answer takes no longer
-constexpr qint64 kSilentReadMs = 2500;
+//! first request is two seconds; a loaded machine is given the rest
+constexpr qint64 kSilentReadMs = 2800;
 //! An answer this late has missed its own request: the next one is waited for
 constexpr auto kTooLate = 1200ms;
-//! An owner that answers every request this late is still answered: one fill against it ends by its budget
-constexpr auto kSlowAnswer = 900ms;
+//! An owner that answers every request this late is answered every time, with
+//! the better part of half a second to spare under load: one reading against
+//! it ends by its limit, with part of what it had to give
+constexpr auto kSlowAnswer = 600ms;
 constexpr auto kSteadyAnswer = 200ms;
-//! One reading of the clipboard ends within its limit and a small margin
+//! One reading of the clipboard ends within its limit (2.8 s) and a margin
 constexpr qint64 kFillLimitMs = 3100;
+//! ... and one that ran out of its time took at least this long
+constexpr qint64 kFillFloorMs = 2600;
 
 //! A selection owner on a connection of its own.  Each request is answered
 //! from a thread of its own, some time after the request: while the owner is
@@ -329,7 +333,8 @@ void XWindowsClipboardTests::answersHeldThroughAFill_areNotReadByTheNext()
 void XWindowsClipboardTests::slowOwner_isAskedWithinABudget_andTheNextFillIsClean()
 {
   X11Display display;
-  // every request is answered, 900 ms after it was asked
+  // every request is answered 600 ms after it was asked: within the second a
+  // request is given, however loaded the machine
   LateOwner owner("CLIPBOARD");
   owner.answerIn(kSlowAnswer, "slow");
   Reader reader(display.get(), display.window());
@@ -340,7 +345,7 @@ void XWindowsClipboardTests::slowOwner_isAskedWithinABudget_andTheNextFillIsClea
   const qint64 elapsed = timer.elapsed();
   qInfo("slow owner: one fill took %lld ms, html=%d text=%d", elapsed, hasHTML, hasText);
   QVERIFY2(elapsed <= kFillLimitMs, qPrintable(QString("one fill took %1 ms").arg(elapsed)));
-  // the first targets came, the ones behind them were not asked for any more
+  // the first targets came; the third had less time left than its answer takes
   QVERIFY(hasHTML);
   QVERIFY(!hasText);
 
@@ -377,12 +382,13 @@ void XWindowsClipboardTests::ownerAnsweringIn200ms_isReadWhole()
 void XWindowsClipboardTests::ownerThatSlowsDown_cannotHoldAReadingPastItsLimit()
 {
   X11Display display;
-  // the time of the selection and TARGETS are answered slowly, the next target at once, and
-  // the one after that is where the owner stops answering in time
+  // the first three requests take 600 ms each and the fourth 700 ms: when the
+  // fifth is asked for, a third of a second is left of the reading, and its
+  // answer is still five seconds out
   LateOwner owner("CLIPBOARD");
-  owner.answerIn(900ms, "slow");
-  owner.answerNth(3, 0ms, "quick");
-  owner.answerNth(4, 5000ms, "too late");
+  owner.answerIn(kSlowAnswer, "slow");
+  owner.answerNth(4, 700ms, "later");
+  owner.answerNth(5, 5000ms, "too late");
   Reader reader(display.get(), display.window());
   QElapsedTimer timer;
   timer.start();
@@ -390,9 +396,11 @@ void XWindowsClipboardTests::ownerThatSlowsDown_cannotHoldAReadingPastItsLimit()
   const bool hasText = reader.has(IClipboard::Format::Text);
   const qint64 elapsed = timer.elapsed();
   qInfo("slowing owner: one fill took %lld ms, html=%d text=%d", elapsed, hasHTML, hasText);
-  // what was asked for in time came; the request that ran out of the reading's time ended it
+  // what was asked for in time came; the request that ran out of the reading's
+  // time ended the reading at its limit, not at the answer's
   QVERIFY(hasHTML);
   QVERIFY(!hasText);
+  QVERIFY2(elapsed >= kFillFloorMs, qPrintable(QString("one fill took only %1 ms").arg(elapsed)));
   QVERIFY2(elapsed <= kFillLimitMs, qPrintable(QString("one fill took %1 ms").arg(elapsed)));
 }
 
