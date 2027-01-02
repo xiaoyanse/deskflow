@@ -508,15 +508,10 @@ std::string Client::localFileRef(ClipboardID id) const
 {
   // a reference from the wire is read back from the client's own hand: it
   // never reaches the platform clipboard in a form it keeps
-  if (!m_receivedFileRef[id].empty()) {
-    return m_receivedFileRef[id];
-  }
-  Clipboard clipboard;
-  m_computer->getClipboard(id, &clipboard);
-  if (clipboard.has(IClipboard::Format::FileRef)) {
-    return clipboard.get(IClipboard::Format::FileRef);
-  }
-  return std::string();
+  // the platform clipboard is not read for it: no platform carries the
+  // reference, and reading it can wait on the selection owner while the
+  // paste key is grabbed
+  return m_receivedFileRef[id];
 }
 
 void Client::sendEvent(EventTypes type)

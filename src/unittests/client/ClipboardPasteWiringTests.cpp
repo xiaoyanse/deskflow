@@ -286,6 +286,7 @@ class ClipboardPasteWiringTests : public QObject
 
     bool getClipboard(ClipboardID, IClipboard *clipboard) const override
     {
+      ++clipboardReads;
       return IClipboard::copy(clipboard, &m_owned);
     }
     bool setClipboard(ClipboardID, const IClipboard *clipboard) override
@@ -300,6 +301,7 @@ class ClipboardPasteWiringTests : public QObject
     mutable Clipboard m_owned;
     mutable Clipboard m_lastSet;
     mutable int grabs = 0;
+    mutable int clipboardReads = 0;
   };
 
   //! A client over a fake stream that negotiated 1.\p minor, with the file
@@ -452,6 +454,7 @@ private Q_SLOTS:
   void pasteKey_afterTheGrabDropsIt_orSwitchOff_asksForNothing();
   void pasteKey_belowA12Connection_noReferenceArrives();
   void disconnect_dropsTheReceivedReference();
+  void localFileRef_withNoReferenceInHand_doesNotReadThePlatformClipboard();
 
   // the numbers of the paste on the wire
   void pasteKey_afterAnOrdinaryOfferOfTheServer_asksAboveIt();
@@ -978,6 +981,16 @@ void ClipboardPasteWiringTests::disconnect_dropsTheReceivedReference()
   QVERIFY(!h.client.localFileRef(kClipboardClipboard).empty());
   h.client.handleDisconnected();
   QVERIFY(h.client.localFileRef(kClipboardClipboard).empty());
+}
+
+void ClipboardPasteWiringTests::localFileRef_withNoReferenceInHand_doesNotReadThePlatformClipboard()
+{
+  Harness h(12);
+  setEnabled(true);
+  // no reference of the wire is in hand, and the platform clipboard is where a
+  // slow selection owner would be waited for: it must not be read at all
+  QVERIFY(h.client.localFileRef(kClipboardClipboard).empty());
+  QCOMPARE(h.platform->clipboardReads, 0);
 }
 
 void ClipboardPasteWiringTests::pasteKey_afterAnOrdinaryOfferOfTheServer_asksAboveIt()
