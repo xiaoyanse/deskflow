@@ -26,6 +26,7 @@
 #include <X11/extensions/XTest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <functional>
 #include <atomic>
@@ -43,6 +44,9 @@ constexpr KeyID kKeyV = 0x0076;
 //! What a key may take from the injection to the window, in milliseconds
 constexpr double kMaxLatencyMs = 100.0;
 
+//! The bits the mouse buttons take in the state of a key: Button1Mask to Button5Mask
+constexpr unsigned int kAllButtons = 0x1F00;
+
 using Clock = std::chrono::steady_clock;
 
 //! A key as the test window got it: down, key code, X state
@@ -53,11 +57,12 @@ struct WindowKey
   unsigned int state;
 };
 
-//! A key as the core was told of it: down, key id
+//! A key as the core was told of it: down, key id, and the modifiers with it
 struct ToldKey
 {
   bool down;
   KeyID key;
+  KeyModifierMask mask;
 };
 
 //! What one chord came to
@@ -68,6 +73,8 @@ struct ChordResult
   int windowDown = 0;   //!< presses the window got
   int windowUp = 0;     //!< releases the window got
   bool lockState = false; //!< the press came with the lock that was on
+  KeyModifierMask toldMask = 0; //!< the modifiers the press was told with
+  unsigned int buttonState = 0; //!< the mouse buttons held when the press came
   double latencyMs = -1.0; //!< injection of the press to the window getting it
 };
 
@@ -151,6 +158,13 @@ private:
     XSync(m_test, False);
   }
 
+  //! Holds mouse \p button down, or lets it up again.
+  void holdButton(unsigned int button, bool down)
+  {
+    XTestFakeButtonEvent(m_test, button, down, CurrentTime);
+    XSync(m_test, False);
+  }
+
   //! Presses and releases \p code on the private display.
   void tap(KeyCode code)
   {
@@ -183,12 +197,23 @@ private:
   }
 
   //! How many of the keys the core was told since \p first are \p key as \p down.
-  int toldSince(size_t first, KeyID key, bool down)
+  //! The modifiers of the first of them are put in \p mask, when given.
+  int toldSince(size_t first, KeyID key, bool down, KeyModifierMask *mask = nullptr)
   {
     const std::lock_guard lock(m_toldMutex);
     const auto isKey = [&](const ToldKey &t) { return t.key == key && t.down == down; };
     const auto all = static_cast<int>(std::ranges::count_if(m_told, isKey));
     const auto before = static_cast<int>(std::ranges::count_if(std::span(m_told).first(first), isKey));
+    if (mask == nullptr) {
+      return all - before;
+    }
+    *mask = 0;
+    for (const ToldKey &t : std::span(m_told).subspan(first)) {
+      if (isKey(t)) {
+        *mask = t.mask;
+        break;
+      }
+    }
     return all - before;
   }
 
@@ -241,8 +266,14 @@ private:
     r.lockState = std::ranges::any_of(keys, [&](const WindowKey &k) {
       return k.code == key && k.down && (k.state & maskOf(XKeysymToKeycode(m_test, XK_Num_Lock))) != 0;
     });
+    for (const WindowKey &k : keys) {
+      if (k.code == key && k.down) {
+        r.buttonState |= k.state & kAllButtons;
+      }
+    }
     r.toldDown = toldSince(first, keyId, true);
     r.toldUp = toldSince(first, keyId, false);
+    toldSince(first, keyId, true, &r.toldMask);
     return r;
   }
 
@@ -292,12 +323,12 @@ private:
     m_events->addHandler(EventTypes::KeyStateKeyDown, m_computer->getEventTarget(), [this](const Event &e) {
       const auto *info = static_cast<IKeyState::KeyInfo *>(e.getData());
       const std::lock_guard lock(m_toldMutex);
-      m_told.push_back({true, info->m_key});
+      m_told.push_back({true, info->m_key, info->m_mask});
     });
     m_events->addHandler(EventTypes::KeyStateKeyUp, m_computer->getEventTarget(), [this](const Event &e) {
       const auto *info = static_cast<IKeyState::KeyInfo *>(e.getData());
       const std::lock_guard lock(m_toldMutex);
-      m_told.push_back({false, info->m_key});
+      m_told.push_back({false, info->m_key, info->m_mask});
     });
   }
 
@@ -316,6 +347,7 @@ private Q_SLOTS:
   void grab_tellsTheCore_andGivesTheKeysToTheWindow();
   void grab_coversShiftInsert();
   void grab_coversNumLock();
+  void grab_coversAMouseButtonHeld();
   void heldKey_systemRepeat_isGivenBackEachTime();
   void noGrab_tellsNothing_andTheWindowGetsTheKeys();
   void releasedGrab_tellsNothing();
@@ -411,6 +443,58 @@ void XWindowsPasteGrabTests::grab_coversNumLock()
   QCOMPARE(r.windowUp, 1);
   qInfo("Ctrl+V with Num Lock: press reached the window %.1f ms after the injection", r.latencyMs);
   QVERIFY2(r.latencyMs >= 0.0 && r.latencyMs < kMaxLatencyMs, "the key came late or never");
+}
+
+//! A mouse button that is held while the paste key is pressed is no modifier:
+//! the chord is told to the core with the modifiers of the chord alone, and the
+//! window gets the key.
+void XWindowsPasteGrabTests::grab_coversAMouseButtonHeld()
+{
+  // a core of its own: the core of the test before is let go first
+  dropCore();
+  buildCore();
+  m_computer->setPasteKeyGrab(true);
+  const KeyCode v = XKeysymToKeycode(m_test, XK_V);
+  const KeyCode ctrl = XKeysymToKeycode(m_test, XK_Control_L);
+  const KeyCode insert = XKeysymToKeycode(m_test, XK_Insert);
+  const KeyCode shift = XKeysymToKeycode(m_test, XK_Shift_L);
+  QVERIFY(insert != 0);
+
+  // [button][0]: V with Control, [button][1]: Insert with Shift
+  std::array<std::array<ChordResult, 2>, 5> r;
+  // a lock that is on is told with the key, as with any key
+  runLoop([&] {
+    for (unsigned int button = 1; button <= 5; ++button) {
+      holdButton(button, true);
+      r[button - 1][0] = playChord(ctrl, v, kKeyV);
+      r[button - 1][1] = playChord(shift, insert, kKeyInsert);
+      holdButton(button, false);
+      sleep(100);
+    }
+  });
+
+  // a lock that is on is told with the key, as with any key
+  const KeyModifierMask locks = KeyModifierCapsLock | KeyModifierNumLock | KeyModifierScrollLock;
+  for (unsigned int button = 1; button <= 5; ++button) {
+    const auto name = qPrintable(QString("mouse button %1").arg(button));
+    const auto &v = r[button - 1][0];
+    const auto &insert = r[button - 1][1];
+    // the presses came with that button held: the state of the key says so
+    QVERIFY2(v.buttonState == (1u << (button + 7)), name);
+    QVERIFY2(insert.buttonState == (1u << (button + 7)), name);
+    // each chord was told in a pair and reached the window
+    // the button is not among the modifiers the press was told with
+    QVERIFY2((v.toldMask & ~locks) == KeyModifierControl, name);
+    QVERIFY2((insert.toldMask & ~locks) == KeyModifierShift, name);
+    QVERIFY2(v.toldDown == 1, name);
+    QVERIFY2(v.toldUp == 1, name);
+    QVERIFY2(v.windowDown == 1, name);
+    QVERIFY2(v.windowUp == 1, name);
+    QVERIFY2(insert.toldDown == 1, name);
+    QVERIFY2(insert.toldUp == 1, name);
+    QVERIFY2(insert.windowDown == 1, name);
+    QVERIFY2(insert.windowUp == 1, name);
+  }
 }
 
 void XWindowsPasteGrabTests::heldKey_systemRepeat_isGivenBackEachTime()

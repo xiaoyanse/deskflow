@@ -25,6 +25,11 @@ constexpr uint32_t kFirstId = 0x1234;
 constexpr KeyID kKeyV = 0x0076;
 constexpr KeyModifierMask kButton1 = 0x0100; // a mouse button bit, as X11 adds it
 constexpr KeyModifierMask kButton3 = 0x0400;
+constexpr KeyModifierMask kButton2 = 0x0200;
+constexpr KeyModifierMask kButton4 = 0x0800;
+constexpr KeyModifierMask kButton5 = 0x1000; //!< the number of the fifth button of X11
+//! Every button bit X11 puts in the state of a key, Button1Mask to Button5Mask
+constexpr std::array<KeyModifierMask, 5> kButtons{kButton1, kButton2, kButton3, kButton4, kButton5};
 constexpr std::array<uint8_t, kTokenBytes> kToken = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
 
 //! The switch is a process wide setting: on for the test, off again after it
@@ -110,6 +115,7 @@ private Q_SLOTS:
   void isPasteKey_ctrlV_andShiftInsert_arePaste();
   void isPasteKey_otherChords_areNotPaste();
   void isPasteKey_mouseButtonBits_doNotHideTheControlBits();
+  void isPasteKey_eachMouseButtonBit_aloneAndInTurn_changesNothing();
   void isPasteKey_modifierBits_areInjectable();
 
   // a paste starts one batch over the injected connection
@@ -180,6 +186,46 @@ void ClipboardPasteReceiverTests::isPasteKey_mouseButtonBits_doNotHideTheControl
   QVERIFY(!PasteReceiver::isPasteKey(kKeyV, kButton1));
   QVERIFY(!PasteReceiver::isPasteKey(kKeyV, KeyModifierControl | KeyModifierShift | kButton1));
   QVERIFY(!PasteReceiver::isPasteKey(kKeyV, KeyModifierControl | KeyModifierAlt | kButton1));
+}
+
+void ClipboardPasteReceiverTests::isPasteKey_eachMouseButtonBit_aloneAndInTurn_changesNothing()
+{
+  for (const KeyModifierMask button : kButtons) {
+    // the button alone makes no chord of either paste key
+    QVERIFY(!PasteReceiver::isPasteKey(kKeyV, button));
+    QVERIFY(!PasteReceiver::isPasteKey(kKeyInsert, button));
+    // with V under Control the button is as if it were not there
+    QVERIFY(PasteReceiver::isPasteKey(kKeyV, KeyModifierControl | button));
+    // and does not hide what makes another chord
+    QVERIFY(!PasteReceiver::isPasteKey(kKeyV, KeyModifierShift | button));
+    QVERIFY(!PasteReceiver::isPasteKey(kKeyV, KeyModifierControl | KeyModifierShift | button));
+    QVERIFY(!PasteReceiver::isPasteKey(kKeyV, KeyModifierControl | KeyModifierAlt | button));
+    QVERIFY(!PasteReceiver::isPasteKey(kKeyV, KeyModifierControl | KeyModifierSuper | button));
+    QVERIFY(!PasteReceiver::isPasteKey(kKeyV, KeyModifierControl | KeyModifierAltGr | button));
+    QVERIFY(!PasteReceiver::isPasteKey(kKeyV, KeyModifierControl | KeyModifierMeta | button));
+    QVERIFY(!PasteReceiver::isPasteKey(kKeyV, KeyModifierControl | KeyModifierLevel5Lock | button));
+    QVERIFY(!PasteReceiver::isPasteKey(KeyID('c'), KeyModifierControl | button));
+    // with Insert under Shift the same
+    QVERIFY(PasteReceiver::isPasteKey(kKeyInsert, KeyModifierShift | button));
+    QVERIFY(!PasteReceiver::isPasteKey(kKeyInsert, KeyModifierControl | button));
+    QVERIFY(!PasteReceiver::isPasteKey(kKeyInsert, KeyModifierControl | KeyModifierShift | button));
+    QVERIFY(!PasteReceiver::isPasteKey(kKeyInsert, KeyModifierShift | KeyModifierAlt | button));
+  }
+
+  // every button held at once is no more than one of them
+  KeyModifierMask all = 0;
+  for (const KeyModifierMask button : kButtons) {
+    all |= button;
+  }
+  QVERIFY(PasteReceiver::isPasteKey(kKeyV, KeyModifierControl | all));
+  QVERIFY(PasteReceiver::isPasteKey(kKeyInsert, KeyModifierShift | all));
+  QVERIFY(!PasteReceiver::isPasteKey(kKeyV, all));
+  QVERIFY(!PasteReceiver::isPasteKey(kKeyInsert, all));
+  QVERIFY(!PasteReceiver::isPasteKey(kKeyV, KeyModifierControl | KeyModifierShift | all));
+
+  // in the mask of the product the fifth bit is the bit of Caps Lock: a lock
+  // that is on is no other chord either
+  QVERIFY(PasteReceiver::isPasteKey(kKeyV, KeyModifierControl | KeyModifierCapsLock));
 }
 
 void ClipboardPasteReceiverTests::isPasteKey_modifierBits_areInjectable()

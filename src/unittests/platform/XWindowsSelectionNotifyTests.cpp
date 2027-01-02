@@ -179,7 +179,9 @@ void answer(Display *display, const XSelectionRequestEvent &request, const std::
 
 //! Runs in the forked owner: claims the clipboard on command, as many times as
 //! asked, and answers the readers. 'c' on the pipe is the next claim; the time of
-//! it is written back. Anything else, or no claim left, ends the owner.
+//! it is written back. 'r' on the pipe lets the clipboard go without an owner,
+//! the window of the owner kept, and is said back the same way. Anything else,
+//! or no claim left, ends the owner.
 [[noreturn]] void runOwner(const std::vector<Step> &steps, int commandFd, int replyFd)
 {
   XSetIOErrorHandler(&onIoError); // a lost display ends the owner, quietly
@@ -197,12 +199,34 @@ void answer(Display *display, const XSelectionRequestEvent &request, const std::
   for (const Offer &offer : always) {
     hold(display.get(), offer, held);
   }
+  // what is asked for while a command is handled is answered at once
+  const auto answerRequests = [&] {
+    while (XPending(display.get()) > 0) {
+      XEvent event;
+      XNextEvent(display.get(), &event);
+      if (event.type == SelectionRequest) {
+        answer(display.get(), event.xselectionrequest, held);
+      }
+    }
+  };
   for (;;) {
     if (XPending(display.get()) == 0) {
       const int ready = readable(commandFd, xfd, -1);
       if ((ready & 1) != 0) {
         char command = 0;
-        if (!readWhole(commandFd, &command, 1) || command != 'c' || next >= steps.size()) {
+        if (!readWhole(commandFd, &command, 1)) {
+          _exit(0);
+        }
+        if (command == 'r') {
+          XSetSelectionOwner(display.get(), clipboard, None, CurrentTime);
+          XFlush(display.get());
+          if (write(replyFd, "r", 1) != 1) {
+            _exit(2);
+          }
+          answerRequests();
+          continue;
+        }
+        if (command != 'c' || next >= steps.size()) {
           _exit(0);
         }
         const Step &step = steps[next++];
@@ -240,13 +264,7 @@ void answer(Display *display, const XSelectionRequestEvent &request, const std::
         }
       }
     }
-    while (XPending(display.get()) > 0) {
-      XEvent event;
-      XNextEvent(display.get(), &event);
-      if (event.type == SelectionRequest) {
-        answer(display.get(), event.xselectionrequest, held);
-      }
-    }
+    answerRequests();
   }
 }
 
@@ -290,6 +308,16 @@ public:
     }
     uint32_t time = 0;
     return readWhole(m_replyFd, &time, 4) ? time : 0;
+  }
+
+  //! Lets the clipboard go without an owner, with the window of the owner kept:
+  //! the change is told of by the server, as none made by a window that goes is
+  //! not. False when the owner was gone.
+  bool release()
+  {
+    char said = 0;
+    return m_pid > 0 && write(m_commandFd, "r", 1) == 1 && (readable(m_replyFd, m_replyFd, 3000) & 1) != 0 &&
+           readWhole(m_replyFd, &said, 1) && said == 'r';
   }
 
   //! Ends the owner by the process it is
@@ -488,6 +516,7 @@ private Q_SLOTS:
   void otherWindow_toldOnceEach_neverTwice();
   void coreTakesClipboard_isNotToldOfItself();
   void ownerGone_isNotATell_andACopyAfterItIsTold();
+  void ownerReleased_isNotATell_andACopyAfterItIsTold();
   void sameContentAgain_toldTwice_sentOnce();
 };
 
@@ -597,8 +626,56 @@ void XWindowsSelectionNotifyTests::sameContentAgain_toldTwice_sentOnce()
   QCOMPARE(sendsOfUnchangedData(seen), 1);
 }
 
+//! The owner of the copy lets the clipboard go, as a clipboard manager does when
+//! it clears it: the server tells of the change, with no owner. That is not a
+//! copy, nothing makes the upper layer read again, and a copy made after it, by
+//! the same window, is told as any other.
+void XWindowsSelectionNotifyTests::ownerReleased_isNotATell_andACopyAfterItIsTold()
+{
+  dropCore();
+  buildCore(true);
+  const std::vector<Step> steps{copyOf(twoFiles("one.txt", "1b.txt")), copyOf(twoFiles("next.txt", "1b.txt"))};
+  SelectionOwner owner(steps);
+  QVERIFY2(owner.isForked(), "the owner process was not started");
+
+  std::vector<uint32_t> claimTimes;
+  bool released = false;
+  runLoop([&] {
+    m_computer->setClipboard(kClipboardClipboard, nullptr);
+    sleep(300);
+    claimTimes.push_back(owner.claim());
+    sleep(500);
+    released = owner.release();
+    sleep(500);
+    claimTimes.push_back(owner.claim());
+    sleep(500);
+  });
+  owner.stop();
+
+  QVERIFY2(released, "the owner did not let the clipboard go");
+  // both claims were made, each with the time of the server at that moment
+  QCOMPARE(claimTimes.size(), std::size_t{2});
+  QVERIFY(claimTimes.at(0) != 0);
+  QVERIFY(claimTimes.at(1) != 0);
+  QVERIFY(claimTimes.at(0) != claimTimes.at(1));
+
+  std::vector<Seen> seen;
+  {
+    const std::lock_guard lock(m_seenMutex);
+    seen = m_seen;
+  }
+  // told of the two copies alone: the clipboard left without an owner in between
+  // is not told, so nothing read the empty clipboard in its place
+  QCOMPARE(seen.size(), std::size_t{2});
+  QCOMPARE(seen.at(0).fileName, std::string("one.txt"));
+  QCOMPARE(seen.at(1).fileName, std::string("next.txt"));
+  dropCore();
+}
+
 //! The program of the copy is closed and the clipboard is left without an
 //! owner: that is not a copy, and nothing makes the upper layer read again.
+//! The server sends no notification of an owner that goes with its window: the
+//! change it does tell of, with no owner, is the test before.
 void XWindowsSelectionNotifyTests::ownerGone_isNotATell_andACopyAfterItIsTold()
 {
   std::vector<Seen> seen;
