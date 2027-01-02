@@ -129,6 +129,22 @@ class ClipboardPasteWiringTests : public QObject
     int refusals = 0;
   };
 
+  //! A proxy of 1.11 that is told of the handshake in the way of the product,
+  //! without the stream: it reads the answer of the server to the hello as
+  //! the parser of the proxy would
+  class HandshakeSpy final : public ServerProxy1_11
+  {
+  public:
+    using ServerProxy1_11::ServerProxy1_11;
+
+    void completeHandshake()
+    {
+      uint8_t code[4];
+      memcpy(code, kMsgDSetOptions, 4);
+      parseHandshakeMessage(code);
+    }
+  };
+
   //! A manager bound to a server of 1.10, with a paste wire behind it
   struct PasteRig : deskflow::test::ManagerRig
   {
@@ -464,6 +480,7 @@ private Q_SLOTS:
   void request_fromTheServer_isParsedToItsEnd_whateverTheSwitch();
   void manager_goneWhileItsProxyLives_isNotReachedAnyMore();
   void manager_reboundWhileTheOldProxyLives_isNotAnsweredThroughTheOldOne();
+  void binding_endedAfterItsProxyIsGone_writesNothingWhereTheProxyWas();
 
 private:
   Arch m_arch;
@@ -1149,6 +1166,33 @@ void ClipboardPasteWiringTests::manager_reboundWhileTheOldProxyLives_isNotAnswer
   QVERIFY(paste::bytes(fresh.stream->takeWritten()).empty());
   QVERIFY(fresh.feed(encoded(PasteRequestMsg{10, 0, {1, 2, 3, 4}})));
   QVERIFY(holdsPasteMessage(paste::bytes(fresh.stream->takeWritten())));
+}
+
+void ClipboardPasteWiringTests::binding_endedAfterItsProxyIsGone_writesNothingWhereTheProxyWas()
+{
+  using deskflow::client::FileTransferManager;
+  Harness h(11);
+  deskflow::test::ManagerRig rig;
+  FileTransferManager manager(rig.makeDeps(), rig.makeReports());
+  // The proxy is placed by hand: what stands where it was is known to the
+  // test, and the binding is ended after the proxy went without a word.
+  alignas(HandshakeSpy) std::byte storage[sizeof(HandshakeSpy)];
+  auto *proxy = new (storage) ServerProxy1_11(&h.client, h.stream, &h.events);
+  manager.bind(*proxy);
+  proxy->~ServerProxy1_11();
+  int told = 0;
+  auto *standIn = new (storage) HandshakeSpy(&h.client, h.stream, &h.events);
+  standIn->setHandshakeCompleteHandler([&told] { ++told; });
+  // A handshake that is complete reaches the handler the stand-in was given
+  standIn->completeHandshake();
+  QCOMPARE(told, 1);
+
+  manager.unbind();
+  standIn->completeHandshake();
+  // The binding that ended took nothing off the proxy that went: the handler
+  // of the stand-in is still told.
+  QCOMPARE(told, 2);
+  standIn->~HandshakeSpy();
 }
 
 QTEST_MAIN(ClipboardPasteWiringTests)

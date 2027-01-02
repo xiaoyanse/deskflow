@@ -30,6 +30,7 @@
 #include <memory>
 #include <optional>
 #include <type_traits>
+#include <utility>
 
 namespace deskflow::client {
 
@@ -247,14 +248,28 @@ public:
     // for it, as the server would read a file message before then as a broken
     // answer to its hello.
     std::function<void()> forgetHandshake;
+    // A ServerProxy may be gone before the binding ends, as when its owner
+    // goes first: what touches it again checks its token first. A proxy that
+    // is not a ServerProxy, as in tests, is reached as it was.
+    const auto whileAlive = [&](auto work) {
+      if constexpr (std::is_base_of_v<ServerProxy, Proxy>) {
+        return [alive = proxy.aliveToken(), work](auto &&...args) {
+          if (const auto keep = alive.lock()) {
+            work(std::forward<decltype(args)>(args)...);
+          }
+        };
+      } else {
+        return work;
+      }
+    };
     if constexpr (std::is_base_of_v<ServerProxy, Proxy>) {
       proxy.setHandshakeCompleteHandler([this] { handshakeComplete(); });
-      forgetHandshake = [&proxy] { proxy.setHandshakeCompleteHandler(nullptr); };
+      forgetHandshake = whileAlive([&proxy] { proxy.setHandshakeCompleteHandler(nullptr); });
     }
     bindConnection(
         std::make_unique<filetransfer::ProxyFileMessageSink<Proxy>>(proxy),
-        [&proxy](ServerProxyFileMessages *messages) { proxy.setFileMessages(messages); },
-        [&proxy](bool enabled) { proxy.setFileTransferEnabled(enabled); },
+        whileAlive([&proxy](ServerProxyFileMessages *messages) { proxy.setFileMessages(messages); }),
+        whileAlive([&proxy](bool enabled) { proxy.setFileTransferEnabled(enabled); }),
         [&proxy](uint16_t seconds) { proxy.sendSwitchPause(SwitchPauseMsg{seconds}); }, std::move(forgetHandshake)
     );
     // only the proxy of 1.12 carries the paste messages; another one is left

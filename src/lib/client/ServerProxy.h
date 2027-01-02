@@ -14,6 +14,7 @@
 #include "deskflow/KeyTypes.h"
 
 #include <functional>
+#include <memory>
 
 class Client;
 class ClientInfo;
@@ -57,6 +58,12 @@ public:
   //! setHandshakeCompleteHandler sets what is told once the handshake with the
   //! server is over; a null handler tells nothing.
   void setHandshakeCompleteHandler(std::function<void()> handler);
+  //! aliveToken expires once this proxy is destroyed: what was given to it
+  //! and outlives it checks that before it touches the proxy again.
+  std::weak_ptr<int> aliveToken() const
+  {
+    return m_alive;
+  }
 
   //@}
 
@@ -153,6 +160,7 @@ private:
 
   MessageParser m_parser = &ServerProxy::parseHandshakeMessage;
   std::function<void()> m_handshakeCompleteHandler;
+  std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   IEventQueue *m_events = nullptr;
   std::string m_clipboardDataCached;
   ClipboardChunkAssemblyState m_clipboardChunkState;

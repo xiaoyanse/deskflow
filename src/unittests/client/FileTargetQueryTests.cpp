@@ -105,7 +105,7 @@ void FileTargetQueryTests::guiRequest_asksAServerOf111Once()
   // A connection of 1.11 is asked where the computers are as soon as the
   // server is its target.
   ServerProxy1_11 modern(&wire.client, &wire.stream, &wire.events);
-  wire.binding->proxyBound(&modern);
+  ScopedProxyBind bound(wire, &modern);
   wire.handshake(modern);
   QVERIFY(wire.enable());
   QVERIFY(wire.until([&] { return wire.drain() == std::string(kMsgFFileQuery, 4); }));
@@ -173,7 +173,7 @@ void FileTargetQueryTests::settingsBeforeHandshake_queryWaitsForTheHandshake()
   // A file message here is read by the server for its hello back, which it is
   // not: the connection is refused. Nothing may be written.
   auto modern = std::make_unique<ServerProxy1_11>(&wire.client, &wire.stream, &wire.events);
-  wire.binding->proxyBound(modern.get());
+  ScopedProxyBind boundModern(wire, modern.get());
   for (int round = 0; round < 3; round++) {
     QTest::qWait(kRoundMs);
     wire.pump();
@@ -199,7 +199,7 @@ void FileTargetQueryTests::reconnect_eachHandshakeIsFollowedByOneQuery()
 
   // A first connection: the settings are on, and the handshake brings one query.
   auto first = std::make_unique<ServerProxy1_11>(&wire.client, &wire.stream, &wire.events);
-  wire.binding->proxyBound(first.get());
+  ScopedProxyBind boundFirst(wire, first.get());
   QVERIFY(wire.enable());
   QCOMPARE(completeHandshake(wire), std::string(kMsgFFileQuery, 4));
   for (int round = 0; round < 3; round++) {
@@ -213,7 +213,7 @@ void FileTargetQueryTests::reconnect_eachHandshakeIsFollowedByOneQuery()
   // then the one query.
   wire.binding->proxyBound(nullptr);
   auto second = std::make_unique<ServerProxy1_11>(&wire.client, &wire.stream, &wire.events);
-  wire.binding->proxyBound(second.get());
+  ScopedProxyBind boundSecond(wire, second.get());
   for (int round = 0; round < 3; round++) {
     QTest::qWait(kRoundMs);
     wire.pump();

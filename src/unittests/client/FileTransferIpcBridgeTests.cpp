@@ -80,7 +80,7 @@ bool offerTargetOf111(const QString &target, QString &onTheWire)
     }
     wire.ready();
     auto proxy = std::make_unique<ServerProxy1_11>(&wire.client, &wire.stream, &wire.events);
-    wire.binding->proxyBound(proxy.get());
+    ScopedProxyBind bound(wire, proxy.get());
     wire.handshake(*proxy);
     if (!wire.enable()) {
       return false;
@@ -440,7 +440,7 @@ void FileTransferIpcBridgeTests::reconnect_releasesTheOldProxyAndBindsTheNewOne(
 
   // A proxy of a protocol below 1.10 is not bound.
   ServerProxy1_9 old(&wire.client, &wire.stream, &wire.events);
-  wire.binding->proxyBound(&old);
+  ScopedProxyBind boundOld(wire, &old);
   QVERIFY(!wire.binding->manager().isBound());
 
   // The new connection speaks 1.10. The settings stayed, so its offer is
@@ -449,7 +449,7 @@ void FileTransferIpcBridgeTests::reconnect_releasesTheOldProxyAndBindsTheNewOne(
   wire.binding->watch(wire.client);
   wire.client.setServerAddress(NetworkAddress("other-host", 24800));
   ServerProxy1_10 fresh(&wire.client, &wire.stream, &wire.events);
-  wire.binding->proxyBound(&fresh);
+  ScopedProxyBind boundFresh(wire, &fresh);
   QVERIFY(fresh.isFileTransferEnabled());
   wire.handshake(fresh);
   // Binding the new proxy tells the GUI the target of this connection.
@@ -564,7 +564,7 @@ void FileTransferIpcBridgeTests::listWithCells_reachesTheGuiAsPlaces()
   // This connection speaks 1.11, and the server "host" is its target once the
   // settings arrive: it is asked where the computers are.
   ServerProxy1_11 modern(&wire.client, &wire.stream, &wire.events);
-  wire.binding->proxyBound(&modern);
+  ScopedProxyBind bound(wire, &modern);
   wire.handshake(modern);
   const QStringList host{QStringLiteral("host")};
   QVERIFY(wire.enable());
@@ -604,7 +604,7 @@ void FileTransferIpcBridgeTests::pasteRegistration_followsTheBindingOfAProxyOf12
   // gets it under the type of its base, as the client hands it over: the
   // receiver of its paste is installed all the same.
   ServerProxy1_12 modern(&wire.client, &wire.stream, &wire.events);
-  wire.binding->proxyBound(&modern);
+  ScopedProxyBind boundModern(wire, &modern);
   QVERIFY(modern.pasteIsWired());
 
   // The connection ends: nothing of the paste stays on the proxy that goes.
@@ -618,7 +618,7 @@ void FileTransferIpcBridgeTests::pasteRequest_ofA12Proxy_throughItsBase_isRefuse
   QVERIFY(wire.open());
   QTRY_VERIFY_WITH_TIMEOUT(wire.gui.isConnected(), kTimeoutMs);
   ServerProxy1_12 modern(&wire.client, &wire.stream, &wire.events);
-  wire.binding->proxyBound(&modern);
+  ScopedProxyBind bound(wire, &modern);
   wire.handshake(modern);
   wire.gui.sendFileSettings(payload::FileSettings{true, QString(), false, kMaxSizeMbDefault, 0, true});
   QVERIFY(wire.until([&] { return wire.binding->manager().settings().pasteEnabled; }));
@@ -663,7 +663,7 @@ void FileTransferIpcBridgeTests::pasteRequest_ofA12Proxy_throughItsBase_offersTh
   QVERIFY(wire.open());
   QTRY_VERIFY_WITH_TIMEOUT(wire.gui.isConnected(), kTimeoutMs);
   ServerProxy1_12 modern(&wire.client, &wire.stream, &wire.events);
-  wire.binding->proxyBound(&modern);
+  ScopedProxyBind bound(wire, &modern);
   wire.handshake(modern);
   wire.gui.sendFileSettings(payload::FileSettings{true, QString(), false, kMaxSizeMbDefault, 0, true});
   QVERIFY(wire.until([&] { return wire.binding->manager().settings().pasteEnabled; }));
@@ -695,7 +695,7 @@ void FileTransferIpcBridgeTests::pasteRequest_onAConnectionBelow12_isAnsweredNot
   QVERIFY(wire.open());
   QTRY_VERIFY_WITH_TIMEOUT(wire.gui.isConnected(), kTimeoutMs);
   ServerProxy1_11 older(&wire.client, &wire.stream, &wire.events);
-  wire.binding->proxyBound(&older);
+  ScopedProxyBind bound(wire, &older);
   wire.handshake(older);
   wire.gui.sendFileSettings(payload::FileSettings{true, QString(), false, kMaxSizeMbDefault, 0, true});
   QVERIFY(wire.until([&] { return wire.binding->manager().settings().pasteEnabled; }));

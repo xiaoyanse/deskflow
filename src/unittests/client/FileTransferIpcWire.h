@@ -323,4 +323,27 @@ struct Wire
   std::vector<payload::FileReceiveResolved> resolved;
 };
 
+/**
+ * @brief ScopedProxyBind binds \p proxy to the binding of \p wire for as
+ * long as it is here. It is made after the proxy, so it ends before it: the
+ * binding is told that the proxy is gone while it can still be told.
+ */
+class ScopedProxyBind
+{
+public:
+  ScopedProxyBind(Wire &wire, ServerProxy *proxy) : m_wire(&wire)
+  {
+    m_wire->binding->proxyBound(proxy);
+  }
+  ScopedProxyBind(const ScopedProxyBind &) = delete;
+  ScopedProxyBind &operator=(const ScopedProxyBind &) = delete;
+  ~ScopedProxyBind()
+  {
+    m_wire->binding->proxyBound(nullptr);
+  }
+
+private:
+  Wire *m_wire;
+};
+
 } // namespace
