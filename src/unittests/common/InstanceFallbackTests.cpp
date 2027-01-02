@@ -12,6 +12,8 @@
 #include <memory>
 
 #include <QDir>
+#include <QFile>
+#include <QIODevice>
 #include <QTest>
 #include <QTemporaryDir>
 
@@ -37,13 +39,22 @@ void InstanceFallbackTests::initTestCase()
 {
   QVERIFY(m_home.isValid());
 
-  // Without these, the result depends on the machine: an existing user settings file or a set
-  // XDG_CONFIG_HOME selects another file.
+  // The home directory decides where the user settings file lives.
+#ifdef Q_OS_WIN
+  m_homeEnv = std::make_unique<EnvGuard>("USERPROFILE", m_home.path());
+#else
   m_homeEnv = std::make_unique<EnvGuard>("HOME", m_home.path());
-#ifndef Q_OS_WIN
   m_configEnv = std::make_unique<EnvGuard>("XDG_CONFIG_HOME");
   m_stateEnv = std::make_unique<EnvGuard>("XDG_STATE_HOME");
 #endif
+
+  // A user settings file is placed, so the lookup ends at it and not at the system settings
+  // file, which exists on some machines only.
+  QDir dir;
+  QVERIFY(dir.mkpath(Settings::UserDir));
+  QFile userSettings(Settings::UserSettingFile);
+  QVERIFY(userSettings.open(QFile::WriteOnly | QIODevice::Truncate));
+  QVERIFY(userSettings.write("[core]\ncomputerName=fallback-test\n") > 0);
 }
 
 void InstanceFallbackTests::init()
