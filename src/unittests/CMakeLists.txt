@@ -33,7 +33,9 @@ function(create_test)
     message(FATAL_ERROR "create_test, tests require a DEPENDS")
   endif()
 
-  add_executable(${m_NAME} ${m_SOURCE})
+  # TestEnvReset.cpp wipes the private fallback directory before main runs, so a rerun of the
+  # suite never reads what an earlier run left behind.
+  add_executable(${m_NAME} ${m_SOURCE} "${CMAKE_SOURCE_DIR}/src/unittests/common/TestEnvReset.cpp")
   target_link_libraries(${m_NAME} ${m_DEPENDS} ${m_LIBS} Qt::Test)
   if (CMAKE_CXX_BYTE_ORDER STREQUAL "BIG_ENDIAN")
     target_compile_definitions(${m_NAME} PUBLIC WORDS_BIGENDIAN=1)
