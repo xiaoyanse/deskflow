@@ -62,5 +62,11 @@ elseif(UNIX)
       SOURCE XWindowsSelectionNotifyTests.cpp
       WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
     )
+  # All three own the clipboard selection on the shared test display; side by side each one
+  # evicts the other's owner.
+  set_tests_properties(
+    XWindowsClipboardTests XWindowsPasteGrabTests XWindowsSelectionNotifyTests
+    PROPERTIES RUN_SERIAL TRUE
+  )
   endif()
 endif()
